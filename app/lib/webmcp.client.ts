@@ -152,7 +152,7 @@ function cloudchefTools(person: WebMcpPerson): WebMcpTool[] {
       name: 'get_publish',
       title: 'Read a publish',
       description:
-        "Reads how a project's newest publish to its live site went: queued, building, deploying, succeeded or failed, and why it failed. With includeLog, also the end of its log, to find what to fix. Projects published by Cloudflare Workers Builds have no log here.",
+        "Reads how a project's newest publish to its live site went: queued, building, deploying, succeeded or failed, and why it failed. With includeLog, also the end of its log, to find what to fix.",
       input: projectIdInput.extend({
         includeLog: z.boolean().default(false).describe("Also return the end of the publish's log."),
       }),

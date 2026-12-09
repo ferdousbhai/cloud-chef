@@ -1,8 +1,9 @@
 # Proposal: move in from Shopify, WordPress or any hosted site
 
-Status: proposal, written 2026-11-11. No product code changes with this document. Nothing here has been built or
-tried; the "what CloudChef needs" section was written from the READMEs and handoffs of the sites below, not from a
-reading of the agent's code, so check each item against the code before estimating it.
+Status: the page that sells it (/move, /shopify, /wordpress) and its request form are built (4f6aeff4, 2026-11-11);
+the import step and the cutover checklist are not. The rest is the proposal as written on 2026-11-11; its "what
+CloudChef needs" section was written from the READMEs and handoffs of the sites below, not from a reading of the
+agent's code, so check each item against the code before estimating it.
 
 ## Positioning
 

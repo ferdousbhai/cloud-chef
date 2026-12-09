@@ -1,6 +1,7 @@
 # Proposal: showcase pages and the feed
 
-Status: proposal (wave 1, item 4). Builds in wave 2, item 3. No product code changes with this document.
+Status: built (401b28e3, 2026-10-30); the feed page was later folded into Explore's Following (8e73b79c). Kept as
+the design record.
 
 ## Problem
 

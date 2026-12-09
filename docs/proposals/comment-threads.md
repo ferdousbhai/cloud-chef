@@ -1,7 +1,6 @@
 # Proposal: comment threads in place of issues
 
-Status: proposal, decisions settled by the owner (2026-11-18). No product code changes with this document. Ships as
-one release.
+Status: built (e0aef48f, 2026-11-18; offered changes 2026-11-19). Kept as the design record.
 
 ## Problem
 

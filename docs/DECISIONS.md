@@ -108,9 +108,7 @@ is said on the failed publish, and its creator or an admin publishes it by tryin
 approval; there is no separate request. The control plane gives the account's authorization for a collaborator's
 publish only to a runtime that says it holds it so.
 
-Not covered: a project Workers Builds publishes (imported from GitHub) is built by Cloudflare with the account's
-own build token, from the repository's Wrangler config, so someone who may edit it can add a binding there. Give
-edit on such a project only to someone trusted with the account.
+Since 2026-11-27 every project is published by CloudChef's own builder, so this covers all of them.
 
 ## One way to be on someone else's project
 
@@ -126,8 +124,7 @@ made before into their projects' accounts.
 The owner also decided, the same day: no new spaces are made beside a person's own ("New space" is gone; the ones
 there are carry on); the space invite, its `/join` page and "may start apps of their own" are gone, so only a
 space's admins start projects in it; and there is no third level beside view and edit: someone trusted with the
-account comes in through a project and is made an admin in Settings. Not covered: a project Workers Builds
-publishes, which the collaborator rule above doesn't hold.
+account comes in through a project and is made an admin in Settings.
 
 On 2026-11-26 the owner had the rest of the space idea removed from what people see: no switcher (home is the
 person's own account, and a shared project opens in its owner's), Settings lists People, each project's card shows

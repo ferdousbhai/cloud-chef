@@ -37,8 +37,6 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
      version with a new binding (expect the failed publish to name it), then the creator's Try again. The live
      Worker's settings are read from `/workers/scripts/<name>/settings`, the endpoint and fields Wrangler's own
      provisioning compares (checked in its source); still watch the first real publish by a collaborator;
-   - not covered: a project Workers Builds publishes (imported from GitHub) is built by Cloudflare from the
-     repository's Wrangler config, so an editor can add a binding there;
    - the public side stays (owner, 2026-11-25): anyone signs up and can look, follow, like and comment; without a
      Cloudflare account or a project they were added to they have no workspace, container or model.
 
@@ -102,8 +100,7 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
 ## Known gaps
 
 - **Offered changes:** a preview is built when the change is offered, from the branch `suggested-<n>`, and uses
-  the project's live data, which the owner is fine with (2026-11-19). For a project Workers Builds deploys, Try it
-  shows once an editor reads the threads after the build is done. The offer shows its message, not the prompts
+  the project's live data, which the owner is fine with (2026-11-19). The offer shows its message, not the prompts
   behind it (chats stay in their person's account). The branch is removed on Accept and when the thread is closed on
   the post's page, not when the builder closes it from a chat. The merge is by whole files, so a file both sides
   changed goes back to the person who offered it. A suggestion from a copy has no Accept (its commit is in another
