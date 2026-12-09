@@ -25,7 +25,7 @@
     },
     // A library the control plane and runtime import: an export only its tests read is flagged.
     "cloudchef-agent": {
-      "project": ["**/*.{ts,mts}!", "!**/*.test.ts", "!vitest.config.mts"],
+      "project": ["**/*.{ts,mts}!", "!**/*.test.ts"],
       "includeEntryExports": true,
     },
     "user-workspace-runtime": {
