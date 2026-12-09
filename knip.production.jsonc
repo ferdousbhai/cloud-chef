@@ -19,7 +19,6 @@
         "!tests/**",
         // Development tooling, not production source: the anti-slop Oxlint plugin and its fixture tests.
         "!tools/**",
-        "!.cloudchef-runtime-security-*/**",
       ],
       "ignore": ["template/**", "app/test/cloudflare-workers-shim.ts"],
     },

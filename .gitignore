@@ -41,8 +41,5 @@ vite.config.ts.timestamp-*.mjs
 # The platform-status skill ships with the repository, overriding a global .claude/ ignore.
 !.claude/
 
-# Temporary project trees the production-build security tests create in the repository root.
-.cloudchef-runtime-security-*
-
 # Agent worktrees: local checkouts, never committed.
 .claude/worktrees/

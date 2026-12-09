@@ -25,7 +25,7 @@
         // Child process spawned by `pnpm run validate` (scripts/validate.mjs) for each template profile.
         "scripts/verify-template.mjs",
       ],
-      "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}!", "!.cloudchef-runtime-security-*/**"],
+      "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}!"],
       "ignore": [
         "template/**",
         "app/test/cloudflare-workers-shim.ts",

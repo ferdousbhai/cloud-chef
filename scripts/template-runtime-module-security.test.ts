@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { env as processEnvironment } from 'node:process';
 import { describe, expect, test } from 'vitest';
@@ -307,7 +308,7 @@ function templateViteBin(): string {
 
 function runProductionBuild(untrustedHelperSource: string, expectSuccess: boolean) {
   const templateDir = resolve('template');
-  const projectDir = mkdtempSync(join(resolve('.'), '.cloudchef-runtime-security-'));
+  const projectDir = mkdtempSync(join(tmpdir(), 'cloudchef-runtime-security-'));
   try {
     cpSync(templateDir, projectDir, {
       recursive: true,
