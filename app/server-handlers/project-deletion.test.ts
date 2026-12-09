@@ -199,7 +199,7 @@ describe('deleting a project', () => {
     expect(exists()).toBe(true);
   });
 
-  it.each(['workers-ci.write', 'queues.write', 'vectorize.write', 'query-cache.write'])(
+  it.each(['queues.write', 'vectorize.write', 'query-cache.write'])(
     'asks a connection authorized before CloudChef asked for %s to reauthorize, and reads or deletes nothing',
     async (scope) => {
       const { admin, preview, remove, calls, exists } = await world({

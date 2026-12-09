@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   CORE_CLOUDFLARE_OAUTH_SCOPES,
+  LEGACY_TOLERATED_OAUTH_SCOPES,
   missingCoreOAuthScopes,
   parseReportedOAuthScopes,
 } from './cloudflare-oauth-scope-manifest';
@@ -24,13 +25,12 @@ describe('cloudflare-oauth-scope-manifest', () => {
     expect(missingCoreOAuthScopes([...CORE_CLOUDFLARE_OAUTH_SCOPES])).toEqual([]);
   });
 
-  test('reads Workers Builds, and can remove a deleted project’s triggers', () => {
-    // A connection authorized before a scope was added reauthorizes before it is used again.
-    expect(CORE_CLOUDFLARE_OAUTH_SCOPES).toContain('workers-ci.read');
-    expect(CORE_CLOUDFLARE_OAUTH_SCOPES).toContain('workers-ci.write');
-    expect(
-      missingCoreOAuthScopes(CORE_CLOUDFLARE_OAUTH_SCOPES.filter((scope) => scope !== 'workers-ci.write')),
-    ).toEqual(['workers-ci.write']);
+  test('no longer asks for Workers Builds, and still accepts a grant made before that holds it', () => {
+    expect(CORE_CLOUDFLARE_OAUTH_SCOPES).not.toContain('workers-ci.read');
+    expect(CORE_CLOUDFLARE_OAUTH_SCOPES).not.toContain('workers-ci.write');
+    const older = [...CORE_CLOUDFLARE_OAUTH_SCOPES, 'workers-ci.read', 'workers-ci.write'];
+    expect(parseReportedOAuthScopes(older.join(' '))).toEqual({ granted: older });
+    expect(missingCoreOAuthScopes(older)).toEqual([]);
   });
 
   test('every manifest scope exists in the checked-in provider catalog', () => {
@@ -45,7 +45,7 @@ describe('cloudflare-oauth-scope-manifest', () => {
     const ids = new Set(rows.map((row) => row.split('\t')[0]));
     expect(rows).toHaveLength(400);
     expect(ids.size).toBe(rows.length);
-    for (const scope of CORE_CLOUDFLARE_OAUTH_SCOPES) {
+    for (const scope of [...CORE_CLOUDFLARE_OAUTH_SCOPES, ...LEGACY_TOLERATED_OAUTH_SCOPES]) {
       expect(ids.has(scope), scope).toBe(true);
     }
     // offline_access is an OAuth protocol scope, not a catalog permission; the manifest and the

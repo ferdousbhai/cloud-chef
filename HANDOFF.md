@@ -87,8 +87,8 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
      (their Workers, databases, buckets and namespaces are deleted): delete them from the projects page, which
      the command line can't;
    - Workers Builds is removed from the code and the schema (0084 drops `org_projects.deploys_with` and
-     `workers_builds_script_tag`). The `workers-ci` scopes stay listed until grants are renewed without them (a scope
-     a grant reports that isn't listed is refused as unknown);
+     `workers_builds_script_tag`). The `workers-ci` scopes are no longer requested or required; they are only
+     accepted when an older grant reports them (`LEGACY_TOLERATED_OAUTH_SCOPES`);
    - not tried: a GitHub import from start to finish on CloudChef's builder. It publishes to a Worker named by its
      config, or to a suffixed name when that Worker exists, with the card's "use that Worker" to take it over;
    - a `cf` project whose build output is newer than `v0`, or that builds several Workers or a container, is refused

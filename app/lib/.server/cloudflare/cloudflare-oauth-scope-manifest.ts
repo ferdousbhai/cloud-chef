@@ -26,11 +26,6 @@ export const CORE_CLOUDFLARE_OAUTH_SCOPES = [
   // provider keys, and the Secrets Store secrets they are kept in.
   'aig.write',
   'secrets-store.write',
-  // Workers Builds, which CloudChef no longer uses: every project is published by CloudChef's own builder. The two
-  // stay listed because every existing grant holds them, and a scope a grant reports that isn't listed here is
-  // refused as unknown (`parseReportedOAuthScopes`). They go once grants are renewed without them.
-  'workers-ci.read',
-  'workers-ci.write',
   // Giving a project's site a domain of the account's own (Workers Custom Domains), which the agent asks for and an
   // admin approves request by request: finding the domain's zone, and attaching it to the site's Worker.
   'zone.read',
@@ -38,12 +33,19 @@ export const CORE_CLOUDFLARE_OAUTH_SCOPES = [
 ] as const;
 
 /**
+ * Scopes CloudChef no longer asks for or requires, accepted only when Cloudflare reports them for a grant made
+ * before they were dropped (a reported scope that is in neither list is refused as unknown). Workers Builds: every
+ * project is published by CloudChef's own builder.
+ */
+export const LEGACY_TOLERATED_OAUTH_SCOPES = ['workers-ci.read', 'workers-ci.write'] as const;
+
+/**
  * Normalize a provider-reported scope string. `offline_access` is the refresh-token grant, not a
  * resource permission, so it never reaches the stored grant.
  */
 export function parseReportedOAuthScopes(reported: string): { granted: string[] } | { unknownScopes: string[] } {
   const scopes = [...new Set(reported.split(/\s+/).filter(Boolean))].filter((scope) => scope !== 'offline_access');
-  const known = new Set<string>(CORE_CLOUDFLARE_OAUTH_SCOPES);
+  const known = new Set<string>([...CORE_CLOUDFLARE_OAUTH_SCOPES, ...LEGACY_TOLERATED_OAUTH_SCOPES]);
   const unknownScopes = scopes.filter((scope) => !known.has(scope));
   return unknownScopes.length > 0 ? { unknownScopes } : { granted: scopes };
 }
