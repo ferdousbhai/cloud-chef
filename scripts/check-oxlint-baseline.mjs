@@ -144,7 +144,7 @@ async function main() {
       }
       console.error(
         '\nFix these instead. If the new debt is genuinely intended, say so explicitly:\n' +
-          '  pnpm run lint:oxlint:update -- --accept-debt',
+          '  pnpm run lint:oxlint:update --accept-debt',
       );
       process.exitCode = 1;
       return;
@@ -169,7 +169,7 @@ async function main() {
     console.error(
       '\nFix these rather than re-baselining. Prefer inference, `as const`, `satisfies`, named owner\n' +
         'contracts, and boundary parsing. Do not weaken rule severity or add unsafe casts.\n' +
-        'Accepting new debt has to be explicit: pnpm run lint:oxlint:update -- --accept-debt',
+        'Accepting new debt has to be explicit: pnpm run lint:oxlint:update --accept-debt',
     );
     process.exitCode = 1;
     return;

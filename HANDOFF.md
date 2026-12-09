@@ -118,7 +118,7 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
   dashboard rollback isn't noticed.
 - **Workspace:** programs people install don't survive sleeps. Rolling back from `durable_object` needs deleting each
   runtime's two applications after deploying the previous release.
-- **Waiting on others** (both checked 2026-11-19): picomatch's advisory GHSA-fc5q-39xc-vjpf is in `ignoreGhsas` in
+- **Waiting on others** (both checked 2026-11-19): picomatch's advisory GHSA-fc5q-39xc-vjpf is in `audit.ignore` in
   both workspaces until a patched release (none yet; 4.0.7 is the latest): drop it then. Pi upstream issue
   earendil-works/pi#11557 (hand off and keep the run going) is open: switch to it when shipped.
 

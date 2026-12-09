@@ -4,8 +4,8 @@ ignoreWorkspaceRootCheck: true
 # pnpm otherwise holds back releases younger than a day; CloudChef installs the latest.
 minimumReleaseAge: 0
 strictDepBuilds: true
-auditConfig:
-  ignoreGhsas:
+audit:
+  ignore:
     # picomatch <=4.0.7 has no patched release; it matches only globs written in build tools'
     # configuration (vite, tinyglobby, babel and knip), never input to a deployed Worker. Drop on release.
     - "GHSA-fc5q-39xc-vjpf"
@@ -45,7 +45,3 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
-peerDependencyRules:
-  allowedVersions:
-    # Type-only v5 is compatible with the currently published Agents packages.
-    "@cloudflare/workers-types": "5"

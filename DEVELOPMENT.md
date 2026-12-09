@@ -141,7 +141,7 @@ replaces each application inside that window, which ends any container still run
 the Durable Objects (ARCHITECTURE.md, Moving a runtime from the default policy). To try such a release on one runtime
 first:
 
-1. Find the canary's CloudChef user id (`pnpm run ops:session -- <their email> --json` includes it with their runtime).
+1. Find the canary's CloudChef user id (`pnpm run ops:session <their email> --json` includes it with their runtime).
 2. Release with that id in `WORKSPACE_RUNTIME_UPGRADE_CANARY` (`cloudflare.config.ts`; comma-separated for several).
    Only their runtime is upgraded; everyone else's keeps serving as it is.
 3. Use the workspace: open a chat, run commands, open the terminal, publish. The first container start sets up the
@@ -158,8 +158,8 @@ then creates platform-scheduled ones again (ARCHITECTURE.md, Rolling back). The 
 
 ```sh
 pnpm run rollback:workspace-containers                    # dry run: each runtime's applications, and whether it is idle
-pnpm run rollback:workspace-containers -- --apply         # delete them, one idle runtime at a time
-pnpm run rollback:workspace-containers -- --apply --force # also for a runtime whose activity can't be read
+pnpm run rollback:workspace-containers --apply         # delete them, one idle runtime at a time
+pnpm run rollback:workspace-containers --apply --force # also for a runtime whose activity can't be read
 ```
 
 It lists the runtimes from the control plane's D1 with SELECTs through your `cf` login, as `pnpm run ops` does, and
@@ -238,7 +238,7 @@ The operational state of production is reported from a terminal:
 ```bash
 pnpm run ops        # Worker health, builder model, users, sessions, connected accounts, runtime staleness, running containers, projects, showcase, move requests
 pnpm run ops:json   # the same report, structured for a coding agent
-pnpm run ops:session -- <chat id | user email | user id>   # one member's recent session, reconstructed
+pnpm run ops:session <chat id | user email | user id>   # one member's recent session, reconstructed
 ```
 
 `scripts/ops-session.mjs` reads, with `cf` only, what an operator otherwise gathers by hand when someone

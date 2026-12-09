@@ -14,15 +14,15 @@ const validConfig = {
   buildCaching: true,
   buildTokenName: 'account-workers-builds-production',
   buildVariables: {
-    NODE_VERSION: '26.3.0',
-    PNPM_VERSION: '11.14.0',
+    NODE_VERSION: '26.14.0',
+    PNPM_VERSION: '12.28.0',
     SKIP_DEPENDENCY_INSTALL: '1',
   },
   requiredBuildVariables: ['CLOUDFLARE_OAUTH_CLIENT_ID'],
 };
 
 const packageJson = {
-  packageManager: 'pnpm@11.14.0',
+  packageManager: 'pnpm@12.28.0',
   scripts: {
     'workers-builds:build':
       'pnpm install --frozen-lockfile && node scripts/check-workers-builds-environment.mjs && pnpm run generate && node scripts/deploy-production.mjs --check-workers-builds',
@@ -40,7 +40,7 @@ describe('Workers Builds production configuration', () => {
       findWorkersBuildsConfigErrors({
         config: validConfig,
         packageJson,
-        nvmrc: '26.3.0\n',
+        nvmrc: '26.14.0\n',
         githubWorkflowPaths: ['.github/workflows/runtime-artifacts.yml'],
         workerConfig: { preview_urls: false },
       }),
@@ -94,14 +94,14 @@ describe('Workers Builds production configuration', () => {
     expect(
       findWorkersBuildsConfigErrors({
         config: validConfig,
-        packageJson: { ...packageJson, packageManager: 'pnpm@11.15.0' },
-        nvmrc: '26.4.0\n',
+        packageJson: { ...packageJson, packageManager: 'pnpm@12.29.0' },
+        nvmrc: '26.15.0\n',
         githubWorkflowPaths: ['.github/workflows/runtime-artifacts.yml'],
         workerConfig: { preview_urls: false },
       }),
     ).toEqual([
-      'workers-builds.production.json buildVariables.NODE_VERSION must be "26.4.0"; found "26.3.0".',
-      'workers-builds.production.json buildVariables.PNPM_VERSION must be "11.15.0"; found "11.14.0".',
+      'workers-builds.production.json buildVariables.NODE_VERSION must be "26.15.0"; found "26.14.0".',
+      'workers-builds.production.json buildVariables.PNPM_VERSION must be "12.29.0"; found "12.28.0".',
     ]);
   });
 });

@@ -19,7 +19,7 @@ export const GENERATED_APP_TOOLCHAIN = {
   nodeEngine: ">=22.13.0",
   nodeTypesMajor: 22,
 };
-export const REQUIRED_PNPM_VERSION = "11.14.0";
+export const REQUIRED_PNPM_VERSION = "12.28.0";
 
 /** Toolchain packages the control plane and generated apps share, kept on aligned versions. */
 export const SHARED_APP_PACKAGES = ["typescript", "vite"];

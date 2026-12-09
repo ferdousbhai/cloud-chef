@@ -109,7 +109,7 @@ describe('stack alignment verification helpers', () => {
       findRuntimePinErrors(
         {
           engines: { node: '>=26.0.0' },
-          packageManager: 'pnpm@11.14.0',
+          packageManager: 'pnpm@12.28.0',
           devDependencies: { '@types/node': '^26.1.0' },
         },
         'package.json',
@@ -119,7 +119,7 @@ describe('stack alignment verification helpers', () => {
 
     expect(findRuntimePinErrors({ devDependencies: {} }, 'package.json', CONTROL_PLANE_TOOLCHAIN)).toEqual([
       'package.json must set engines.node to >=26.0.0.',
-      'package.json must pin packageManager to pnpm@11.14.0.',
+      'package.json must pin packageManager to pnpm@12.28.0.',
       'package.json must use @types/node ^26.x for the Node 26 toolchain.',
     ]);
   });
@@ -127,7 +127,7 @@ describe('stack alignment verification helpers', () => {
   it("pins generated apps to the workspace container's Node 22", () => {
     const generatedApp = {
       engines: { node: '>=22.13.0' },
-      packageManager: 'pnpm@11.14.0',
+      packageManager: 'pnpm@12.28.0',
       devDependencies: { '@types/node': '^22.20.0' },
     };
     expect(findRuntimePinErrors(generatedApp, 'template/package.json', GENERATED_APP_TOOLCHAIN)).toEqual([]);

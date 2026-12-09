@@ -92,7 +92,7 @@ export async function verifyTemplate() {
       throw new Error(`Template typecheck did not generate ${CF_GENERATED_BINDING_TYPES}.`);
     }
     run(tempDir, ['run', 'verify:stack']);
-    run(tempDir, ['run', 'verify:production-config', '--', '--allow-unprovisioned']);
+    run(tempDir, ['run', 'verify:production-config', '--allow-unprovisioned']);
     run(tempDir, ['run', 'lint']);
     await verifyResolvedProductionModulePolicy(tempDir);
     run(tempDir, ['run', 'build']);
@@ -177,7 +177,7 @@ export async function verifyAgentCapabilityTemplate() {
     run(tempDir, ['run', 'agent:enable']);
     run(tempDir, ['run', 'typecheck']);
     run(tempDir, ['run', 'verify:stack']);
-    run(tempDir, ['run', 'verify:production-config', '--', '--allow-unprovisioned']);
+    run(tempDir, ['run', 'verify:production-config', '--allow-unprovisioned']);
     run(tempDir, ['run', 'lint']);
     run(tempDir, ['run', 'build']);
   } finally {

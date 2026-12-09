@@ -79,6 +79,7 @@ import { first } from './sql-rows';
 import { CONTAINER_COMMAND_ENV } from './computer-sandbox';
 import { ContainerProcesses } from './container-process';
 import { BaseSnapshotStore, IDLE_ENTRYPOINT, startBaseContainer } from './base-container';
+import { GENERATED_PROJECT_PNPM_VERSION } from '../../cloudchef-agent/cloudflare-computer';
 import { PROJECT_WORKSPACE_CONTAINER_INSTANCE_TYPE } from '../../app/lib/.server/cloudflare/project-workspace-container-policy';
 import { type ScheduledCallbackPayload, ScheduledCallbacks } from './scheduled-callbacks';
 
@@ -1243,7 +1244,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         cf
           ? cfInstallLine()
           : `[ -x ${WRANGLER} ] || npm install --prefix ${WRANGLER_ROOT} wrangler@${WRANGLER_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
-        'command -v pnpm >/dev/null 2>&1 || npm install --global pnpm --ignore-scripts --no-audit --no-fund --loglevel=error',
+        `command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@${GENERATED_PROJECT_PNPM_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
         'corepack enable >/dev/null 2>&1 || true',
       ].join('\n'),
       SHORT_TIMEOUT_MS * 2,

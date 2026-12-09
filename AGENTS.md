@@ -56,7 +56,7 @@ generated-application template.
 pnpm run validate
 pnpm run ops
 pnpm run ops:json
-pnpm run ops:session -- <chat id | user email | user id> [--json] [--full]
+pnpm run ops:session <chat id | user email | user id> [--json] [--full]
 ```
 
 The ops commands read production state through the operator's `cf` CLI login (`cf auth login`, or

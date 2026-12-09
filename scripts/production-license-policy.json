@@ -36,10 +36,8 @@
     "@aws-sdk/credential-provider-http",
     "@aws-sdk/credential-provider-login",
     "@aws-sdk/nested-clients",
-    "@bufbuild/protobuf",
     "@cfworker/json-schema",
     "@cloudflare/computer",
-    "@cloudflare/workers-types",
     "@earendil-works/chord",
     "@earendil-works/pi-ai",
     "@earendil-works/pi-codemode",
@@ -55,7 +53,6 @@
     "glob-to-regex.js",
     "minimisted",
     "proxy-agent-negotiate",
-    "react-remove-scroll-bar",
-    "varint"
+    "react-remove-scroll-bar"
   ]
 }

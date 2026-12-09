@@ -33,11 +33,10 @@
     "ignoreWorkspaceRootCheck",
     "minimumReleaseAge",
     "strictDepBuilds",
-    "auditConfig",
+    "audit",
     "blockExoticSubdeps",
     "overrides",
-    "allowBuilds",
-    "peerDependencyRules"
+    "allowBuilds"
   ],
   "forbiddenWorkspaceKeys": ["dangerouslyAllowAllBuilds", "trustLockfile"]
 }

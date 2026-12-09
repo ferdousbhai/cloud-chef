@@ -1515,6 +1515,9 @@ export class ProjectWorkspace extends ComputerSandboxBase<RuntimeEnv> {
           };
           const packagePath = `${PROJECT_ROOT}/package.json`;
           const lockfilePath = `${PROJECT_ROOT}/pnpm-lock.yaml`;
+          // The project's pnpm settings (overrides, the release-age gate) resolve the staged lockfile as they would
+          // the project's own; without them pnpm drops the overrides from it.
+          const workspaceSettingsPath = `${PROJECT_ROOT}/pnpm-workspace.yaml`;
           const stagingRoot = `${ISOLATED_PROJECT_ROOT}/install-${crypto.randomUUID()}`;
           const stagedPackagePath = `${stagingRoot}/package.json`;
           const stagedLockfilePath = `${stagingRoot}/pnpm-lock.yaml`;
@@ -1528,6 +1531,7 @@ export class ProjectWorkspace extends ComputerSandboxBase<RuntimeEnv> {
             const installationCommand = [
               'set -eu',
               `if [ -f ${shellQuote(lockfilePath)} ]; then cp ${shellQuote(lockfilePath)} ${shellQuote(stagedLockfilePath)}; fi`,
+              `if [ -f ${shellQuote(workspaceSettingsPath)} ]; then cp ${shellQuote(workspaceSettingsPath)} ${shellQuote(stagingRoot)}/; fi`,
               'pnpm install --lockfile-only --ignore-scripts=true --ignore-pnpmfile --registry=https://registry.npmjs.org/',
             ].join('\n');
             const installation = runCommand(workspace, installationCommand, {

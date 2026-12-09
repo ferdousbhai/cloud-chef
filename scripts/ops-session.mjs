@@ -1,7 +1,7 @@
 /**
  * Read-only reconstruction of one member's recent CloudChef session, for the operator.
  *
- * `pnpm run ops:session -- <chat id | user email | user id>` puts together what an operator otherwise
+ * `pnpm run ops:session <chat id | user email | user id>` puts together what an operator otherwise
  * gathers by hand when someone reports a problem:
  *
  * - control-plane D1: the person, their workspace runtimes (Worker name, release, last session), and
@@ -693,7 +693,7 @@ export function renderSession(session) {
   return lines.join('\n').trimEnd();
 }
 
-const USAGE = `Usage: pnpm run ops:session -- <chat id | user email | user id> [--json] [--full]
+const USAGE = `Usage: pnpm run ops:session <chat id | user email | user id> [--json] [--full]
 
 Reconstructs a member's most recent session (or the named chat) from production, read-only:
 control-plane D1, the workspace's own D1, the workspace Worker's Workers Logs, AI Gateway logs

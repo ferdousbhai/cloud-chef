@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkWorkersBuildEnvironment } from './check-workers-builds-environment.mjs';
 
 const commitSha = 'a'.repeat(40);
-const toolchain = { node: '26.3.0', pnpm: '11.14.0' };
+const toolchain = { node: '26.14.0', pnpm: '12.28.0' };
 const env = {
   WORKERS_CI: '1',
   WORKERS_CI_BRANCH: 'main',
@@ -16,10 +16,10 @@ describe('Workers Builds environment preflight', () => {
       if (command === 'git') {
         return { status: 0, stdout: `${commitSha}\n`, stderr: '' };
       }
-      return { status: 0, stdout: '11.14.0\n', stderr: '' };
+      return { status: 0, stdout: '12.28.0\n', stderr: '' };
     });
     expect(() =>
-      checkWorkersBuildEnvironment({ env, nodeVersion: 'v26.3.0', toolchain, spawn: spawn as never }),
+      checkWorkersBuildEnvironment({ env, nodeVersion: 'v26.14.0', toolchain, spawn: spawn as never }),
     ).not.toThrow();
     expect(spawn).toHaveBeenCalledWith('pnpm', ['--version'], {
       encoding: 'utf8',
@@ -33,12 +33,12 @@ describe('Workers Builds environment preflight', () => {
       if (command === 'git') {
         return { status: 0, stdout: `${commitSha}\n`, stderr: '' };
       }
-      return { status: 0, stdout: '11.14.0\n', stderr: '' };
+      return { status: 0, stdout: '12.28.0\n', stderr: '' };
     });
     expect(() =>
       checkWorkersBuildEnvironment({
         env: { ...env, WORKERS_CI_BRANCH: 'feature/cloudflare-preview' },
-        nodeVersion: 'v26.3.0',
+        nodeVersion: 'v26.14.0',
         toolchain,
         spawn: spawn as never,
       }),
@@ -50,10 +50,10 @@ describe('Workers Builds environment preflight', () => {
       if (command === 'git') {
         return { status: 0, stdout: `${commitSha}\n`, stderr: '' };
       }
-      return { status: 0, stdout: '11.13.0\n', stderr: '' };
+      return { status: 0, stdout: '12.27.0\n', stderr: '' };
     });
     expect(() =>
-      checkWorkersBuildEnvironment({ env, nodeVersion: 'v26.3.0', toolchain, spawn: spawn as never }),
-    ).toThrow('Workers Builds must use pnpm 11.14.0; found 11.13.0.');
+      checkWorkersBuildEnvironment({ env, nodeVersion: 'v26.14.0', toolchain, spawn: spawn as never }),
+    ).toThrow('Workers Builds must use pnpm 12.28.0; found 12.27.0.');
   });
 });

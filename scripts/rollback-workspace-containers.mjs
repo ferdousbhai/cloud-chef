@@ -33,7 +33,7 @@ const WORKER_NAME_PATTERN = /^cloudchef-workspace-[a-f0-9]{16}$/;
 /** A container application id as Cloudflare reports one; nothing else reaches the delete command. */
 const APPLICATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
-export const USAGE = `Usage: pnpm run rollback:workspace-containers -- [--dry-run | --apply [--force]]
+export const USAGE = `Usage: pnpm run rollback:workspace-containers [--dry-run | --apply [--force]]
 
 Lists every workspace runtime and the durable_object container applications a rollback of the
 managed image deletes (<worker> and <worker>-builder). Run it after deploying the previous release.

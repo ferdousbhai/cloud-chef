@@ -31,7 +31,7 @@ const AGENT = JSON.stringify({
     securityD1: { name: 'cloudchef-cloudflare-app-agent-security', id: '00000000-0000-0000-0000-000000000000' },
   },
 });
-const PACKAGE = JSON.stringify({ packageManager: 'pnpm@11.14.0', scripts: { build: 'vite build' } });
+const PACKAGE = JSON.stringify({ packageManager: 'pnpm@12.28.0', scripts: { build: 'vite build' } });
 
 describe('a CloudChef app built in app mode', () => {
   it('is a commit with CloudChef’s project file and no Wrangler config of its own', () => {
