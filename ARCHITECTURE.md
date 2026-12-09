@@ -457,8 +457,8 @@ messages are a rebuildable view of that.
 The Agents SDK writes its own tables (state, schedules, fibers) straight to `ctx.storage.sql`, outside pi's operation
 queue, so the agent makes no SDK write inside a pi commit callback.
 
-pi-durable migrates its SQLite schema when it opens (1.4.0 writes schema version 2). A migrated object cannot be opened
-by an earlier pi-durable, so a deployment cannot roll back past the release that moved to 1.4.0, and a later pi-durable
+pi-durable migrates its SQLite schema when it opens (1.8.0 writes schema version 3). A migrated object cannot be opened
+by an earlier pi-durable, so a deployment cannot roll back past the release that moved to 1.8.0, and a later pi-durable
 release that migrates again sets a new floor.
 
 ## Project Lifecycle
@@ -678,14 +678,15 @@ verification consume that same data rather than maintaining separate security ov
 
 ## Cloudflare Computer Dependency
 
-CloudChef pins `@cloudflare/computer` to `0.8.0`, exactly, and computerd to the same release (The container scheduling
+CloudChef pins `@cloudflare/computer` to `0.11.5`, exactly, and computerd to the same release (The container scheduling
 policy, The base snapshot). Computer calls its
 filesystem and tools stable, and its container backends, the sync protocol and computerd experimental; CloudChef depends
 on all three, so every upgrade is an architecture review. `cloudchef-agent/cloudflare-computer.test.ts` pins the
-declared and installed version (with no release-age exemption), canaries both hunks of the local patch
-(`patches/@cloudflare__computer@0.8.0.patch`: 0.8.0 still probes 100 blob hashes per statement and still issues raw
-`SAVEPOINT` for a nested transaction, which a Durable Object refuses) against the published bundle so a reflowed
-upstream region fails rather than silently unpatching, pins the file-tool limits, and pins the error shapes that cross
+declared and installed version (with no release-age exemption), canaries the local patch
+(`patches/@cloudflare__computer@0.11.5.patch`: 0.11.5 still probes 100 blob hashes per statement, more bind variables
+than Durable Object SQLite accepts) against the published bundle so a reflowed upstream region fails rather than
+silently unpatching, canaries that a nested transaction goes to the Durable Object's own `transactionSync` (from 0.11.3;
+before it Computer issued a raw `SAVEPOINT`, which a Durable Object refuses), pins the file-tool limits, and pins the error shapes that cross
 Workers RPC (pending-sync and operation-lane conflict). The limits are enforced by CloudChef's own tools: 10,000 lines
 or 1 MiB per read and 2 MiB per write or edit (the Durable Object SQLite value limit); separately, the runtime keeps a
 256 KiB tail of each exec output stream for the model (`user-workspace-runtime/src/index.ts`). The Workspace runs
@@ -751,7 +752,7 @@ FUSE mount and falls back to its userspace shim without `/dev/fuse`, `FUSE_MOUNT
 coreutils, findutils, procps, util-linux and passwd tools the runtime's and the builder's own commands use; it
 replaces the image's Node 24 with Node at `.nvmrc`'s version (the linux-x64 tarball, checked against its SHA-256);
 it installs pnpm and the credential-free cf CLI at the generated projects' pins with npm; and it downloads computerd
-0.8.0 from GHCR as the image's single layer, by that layer's digest, checked against it. It writes `/etc/tmux.conf`,
+0.11.5 from GHCR as the image's single layer, by that layer's digest, checked against it. It writes `/etc/tmux.conf`,
 empties `/home` (computerd's mount point, where the image keeps its `node` user's home) and records the key it is
 named by. Its pins are checked against `.nvmrc`, package.json and the template by `pnpm run verify:stack`
 (`findWorkspaceBasePinErrors`) and the base-container tests, and against what nodejs.org and GHCR serve by the daily

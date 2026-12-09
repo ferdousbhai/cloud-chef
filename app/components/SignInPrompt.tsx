@@ -101,7 +101,7 @@ function returnURLFor(returnTo: string | undefined, options: { proveAddress?: bo
  * theirs: back from Google with an address an account made with Cloudflare already carries, they are told so
  * and offered Cloudflare (`AccountMadeWithCloudflare`).
  */
-export function SignInOptions({ initialError = null, returnTo }: { initialError?: string | null; returnTo?: string }) {
+function SignInOptions({ initialError = null, returnTo }: { initialError?: string | null; returnTo?: string }) {
   const [error, setError] = useState<string | null>(initialError);
   const [email, setEmail] = useState('');
   const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
@@ -295,7 +295,7 @@ function GoogleMark() {
  * Signed in with nowhere to build yet: their own Cloudflare account, connected here, or a project someone else
  * shares with them, which they work on in that person's account.
  */
-export function ChooseSpace({
+function ChooseSpace({
   initialError = null,
   returnTo,
   continuePrompt,

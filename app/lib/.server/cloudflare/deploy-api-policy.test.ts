@@ -4,8 +4,8 @@ import { deployApiDecision, deployBindingsCheck, workerSettingsSchema } from './
 import recordedRequests from './deploy-api-recorded-requests.json';
 
 /**
- * The requests real publishes sent, recorded through a proxy in front of Cloudflare's API on 2026-11-28 with
- * Wrangler 4.151.3 and cf 1.0.0-rc.6, each publishing a throwaway Worker with static assets, a D1 database, a cron
+ * The requests real publishes sent, recorded through a proxy in front of Cloudflare's API on 2026-12-09 with
+ * Wrangler 4.172.1 and cf 1.0.0, each publishing a throwaway Worker with static assets, a D1 database, a cron
  * trigger and (one of cf's) a Durable Object; the account, the Worker and the database are renamed. Replayed here, so
  * what the builder's proxy lets through for `cf` is shown to be no more than it let through for Wrangler.
  */

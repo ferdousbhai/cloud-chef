@@ -58,7 +58,7 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
    projects Workers Builds published were moved over (each onto its existing Worker, a preview first, then production,
    both checked live), and their Workers Builds triggers deleted; a new GitHub import is made with
    `deploys_with = 'cloudchef'`. No project has `deploys_with = 'workers_builds'` any more. CloudChef itself and its
-   starter are on `cf` 1.0.0-rc.6 with no Wrangler anywhere in the repository's own tooling, and the builder reads
+   starter are on `cf` 1.0.0 with no Wrangler anywhere in the repository's own tooling, and the builder reads
    Build Output `v1` as well as `v0`. Every app and `cf` project publishes with CloudChef's `cf` (owner, 2026-11-28:
    cf alone): the runtime stopped asking in `88ad8243`, which removed their Wrangler path and the `@cloudflare/config`
    converter, and the release after it removed `PROJECT_BUILDER_DEPLOYS_WITH_CF`. Left:

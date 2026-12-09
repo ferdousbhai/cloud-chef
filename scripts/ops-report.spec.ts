@@ -406,7 +406,7 @@ describe('builder model pin', () => {
   });
 });
 
-const PIN = { id: '@cf/zai-org/glm-5.3-flash', minimumContextTokens: 32_768 };
+const PIN = { id: '@cf/zai-org/glm-5.3', minimumContextTokens: 32_768 };
 const PI_IDS = new Set([PIN.id, '@cf/example/newer']);
 
 function catalogEntry(name: string, createdAt: string | undefined, contextWindow = '1048576') {

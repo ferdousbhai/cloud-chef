@@ -60,8 +60,7 @@ peerDependencyRules:
   allowedVersions:
     # Type-only v5 is compatible with the currently published Agents packages.
     '@cloudflare/workers-types': '5'
-# Computer 0.8.0 still probes 100 blob hashes in one statement (Durable Object SQLite accepts fewer
-# bind variables) and still issues raw SAVEPOINT for a nested transaction (a Durable Object refuses
-# it). Remove each hunk when upstream fixes it.
+# Computer 0.11.5 still probes 100 blob hashes in one statement (Durable Object SQLite accepts fewer
+# bind variables). Remove the patch when upstream fixes it.
 patchedDependencies:
-  '@cloudflare/computer@0.8.0': patches/@cloudflare__computer@0.8.0.patch
+  '@cloudflare/computer@0.11.5': patches/@cloudflare__computer@0.11.5.patch

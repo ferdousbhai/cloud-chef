@@ -54,8 +54,5 @@
     // satisfies the Cloudflare Agents decorator transform peer dependency
     "@babel/core",
     "@babel/plugin-proposal-decorators",
-
-    // virtual module provided by the Cloudflare Workers runtime
-    "cloudflare",
   ],
 }

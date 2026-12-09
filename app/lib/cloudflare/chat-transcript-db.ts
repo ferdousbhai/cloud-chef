@@ -109,7 +109,7 @@ function requestKeyFromSubsetOptions(options: LoadSubsetOptions | null | undefin
 function createTranscriptCollection(sessionId: string) {
   return createCollection(
     queryCollectionOptions({
-      id: 'transcripts',
+      id: `transcripts:${sessionId}`,
       schema: cachedChatTranscriptSchema,
       syncMode: 'on-demand',
       queryKey: (options) => {
@@ -150,12 +150,10 @@ export function useCachedChatTranscript(
     ? transcriptCollections.get(sessionId, () => createTranscriptCollection(sessionId))
     : undefined;
   const requestKey = request ? transcriptRequestKey(request) : undefined;
-  const query = useLiveQuery(
-    (q) =>
-      collection && requestKey
-        ? q.from({ transcript: collection }).where(({ transcript }) => eq(transcript.requestKey, requestKey))
-        : undefined,
-    [collection, requestKey],
+  const query = useLiveQuery((q) =>
+    collection && requestKey
+      ? q.from({ transcript: collection }).where(({ transcript }) => eq(transcript.requestKey, requestKey))
+      : undefined,
   );
   const error = useQueryCacheError(
     sessionId && requestKey ? [...TRANSCRIPT_QUERY_KEY_PREFIX, sessionId, requestKey] : undefined,

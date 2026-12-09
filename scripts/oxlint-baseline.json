@@ -1,5 +1,5 @@
 {
-  "total": 677,
+  "total": 676,
   "counts": {
     "app/agents/builder-request-policy.test.ts": {
       "anti-slop/no-chained-type-assertions": 1,
@@ -358,7 +358,7 @@
       "anti-slop/no-runtime-typeof": 3,
       "anti-slop/no-unknown-parameters": 2,
       "anti-slop/no-unknown-returns": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 6
+      "anti-slop/require-safety-comment-for-type-assertion": 5
     },
     "scripts/verify-built-ssr.mjs": {
       "anti-slop/no-runtime-typeof": 1

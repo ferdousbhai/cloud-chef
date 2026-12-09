@@ -55,9 +55,9 @@ describe('pinned title model in the pi-ai catalog', () => {
  * has none, Pi's own provider detection resolves the Cloudflare base URL to its `"openai"` default
  * — a bare `reasoning_effort`, which is sent only when a caller asks for an effort.
  *
- * Pi 1.0 characterises exactly the DeepSeek v4 entries as `"deepseek"`: with no effort requested
- * they send `thinking: { type: 'disabled' }` (measured to change nothing on Workers AI) and replay
- * assistant turns with an empty `reasoning_content`, which DeepSeek requires. Any other change
+ * Pi 1.8 characterises exactly its one DeepSeek entry, V4.1 Flash, as `"deepseek"`: with no effort
+ * requested it sends `thinking: { type: 'disabled' }` (measured to change nothing on Workers AI) and
+ * replays assistant turns with an empty `reasoning_content`, which DeepSeek requires. Any other change
  * silently reshapes every request for that model, so this pin turns it into a red `validate` and
  * a decision.
  */
@@ -71,16 +71,12 @@ describe('Pi Workers AI catalog thinking formats', () => {
       entries
         .filter(([, model]) => model.compat?.thinkingFormat !== undefined)
         .map(([modelId, model]) => [modelId, model.compat?.thinkingFormat]),
-    ).toEqual([
-      ['@cf/deepseek-ai/deepseek-v4-flash-0731', 'deepseek'],
-      ['@cf/deepseek-ai/deepseek-v4-pro-0813', 'deepseek'],
-      ['@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'deepseek'],
-    ]);
+    ).toEqual([['@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'deepseek']]);
   });
 });
 
 describe('a DeepSeek model Pi characterises', () => {
-  const v4Flash = '@cf/deepseek-ai/deepseek-v4-flash-0731';
+  const v4Flash = '@cf/deepseek-ai/deepseek-v4.1-flash-1017';
 
   function captureBindingInputs() {
     /** The parts of the OpenAI-compatible body these tests read. */

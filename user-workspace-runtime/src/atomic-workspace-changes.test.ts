@@ -95,7 +95,7 @@ describe('applyAtomicWorkspaceChanges on the real Computer VFS', () => {
     expect(provider.readFileSync('/home/project/README.md', 'utf8')).toBe('# app');
   });
 
-  it('still rolls the whole change set back through the outer transaction alone', () => {
+  it('still rolls the whole change set back through the outer transaction', () => {
     const workspace = durableObjectLikeWorkspace();
     workspace.provider().mkdirSync('/home/project', { recursive: true });
 
@@ -124,7 +124,8 @@ function durableObjectLikeWorkspace(): Workspace {
 
 /**
  * Durable Object storage: SQL transaction statements are rejected in favour of transactionSync,
- * which is the only boundary the runtime gets.
+ * which is the only boundary the runtime gets. Like workerd's, transactionSync is a savepoint of its
+ * own, so a call inside another nests.
  */
 class DurableObjectLikeStorage implements DurableObjectStorageLike {
   readonly #database = new DatabaseSync(':memory:');
@@ -151,13 +152,14 @@ class DurableObjectLikeStorage implements DurableObjectStorageLike {
   };
 
   transactionSync<T>(closure: () => T): T {
-    this.#database.exec('BEGIN');
+    this.#database.exec('SAVEPOINT _cf_sync_savepoint');
     try {
       const result = closure();
-      this.#database.exec('COMMIT');
+      this.#database.exec('RELEASE _cf_sync_savepoint');
       return result;
     } catch (error) {
-      this.#database.exec('ROLLBACK');
+      this.#database.exec('ROLLBACK TO _cf_sync_savepoint');
+      this.#database.exec('RELEASE _cf_sync_savepoint');
       throw error;
     }
   }

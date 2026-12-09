@@ -21,7 +21,7 @@ export function ProjectPresence() {
   return <VisitorFaces visitors={visitors} />;
 }
 
-export function VisitorFaces({ visitors }: { visitors: readonly ProjectVisitor[] }) {
+function VisitorFaces({ visitors }: { visitors: readonly ProjectVisitor[] }) {
   if (visitors.length === 0) {
     return null;
   }

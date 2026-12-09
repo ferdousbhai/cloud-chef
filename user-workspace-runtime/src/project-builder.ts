@@ -123,7 +123,7 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  * CloudChef's own Wrangler, which deploys a project with a Wrangler config of its own; the project's own copy only
  * ever builds.
  */
-const WRANGLER_VERSION = '4.151.3';
+const WRANGLER_VERSION = '4.172.1';
 const WRANGLER_ROOT = '/opt/cloudchef/wrangler';
 const WRANGLER = `${WRANGLER_ROOT}/node_modules/.bin/wrangler`;
 /** The deploy's own address for Cloudflare's API, which the deploy proxy answers. */

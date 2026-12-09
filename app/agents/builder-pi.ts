@@ -4,8 +4,8 @@ import {
   GenerationTask,
   hook,
   LiveDoc,
-  type AgentEventStream,
   type Conversation,
+  type ConversationWatch,
   type EntryRecord,
   type Extension,
   type Harness,
@@ -36,7 +36,10 @@ export function builderExtension(args: {
     hooks: [
       hook(GenerationTask, {
         afterResponse: (message) => args.afterResponse(message),
-        afterTools: () => args.afterTools(),
+        afterTools: async () => {
+          await args.afterTools();
+          return undefined;
+        },
       }),
     ],
   };
@@ -55,7 +58,8 @@ export const BUILDER_SETTINGS: HarnessSettings = {
 type ChatStreamSource = {
   harness: () => Promise<Harness>;
   conversation: () => Promise<Conversation>;
-  events: () => Promise<AgentEventStream>;
+  /** A watch of the conversation, used only to learn that it changed. */
+  watch: () => Promise<ConversationWatch>;
   send: (frame: string) => void;
   /** Called on each commit to the conversation, for the turn's inactivity watch. */
   onActivity?: () => void;
@@ -67,8 +71,8 @@ const ENTRY_PAGE_SIZE = 500;
 
 /**
  * The chat as the browser sees it, kept in step with the conversation: every entry from the first (read once, then
- * only what each commit adds), and `pi.live`. Each commit pi-durable's event stream reports schedules one frame with
- * what changed, sent to every connected browser.
+ * only what each commit adds), and `pi.live`. Each change pi-durable's watch of the conversation reports schedules one
+ * frame with what changed, sent to every connected browser.
  */
 export class BuilderChatStream {
   readonly #source: ChatStreamSource;
@@ -79,7 +83,7 @@ export class BuilderChatStream {
   #flushing: Promise<void> | null = null;
   #dirty = false;
   #started: Promise<void> | null = null;
-  #stream: AgentEventStream | null = null;
+  #stream: ConversationWatch | null = null;
   #overrideSeen = false;
   #sentBusy = false;
 
@@ -96,7 +100,7 @@ export class BuilderChatStream {
       await this.#readNew();
       this.#sent = this.#derive();
       this.#sentBusy = this.busy();
-      const stream = await this.#source.events();
+      const stream = await this.#source.watch();
       this.#stream = stream;
       stream.start(async () => {
         this.#source.onActivity?.();

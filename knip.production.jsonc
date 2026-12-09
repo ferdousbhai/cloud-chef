@@ -35,5 +35,5 @@
   },
   // As in knip.jsonc: a system tool, not an npm package.
   "ignoreBinaries": ["shellcheck"],
-  "ignoreDependencies": ["@babel/core", "@babel/plugin-proposal-decorators", "cloudflare"],
+  "ignoreDependencies": ["@babel/core", "@babel/plugin-proposal-decorators"],
 }

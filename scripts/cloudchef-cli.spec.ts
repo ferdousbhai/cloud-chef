@@ -1254,7 +1254,8 @@ describe('cloudchef install and skill', () => {
     expect(result.stdout.trimEnd().endsWith('Next: cloudchef auth login')).toBe(true);
   });
 
-  it('passes shellcheck when it is installed', () => {
+  // shellcheck takes a few seconds over the whole CLI, more on a busy machine.
+  it('passes shellcheck when it is installed', { timeout: 30_000 }, () => {
     const which = spawnSync('sh', ['-c', 'command -v shellcheck']);
     if (which.status !== 0) {
       return;

@@ -74,8 +74,8 @@ describe('stack alignment verification helpers', () => {
     const current = {
       baseSource: read('user-workspace-runtime/src/base-container.ts'),
       nvmrc: read('.nvmrc'),
-      computerSpec: '0.8.0',
-      computerInstalled: '0.8.0',
+      computerSpec: '0.11.5',
+      computerInstalled: '0.11.5',
     };
     expect(findWorkspaceBasePinErrors(current)).toEqual([]);
 
@@ -83,8 +83,8 @@ describe('stack alignment verification helpers', () => {
       findWorkspaceBasePinErrors({
         ...current,
         nvmrc: '27.0.0\n',
-        computerSpec: '^0.9.0',
-        computerInstalled: '0.9.0',
+        computerSpec: '^0.12.0',
+        computerInstalled: '0.12.0',
         baseSource: current.baseSource.replace(
           'const BASE_PNPM_VERSION = GENERATED_PROJECT_PNPM_VERSION;',
           "const BASE_PNPM_VERSION = '10.0.0';",
@@ -92,8 +92,8 @@ describe('stack alignment verification helpers', () => {
       }),
     ).toEqual([
       expect.stringContaining('must install Node 27.0.0'),
-      expect.stringContaining('computerd 0.8.0 must match @cloudflare/computer 0.9.0'),
-      'package.json must pin the installed @cloudflare/computer version 0.9.0 exactly.',
+      expect.stringContaining('computerd 0.11.5 must match @cloudflare/computer 0.12.0'),
+      'package.json must pin the installed @cloudflare/computer version 0.12.0 exactly.',
       expect.stringContaining("generated projects' pnpm"),
     ]);
   });

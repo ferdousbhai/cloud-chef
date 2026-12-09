@@ -59,7 +59,7 @@ describe('Workers AI live model catalog', () => {
   it('returns native builder-compatible models Pi lists, with normalized metadata', async () => {
     const binding = {
       models: vi.fn(async () => [
-        model('@cf/zai-org/glm-5.3-flash', {
+        model('@cf/zai-org/glm-5.3', {
           properties: [
             ...eligibleProperties,
             { property_id: 'context_window', value: '1048576' },
@@ -67,15 +67,15 @@ describe('Workers AI live model catalog', () => {
             { property_id: 'vision', value: 'true' },
           ],
         }),
-        model('@cf/deepseek-ai/deepseek-v4-pro-0813'),
+        model('@cf/qwen/qwen3.8-27b'),
         model('@cf/openai/gpt-oss-120b'),
         // Compatible on Cloudflare's word, but Pi does not list it, so its request shape would be a guess.
         model('@cf/example/unlisted-builder'),
         model('@hf/example/partner'),
-        model('@cf/moonshotai/kimi-k2.6', {
+        model('@cf/google/gemma-4-26b-a4b-it', {
           properties: [{ property_id: 'context_window', value: '262144' }],
         }),
-        model('@cf/qwen/qwen3-30b-a3b-fp8', {
+        model('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
           properties: [
             // Below MINIMUM_BUILDER_MODEL_CONTEXT_TOKENS: too small to hold the builder's own
             // system prompt and tool schemas alongside a working transcript.
@@ -83,7 +83,7 @@ describe('Workers AI live model catalog', () => {
             { property_id: 'function_calling', value: 'true' },
           ],
         }),
-        model('@cf/zai-org/glm-5.2', { source: 2 }),
+        model('@cf/zai-org/glm-4.7-flash', { source: 2 }),
       ]),
     };
 
@@ -96,17 +96,17 @@ describe('Workers AI live model catalog', () => {
       per_page: 100,
     });
     expect(models.map(({ id }) => id)).toEqual([
-      '@cf/zai-org/glm-5.3-flash',
-      '@cf/deepseek-ai/deepseek-v4-pro-0813',
+      '@cf/zai-org/glm-5.3',
+      '@cf/qwen/qwen3.8-27b',
       '@cf/openai/gpt-oss-120b',
     ]);
     expect(models[0]).toMatchObject({
-      label: 'GLM 5.3 Flash',
+      label: 'GLM 5.3',
       contextTokens: 1_048_576,
       requiresPaid: true,
       reasoning: true,
       vision: true,
-      // Pi's catalog maps GLM 5.3 Flash's efforts to low, high, and max; there is no medium.
+      // Pi's catalog maps GLM 5.3's efforts to low, high, and max; there is no medium.
       reasoningLevels: ['low', 'high', 'max'],
     });
   });
@@ -114,7 +114,7 @@ describe('Workers AI live model catalog', () => {
   it('carries the catalog publication date through, and omits an unusable one', async () => {
     const binding = {
       models: vi.fn(async () => [
-        model('@cf/deepseek-ai/deepseek-v4-pro-0813', { createdAt: '2026-08-26 00:00:00.000' }),
+        model('@cf/qwen/qwen3.8-27b', { createdAt: '2026-08-26 00:00:00.000' }),
         model(CLOUDFLARE_WORKERS_AI_MODEL, { createdAt: 'sometime last week' }),
       ]),
     };
@@ -128,9 +128,9 @@ describe('Workers AI live model catalog', () => {
   it('leaves out models Cloudflare added more than six months ago, but never its own default', async () => {
     const binding = {
       models: vi.fn(async () => [
-        model('@cf/deepseek-ai/deepseek-v4-pro-0813', { createdAt: '2026-08-13 17:15:08.489' }),
+        model('@cf/qwen/qwen3.8-27b', { createdAt: '2026-08-13 17:15:08.489' }),
         model('@cf/openai/gpt-oss-120b', { createdAt: '2025-08-05 10:27:29.131' }),
-        model('@cf/moonshotai/kimi-k2.6', {
+        model('@cf/google/gemma-4-26b-a4b-it', {
           createdAt: '2026-04-20 01:40:35.001',
           properties: [...eligibleProperties, { property_id: 'context_window', value: '262144' }],
         }),
@@ -140,7 +140,7 @@ describe('Workers AI live model catalog', () => {
 
     const models = await readWorkersAiBuilderModelCatalog(binding, Date.parse('2026-10-26T00:00:00Z'));
 
-    expect(models.map(({ id }) => id)).toEqual(['@cf/deepseek-ai/deepseek-v4-pro-0813', CLOUDFLARE_WORKERS_AI_MODEL]);
+    expect(models.map(({ id }) => id)).toEqual(['@cf/qwen/qwen3.8-27b', CLOUDFLARE_WORKERS_AI_MODEL]);
   });
 
   it('takes the pinned default from discovery rather than the reviewed literal, and offers the rest', () => {
@@ -162,7 +162,7 @@ describe('Workers AI live model catalog', () => {
 
   it('falls back to the first offered model once the pin is retired, and to the literal only with none', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/deepseek-ai/deepseek-v4-pro-0813' as const };
+    const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/qwen/qwen3.8-27b' as const };
     const other = { ...pro, id: '@cf/openai/gpt-oss-120b' as const };
 
     expect(resolveBuilderDefaultModel([pro, other])).toBe(pro);
@@ -181,19 +181,19 @@ describe('Workers AI live model catalog', () => {
 
   it('fails the builder over to a replacement when the pin is absent from a successful read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const binding = { models: vi.fn(async () => [model('@cf/deepseek-ai/deepseek-v4-pro-0813')]) };
+    const binding = { models: vi.fn(async () => [model('@cf/qwen/qwen3.8-27b')]) };
 
     await expect(requireWorkersAiBuilderModel(binding, CLOUDFLARE_WORKERS_AI_MODEL)).resolves.toMatchObject({
-      id: '@cf/deepseek-ai/deepseek-v4-pro-0813',
+      id: '@cf/qwen/qwen3.8-27b',
     });
     warn.mockRestore();
   });
 
   it('validates non-default selections against the current account catalog', async () => {
-    const binding = { models: vi.fn(async () => [model('@cf/deepseek-ai/deepseek-v4-pro-0813')]) };
+    const binding = { models: vi.fn(async () => [model('@cf/qwen/qwen3.8-27b')]) };
 
-    await expect(requireWorkersAiBuilderModel(binding, '@cf/deepseek-ai/deepseek-v4-pro-0813')).resolves.toMatchObject({
-      id: '@cf/deepseek-ai/deepseek-v4-pro-0813',
+    await expect(requireWorkersAiBuilderModel(binding, '@cf/qwen/qwen3.8-27b')).resolves.toMatchObject({
+      id: '@cf/qwen/qwen3.8-27b',
     });
     await expect(requireWorkersAiBuilderModel(binding, '@cf/openai/gpt-oss-120b')).rejects.toMatchObject({
       status: 400,
@@ -220,7 +220,7 @@ describe('Workers AI live model catalog', () => {
 });
 
 describe('the builder catalog an account is offered', () => {
-  const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/deepseek-ai/deepseek-v4-pro-0813' as const, label: 'Pro' };
+  const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/qwen/qwen3.8-27b' as const, label: 'Pro' };
 
   it("adds each gateway provider's Pi models exactly while the account's gateway holds a key for it", () => {
     const without = builderModelCatalogPayload([DEFAULT_WORKERS_AI_MODEL, pro], NO_ACCOUNT_MODEL_SETTINGS);
@@ -265,7 +265,7 @@ describe('the builder catalog an account is offered', () => {
       new Set([null, ...GATEWAY_PROVIDER_SLUGS]),
     );
     expect(all.models.map(({ id }) => id)).toEqual(
-      expect.arrayContaining(['openai/gpt-5.5', 'openrouter/openai/gpt-5.5', 'openrouter/anthropic/claude-fable-5.1']),
+      expect.arrayContaining(['openai/gpt-5.5', 'openrouter/openai/gpt-5.5', 'openrouter/anthropic/claude-fable-5.2']),
     );
     expect(validateBuilderModelCatalogPayload(builderModelCatalogPayloadSchema.parse(all))).toEqual(all);
   });
@@ -417,7 +417,7 @@ describe('the builder catalog an account is offered', () => {
 
   it("refuses a turn on a model the account's admin doesn't allow, naming it, before asking Cloudflare", async () => {
     const binding = {
-      models: vi.fn(async () => [model(CLOUDFLARE_WORKERS_AI_MODEL), model('@cf/deepseek-ai/deepseek-v4-pro-0813')]),
+      models: vi.fn(async () => [model(CLOUDFLARE_WORKERS_AI_MODEL), model('@cf/qwen/qwen3.8-27b')]),
     };
     const settings = async (): Promise<AccountModelSettings> => ({
       ...NO_ACCOUNT_MODEL_SETTINGS,
@@ -438,9 +438,9 @@ describe('the builder catalog an account is offered', () => {
     await expect(fable.catch((response: Response) => response.text())).resolves.toMatch(
       /^Claude Fable 5 isn't allowed in this account\. Choose another model in the model picker/,
     );
-    const pro = requireBuilderModel(binding, '@cf/deepseek-ai/deepseek-v4-pro-0813', settings);
+    const pro = requireBuilderModel(binding, '@cf/qwen/qwen3.8-27b', settings);
     await expect(pro).rejects.toMatchObject({ status: 403 });
-    await expect(pro.catch((response: Response) => response.text())).resolves.toContain('DeepSeek V4 Pro 0813');
+    await expect(pro.catch((response: Response) => response.text())).resolves.toContain('Qwen3.8 27B');
     expect(binding.models).not.toHaveBeenCalled();
     // An empty list allows nothing, the pinned model included.
     await expect(
@@ -454,7 +454,7 @@ describe('the builder catalog an account is offered', () => {
   it('replaces a retired pin only with a model the admin allows', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const binding = {
-      models: vi.fn(async () => [model('@cf/openai/gpt-oss-120b'), model('@cf/deepseek-ai/deepseek-v4-pro-0813')]),
+      models: vi.fn(async () => [model('@cf/openai/gpt-oss-120b'), model('@cf/qwen/qwen3.8-27b')]),
     };
     const allowing = (allowedModelIds: string[]) => async () => ({ ...NO_ACCOUNT_MODEL_SETTINGS, allowedModelIds });
 
@@ -462,9 +462,9 @@ describe('the builder catalog an account is offered', () => {
       requireBuilderModel(
         binding,
         CLOUDFLARE_WORKERS_AI_MODEL,
-        allowing([CLOUDFLARE_WORKERS_AI_MODEL, '@cf/deepseek-ai/deepseek-v4-pro-0813']),
+        allowing([CLOUDFLARE_WORKERS_AI_MODEL, '@cf/qwen/qwen3.8-27b']),
       ),
-    ).resolves.toMatchObject({ model: { id: '@cf/deepseek-ai/deepseek-v4-pro-0813' } });
+    ).resolves.toMatchObject({ model: { id: '@cf/qwen/qwen3.8-27b' } });
     await expect(
       requireBuilderModel(binding, CLOUDFLARE_WORKERS_AI_MODEL, allowing([CLOUDFLARE_WORKERS_AI_MODEL])),
     ).rejects.toMatchObject({ status: 409 });
@@ -473,7 +473,7 @@ describe('the builder catalog an account is offered', () => {
 });
 
 describe("the models an account's admin allows", () => {
-  const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/deepseek-ai/deepseek-v4-pro-0813' as const, label: 'Pro' };
+  const pro = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/qwen/qwen3.8-27b' as const, label: 'Pro' };
   const oss = { ...DEFAULT_WORKERS_AI_MODEL, id: '@cf/openai/gpt-oss-120b' as const, label: 'GPT OSS' };
   const anthropicKey: GatewayKey[] = [{ provider: 'anthropic', alias: 'default', revision: 'key@1' }];
 

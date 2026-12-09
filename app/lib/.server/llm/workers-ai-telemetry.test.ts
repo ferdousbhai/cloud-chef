@@ -9,13 +9,14 @@ describe('Workers AI prompt-cache telemetry', () => {
       role: 'assistant',
       api: 'openai-completions',
       provider: 'cloudflare-workers-ai',
-      model: '@cf/zai-org/glm-5.2',
+      model: '@cf/zai-org/glm-5.3',
       content: [{ type: 'text', text: 'Done.' }],
+      // As Pi counts it: of the 1,000 prompt tokens, 800 were read from the cache and 50 written to it.
       usage: {
-        input: 1_000,
+        input: 150,
         output: 20,
         cacheRead: 800,
-        cacheWrite: 0,
+        cacheWrite: 50,
         totalTokens: 1_020,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
       },

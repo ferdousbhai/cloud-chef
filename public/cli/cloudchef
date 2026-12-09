@@ -1240,7 +1240,7 @@ remote_heads() {
 # A push only ever adds to main; this replaces main's history with a branch's on purpose (to drop large files from old
 # commits, say). main moves only from the commit read here, so work pushed to main meanwhile is never lost.
 cmd_repo_rewrite_main() {
-  local branch="" project="" accepted="" answer heads main commit published
+  local branch="" project="" accepted="" answer heads main commit
   while [ $# -gt 0 ]; do
     case "$1" in
       --project) need_value "$1" $#; project="$2"; shift ;;

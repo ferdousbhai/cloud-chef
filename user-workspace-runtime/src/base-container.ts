@@ -23,8 +23,8 @@ import { shellQuote } from './shell-quote';
  */
 
 /** Node at the version `.nvmrc` pins for the generated projects, checked against nodejs.org's SHASUMS256.txt. */
-export const BASE_NODE_VERSION = '26.3.0';
-const BASE_NODE_SHA256 = '0ce210831380ab75a5fec0d3fb6b5af0958898016b2cae51cc2fa11057d2f77e';
+export const BASE_NODE_VERSION = '26.14.0';
+const BASE_NODE_SHA256 = '9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1';
 
 /**
  * computerd, tagged with the @cloudflare/computer release whose protocol it speaks. Its image on GHCR is a single
@@ -32,9 +32,9 @@ const BASE_NODE_SHA256 = '0ce210831380ab75a5fec0d3fb6b5af0958898016b2cae51cc2fa1
  * no Node, and dlopens the system's libfuse 3.17 (trixie's fuse3) for a real FUSE mount, falling back to its
  * userspace shim where `/dev/fuse` is missing (`FUSE_MOUNT=auto`).
  */
-export const BASE_COMPUTERD_VERSION = '0.8.0';
+export const BASE_COMPUTERD_VERSION = '0.11.5';
 const BASE_COMPUTERD_REPOSITORY = 'cloudflare/computer-computerd-linux-x64';
-const BASE_COMPUTERD_LAYER_DIGEST = 'sha256:5d673e54aa93e5ce6bed04dbe393aff31d04560cbd03abff574e4104422fedbc';
+const BASE_COMPUTERD_LAYER_DIGEST = 'sha256:4f536ee6f2da7419b54e78230e4795d305398f289c4e43b4418f8311a9ef74b3';
 export const COMPUTERD_BINARY = '/usr/local/bin/computerd';
 
 /** pnpm and the credential-free cf CLI, at the generated projects' own pins. */

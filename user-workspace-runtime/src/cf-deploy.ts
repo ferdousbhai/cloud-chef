@@ -16,7 +16,7 @@ import { shellQuote } from './shell-quote';
  */
 
 /** CloudChef's own `cf`, which publishes; the project's own copy only ever builds. */
-const CF_VERSION = '1.0.0-rc.6';
+const CF_VERSION = '1.0.0';
 const CF_ROOT = '/opt/cloudchef/cf';
 export const CF = `${CF_ROOT}/node_modules/.bin/cf`;
 /** Where the built Worker is published from: nothing else of the project is here. */

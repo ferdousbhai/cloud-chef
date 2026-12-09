@@ -202,10 +202,10 @@ export function findRootWorkspacePolicyErrors(workspace) {
     generatedProjectPolicy = generatedProjectPolicy.replace(pattern, '');
   }
   const computerSqlPatch =
-    /^patchedDependencies:\n  '@cloudflare\/computer@0\.8\.0': patches\/@cloudflare__computer@0\.8\.0\.patch$/gm;
+    /^patchedDependencies:\n  '@cloudflare\/computer@0\.11\.5': patches\/@cloudflare__computer@0\.11\.5\.patch$/gm;
   const computerSqlPatchEntries = workspace.match(computerSqlPatch) ?? [];
   if (computerSqlPatchEntries.length !== 1) {
-    errors.push('pnpm-workspace.yaml must apply the reviewed Computer 0.8.0 SQL patch exactly once.');
+    errors.push('pnpm-workspace.yaml must apply the reviewed Computer 0.11.5 SQL patch exactly once.');
   }
   errors.push(...findBuildApprovalErrors(generatedProjectPolicy.replace(computerSqlPatch, ''), 'pnpm-workspace.yaml'));
   if (/set this to true or false/i.test(workspace)) {

@@ -44,6 +44,7 @@
     "@earendil-works/pi-ai",
     "@earendil-works/pi-codemode",
     "@earendil-works/pi-durable",
+    "@earendil-works/pi-schema",
     "@earendil-works/pi-telemetry",
     "@jsonjoy.com/json-pointer",
     "@nodable/entities",
@@ -55,7 +56,6 @@
     "minimisted",
     "proxy-agent-negotiate",
     "react-remove-scroll-bar",
-    "standardwebhooks",
     "varint"
   ]
 }

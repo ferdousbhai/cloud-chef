@@ -3,13 +3,17 @@ import type { AssistantMessage, Usage } from '@earendil-works/pi-ai';
 /** One finished model turn's token counts, as reported to an organization's admins. */
 export type ModelTurnUsage = { inputTokens: number; outputTokens: number; cachedTokens: number };
 
-/** A turn's token counts so far, whether it finished or failed. */
+/**
+ * A turn's token counts so far, whether it finished or failed. Pi counts the prompt in three parts, the tokens read
+ * from the provider's cache, those written to it, and the rest (`input`), so the prompt is their sum and the cached
+ * part is the cache reads.
+ */
 export function turnUsage(usage: Usage): ModelTurnUsage {
-  const inputTokens = normalizeUsage(usage.input);
+  const cachedTokens = normalizeUsage(usage.cacheRead);
   return {
-    inputTokens,
+    inputTokens: normalizeUsage(usage.input) + cachedTokens + normalizeUsage(usage.cacheWrite),
     outputTokens: normalizeUsage(usage.output),
-    cachedTokens: Math.min(inputTokens, normalizeUsage(usage.cacheRead)),
+    cachedTokens,
   };
 }
 

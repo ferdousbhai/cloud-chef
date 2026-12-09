@@ -10,7 +10,7 @@ import {
 } from './cloudflare-computer.js';
 
 /**
- * Post-image of patches/@cloudflare__computer@0.2.1.patch. Patching a preview
+ * Post-image of patches/@cloudflare__computer@0.11.5.patch. Patching a preview
  * dependency's published bundle silently stops applying when upstream reflows
  * the region, so the reviewed bytes are pinned here as well.
  */
@@ -25,24 +25,19 @@ const PATCHED_PROBE_BATCH_REGION = [
 ].join('\n');
 
 /**
- * Post-image of the nested-transaction hunk in the same patch. Computer's own writeFileSync
- * opens a transaction inside the one applyAtomicWorkspaceChanges opens, and upstream serves
- * that nested case with raw SAVEPOINT SQL a Durable Object rejects, so every write failed.
- * Running the nested closure inline is complete rather than expedient: the outermost
- * storage.transactionSync already commits or rolls back the whole nesting, and nothing here
- * catches inside a nested transaction in order to continue, which is the only thing a
- * savepoint's partial rollback would add.
+ * Computer's own writeFileSync opens a transaction inside the one applyAtomicWorkspaceChanges opens. Up to 0.8.0
+ * Computer served that nested case with raw SAVEPOINT SQL, which a Durable Object rejects, so CloudChef patched it
+ * out. From 0.11.3 Computer hands a nested transaction to the storage's own transactionSync, which a Durable Object
+ * nests itself, and keeps SAVEPOINT only for storage without one. These are the upstream bytes that make the patch
+ * unnecessary, pinned so a release that goes back fails here.
  */
-const PATCHED_NESTED_TRANSACTION_REGION = [
-  '\t\t\t\tthis.#txDepth++;',
-  '\t\t\t\ttry {',
-  '\t\t\t\t\treturn closure();',
-  '\t\t\t\t} finally {',
-  '\t\t\t\t\tthis.#txDepth--;',
-  '\t\t\t\t}',
-  '\t\t\t}',
-  '\t\t\tthis.#txDepth++;',
+const NESTED_TRANSACTION_DELEGATION = [
+  '\t\t\tif (this.#txDepth > 0 && storage.transactionSync === void 0) {',
+  '\t\t\t\tconst sp = `_t${this.#txDepth}`;',
+  '\t\t\t\tthis.sql.exec(`SAVEPOINT ${sp}`);',
 ].join('\n');
+const NESTED_TRANSACTION_STORAGE_CALL =
+  '\t\t\t\tif (storage.transactionSync !== void 0) return storage.transactionSync(run);';
 
 describe('Cloudflare Computer preview contract', () => {
   it('recognizes both thrown and official wrapped pending-sync failures', () => {
@@ -93,12 +88,12 @@ describe('Cloudflare Computer preview contract', () => {
     expect(bundle).not.toContain('const PROBE_BATCH = 256;');
   });
 
-  it('canaries the reviewed nested-transaction patch against the published bundle', () => {
+  it('canaries that a nested transaction goes to the Durable Object storage, not to raw SAVEPOINT', () => {
     const bundle = textFile('../node_modules/@cloudflare/computer/dist/index.js');
 
-    expect(bundle).toContain(PATCHED_NESTED_TRANSACTION_REGION);
-    expect(bundle).not.toContain('this.sql.exec(`SAVEPOINT ${sp}`);');
-    expect(bundle).not.toContain('this.sql.exec(`ROLLBACK TO ${sp}`);');
+    expect(bundle).toContain(NESTED_TRANSACTION_DELEGATION);
+    expect(bundle).toContain(NESTED_TRANSACTION_STORAGE_CALL);
+    expect(bundle.split('this.sql.exec(`SAVEPOINT ${sp}`);')).toHaveLength(2);
   });
 
   it('keeps every tool limit reviewed', () => {

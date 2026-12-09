@@ -138,7 +138,7 @@ describe("a cf project's build, sealed for cf", () => {
 describe('the folder cf publishes from', () => {
   it.each(['v1', 'v0'] as const)('holds the built Worker as v1 and nothing else of the project (%s)', (version) => {
     built(version);
-    write('work/package.json', '{"dependencies":{"cf":"1.0.0-rc.6"}}');
+    write('work/package.json', '{"dependencies":{"cf":"1.0.0"}}');
     write('work/node_modules/cf/package.json', '{"name":"cf","bin":{"cf":"bin/cf"}}');
     write('work/cloudflare.config.ts', 'export default {};');
     write('work/.wrangler/deploy/config.json', '{"configPath":"../../wrangler.json"}');
@@ -211,7 +211,7 @@ describe('what cf is asked to do', () => {
   });
 
   it('is CloudChef’s own pinned copy, installed without running its scripts', () => {
-    expect(cfInstallLine()).toContain('npm install --prefix /opt/cloudchef/cf cf@1.0.0-rc.6 --ignore-scripts');
+    expect(cfInstallLine()).toContain('npm install --prefix /opt/cloudchef/cf cf@1.0.0 --ignore-scripts');
   });
 });
 

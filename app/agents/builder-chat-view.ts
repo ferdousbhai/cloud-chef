@@ -1,4 +1,4 @@
-import type { JsonValue } from '@earendil-works/chord';
+import type { JsonValue } from '@earendil-works/chord/json';
 import type { AssistantMessage, Message, ToolResultMessage } from '@earendil-works/pi-ai';
 import type { EntryRecord, LiveState } from '@earendil-works/pi-durable';
 import { z } from 'zod';

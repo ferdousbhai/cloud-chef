@@ -1,6 +1,6 @@
 import type { BuilderLinkedSite } from '~/agents/conversation-agent';
 
-export const PREVIEW_SANDBOX = 'allow-forms allow-modals allow-popups allow-same-origin allow-scripts';
+const PREVIEW_SANDBOX = 'allow-forms allow-modals allow-popups allow-same-origin allow-scripts';
 
 /** The project's site beside the chat: the preview this conversation made last, else the live site. */
 export function Preview({ site, reloadKey }: { site: BuilderLinkedSite | null; reloadKey: number }) {

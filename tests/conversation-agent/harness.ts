@@ -118,7 +118,11 @@ function durableObjectStorage() {
       delete: (key: string) => values.delete(key),
       list: () => values.entries(),
     },
-    get: async (key: string) => values.get(key),
+    // A list of keys answers a Map of those stored, as Durable Object storage does.
+    get: async (key: string | string[]) =>
+      Array.isArray(key)
+        ? new Map(key.flatMap((name) => (values.has(name) ? [[name, values.get(name)] as const] : [])))
+        : values.get(key),
     put: async (key: string, value: StoredValue) => void values.set(key, value),
     delete: async (key: string) => values.delete(key),
     list: async () => new Map(values),

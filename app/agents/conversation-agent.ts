@@ -8,7 +8,7 @@ import {
 } from 'agents';
 import { PiHarness, ROOT_SESSION, type PiHarnessContext, type PiOperationResult } from 'agents/harness/pi';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { copyJson } from '@earendil-works/chord';
+import { copyJson } from '@earendil-works/chord/json';
 import { createModels, type Models } from '@earendil-works/pi-ai/models';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import {
@@ -466,7 +466,7 @@ export class ConversationAgent extends Agent<Env, ConversationAgentState, Conver
   private readonly chat = new BuilderChatStream({
     harness: () => this.piHarness.pi(),
     conversation: () => this.piHarness.conversation(ROOT_SESSION),
-    events: () => this.piHarness.session(ROOT_SESSION).events(),
+    watch: () => this.piHarness.session(ROOT_SESSION).watch(),
     send: (frame) => this.broadcast(frame),
     onActivity: () => {
       this.lastChatActivity = Date.now();
@@ -886,7 +886,7 @@ export class ConversationAgent extends Agent<Env, ConversationAgentState, Conver
         settings: BUILDER_SETTINGS,
         identity: { attribution: null },
         onWake,
-        onReport: (_error, info) => logger.warn('pi-durable reported a failure', { type: info.type }),
+        onReport: (report) => logger.warn('pi-durable reported a failure', { type: report.kind }),
       },
       context,
     );

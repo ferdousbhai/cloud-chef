@@ -1,4 +1,4 @@
-import { convertToWranglerConfig, loadAndParseConfig } from '@cloudflare/config';
+import { ConfigValidationError, convertToWranglerConfig, loadAndParseConfig } from '@cloudflare/config';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,9 +22,14 @@ export async function loadCommittedWranglerConfig({ path = resolve(rootDir, 'clo
   for (const name of DEPLOY_INJECTED_VARS) {
     delete process.env[name];
   }
-  let parsed;
+  let config;
   try {
-    ({ result: parsed } = await loadAndParseConfig(path, { mode: 'production', isPreview: false }));
+    ({ config } = await loadAndParseConfig(path, { mode: 'production', isPreview: false }));
+  } catch (error) {
+    if (error instanceof ConfigValidationError) {
+      throw new Error(`${relative(rootDir, path)} is invalid: ${JSON.stringify(error.issues)}`, { cause: error });
+    }
+    throw error;
   } finally {
     for (const [name, value] of Object.entries(saved)) {
       if (value !== undefined) {
@@ -32,10 +37,7 @@ export async function loadCommittedWranglerConfig({ path = resolve(rootDir, 'clo
       }
     }
   }
-  if (!parsed?.success) {
-    throw new Error(`${relative(rootDir, path)} is invalid: ${JSON.stringify(parsed?.error?.issues ?? parsed?.error)}`);
-  }
-  return convertToWranglerConfig({ containers: [], ...parsed.data });
+  return convertToWranglerConfig({ containers: [], ...config });
 }
 
 /**

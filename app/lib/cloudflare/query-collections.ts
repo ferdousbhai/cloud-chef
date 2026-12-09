@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 /** What the caches and retries here need of a Query DB collection. */
 type QueryCollection = {
   cleanup: () => Promise<void>;
-  utils: { clearError: () => Promise<void> };
+  reload: () => Promise<void>;
 };
 
 /**
@@ -32,9 +32,9 @@ export function collectionCache<Collection extends QueryCollection>(limit = Numb
   };
 }
 
-/** Retries a collection's failed load by clearing its error, which refetches it. */
+/** Retries a collection's failed load by reloading it, which refetches it. */
 export function useCollectionRetry(collection: QueryCollection | undefined): () => void {
   return useCallback(() => {
-    void collection?.utils.clearError().catch(() => undefined);
+    void collection?.reload().catch(() => undefined);
   }, [collection]);
 }

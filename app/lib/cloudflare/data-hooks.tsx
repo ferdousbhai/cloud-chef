@@ -40,7 +40,7 @@ export function conversationsQueryKey(args: ConversationQueryArgs | 'skip') {
 function createSubchatCollection(args: ConversationQueryArgs) {
   return createCollection(
     queryCollectionOptions({
-      id: `conversations:${args.workspaceId}`,
+      id: `conversations:${subchatScopeKey(args)}`,
       schema: conversationSummarySchema,
       queryKey: conversationsQueryKey(args),
       queryFn: ({ signal }) => executeDataOperation(api.subchats.get, { workspaceId: args.workspaceId }, { signal }),
@@ -69,7 +69,7 @@ export async function refreshConversations(args: ConversationQueryArgs): Promise
 export function useAllConversationsState(args: ConversationQueryArgs | 'skip') {
   const collection =
     args !== 'skip' ? subchatCollections.get(subchatScopeKey(args), () => createSubchatCollection(args)) : undefined;
-  const query = useLiveQuery(() => collection, [collection]);
+  const query = useLiveQuery(() => collection);
   const error = useQueryCacheError(args === 'skip' ? undefined : conversationsQueryKey(args));
   const retry = useCollectionRetry(collection);
   if (args === 'skip' || !collection) {

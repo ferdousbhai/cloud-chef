@@ -77,7 +77,7 @@ export class BuilderPiTestObject extends DurableObject<Cloudflare.Env> {
   readonly chat = new BuilderChatStream({
     harness: () => this.harness.pi(),
     conversation: () => this.harness.conversation(ROOT_SESSION),
-    events: () => this.harness.session(ROOT_SESSION).events(),
+    watch: () => this.harness.session(ROOT_SESSION).watch(),
     send: () => undefined,
   });
 

@@ -149,10 +149,11 @@ describe('generated app production module security', { timeout: 30_000 }, () => 
       } as never,
       'export const value = 1;',
       '/workspace/src/routes/index.tsx',
-      { ssr: true } as never,
+      { moduleType: 'tsx', rawId: '/workspace/src/routes/index.tsx', attributes: {}, ssr: true },
     ) as { code: string };
     expect(transformed.code).toMatch(/^import "virtual:cloudchef-security-intrinsics-lockdown";/);
-    const loaded = plugin.load.call({} as never, '\0virtual:cloudchef-security-intrinsics-lockdown') as {
+    const lockdownId = '\0virtual:cloudchef-security-intrinsics-lockdown';
+    const loaded = plugin.load.call({} as never, lockdownId, { rawId: lockdownId, attributes: {} }) as {
       code: string;
       moduleSideEffects: boolean;
     };
@@ -363,5 +364,6 @@ function transformResolvedModule(source: string, id: string): unknown {
     } as never,
     source,
     id,
+    { moduleType: 'js', rawId: id, attributes: {} },
   );
 }

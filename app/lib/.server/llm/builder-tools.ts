@@ -1,4 +1,4 @@
-import { copyJson, type JsonValue } from '@earendil-works/chord';
+import { copyJson, type JsonValue } from '@earendil-works/chord/json';
 import type { ToolExecutionResult, ToolRegistration } from '@earendil-works/pi-durable';
 import { z, ZodType } from 'zod';
 import { MODEL_TOOL_NAMES, type ModelToolName } from 'cloudchef-agent/model-tool-inputs';
