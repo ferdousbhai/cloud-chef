@@ -597,49 +597,41 @@ site or the newest preview beside the chat, which every starter app's `applicati
 
 ## Deployment Boundary
 
-A project is built and deployed by its ProjectBuilder
-(`user-workspace-runtime/src/project-builder.ts`): one Durable Object per project, in the runtime of the person whose
-push it is, with a container of its own. A pushed branch claims a deploy of its commit at the control plane
-(`runtime-projects/deployments/claim`, `app/server-handlers/runtime-deployments.ts`, recorded in
-`project_deployments`), and a newer commit of the branch supersedes an older one. The builder reads how the commit
-builds from its own files (`app/lib/.server/cloudflare/project-build-plan.ts`), fetches it through a read-only git
-proxy, installs and builds it as an unprivileged user holding no credential, stops that user's processes, and deploys
-with CloudChef's own Wrangler (a `cf` project's build leaves Build Output, `.cloudflare/output/v1` from `cf` 1.0.0-rc
-on and `v0` before it, whose settings Cloudflare's converter turns into the config that Wrangler deploys with:
-`cf-project-build.ts`), whose every request to Cloudflare it sends on itself with the account's authorization,
-only while the control plane says the deploy runs and only if it is one a deploy of that Worker may make
-(`app/lib/.server/cloudflare/deploy-api-policy.ts`): the token never leaves the builder. A publish that runs for
-someone who neither made the project nor is an admin of its space is a collaborator's (`restricted`): it may use only
-what the project's live Worker already uses and makes nothing new, and what it would add is said on the failed
-publish, which the creator or an admin tries again to publish it themselves (docs/DECISIONS.md). Main deploys to production;
-another branch uploads a preview version. How it went is reported back (`runtime-projects/deployments/report`), its
-log kept in the person's own account, and the control plane records once which version went live, who made it, and
-the site's address (`recordProductionPublish`). Each step runs in a scheduled call of its own, a lost container starts
-the step over a few times at most, and the runtime counts as busy while a step runs, so an upgrade never cuts a deploy
-off.
+A project is built and deployed by its ProjectBuilder (`user-workspace-runtime/src/project-builder.ts`): one Durable
+Object per project, in the runtime of the person whose push it is, with a container of its own. A pushed branch claims a
+deploy of its commit at the control plane (`runtime-projects/deployments/claim`,
+`app/server-handlers/runtime-deployments.ts`, recorded in `project_deployments`), and a newer commit of the branch
+supersedes an older one. The builder reads how the commit builds from its own files
+(`app/lib/.server/cloudflare/project-build-plan.ts`), fetches it through a read-only git proxy, installs and builds it
+as an unprivileged user holding no credential, stops that user's processes, and publishes with CloudChef's own `cf` or
+Wrangler (below), whose every request to Cloudflare it sends on itself with the account's authorization, only while the
+control plane says the deploy runs and only if it is one a deploy of that Worker may make
+(`app/lib/.server/cloudflare/deploy-api-policy.ts`): the token never leaves the builder. A publish that runs for someone
+who neither made the project nor is an admin of its space is a collaborator's (`restricted`): it may use only what the
+project's live Worker already uses and makes nothing new, and what it would add is said on the failed publish, which the
+creator or an admin tries again to publish it themselves (docs/DECISIONS.md). Main deploys to production; another branch
+uploads a preview version. How it went is reported back (`runtime-projects/deployments/report`), its log kept in the
+person's own account, and the control plane records once which version went live, who made it, and the site's address
+(`recordProductionPublish`). Each step runs in a scheduled call of its own, a lost container starts the step over a few
+times at most, and the runtime counts as busy while a step runs, so an upgrade never cuts a deploy off.
 
-A runtime can publish with the `cf` CLI instead of Wrangler. `PROJECT_BUILDER_DEPLOYS_WITH_CF` in
-`cloudflare.config.ts` is empty, which publishes everything with Wrangler, or a comma-separated list of CloudChef user
-ids (the publishes those people's runtimes build) and project ids, or `*` for everyone
-(`app/lib/.server/cloudflare/project-builder-rollout.ts`); the control plane answers it on the claim (`deployWith`),
-so a publish finishes with what it started with, and the variable is changed by a release, never in the dashboard.
-With `cf` (`user-workspace-runtime/src/cf-deploy.ts`), an app's or a `cf` project's built Worker is moved out of the
-project, once its build's processes are stopped, into a folder of its own as Build Output `v1` (`cf` run inside the
-project would hand over to the project's own copy of `cf`), with the settings CloudChef wrote (an app) or the build's
-own under the Worker's name and without its domains and routes (a `cf` project), and CloudChef's own `cf` runs
-`cf d1 migrations apply <database id>`, then `cf deploy --prebuilt --provision=false` or, for a branch,
+An app's and a `cf` project's build leave Build Output (`.cloudflare/output/v1` from `cf` 1.0.0-rc on and `v0` before
+it, `cf-project-build.ts`), which CloudChef's own `cf` publishes (`user-workspace-runtime/src/cf-deploy.ts`). Once the
+build's processes are stopped, the built Worker is moved out of the project into a folder of its own as Build Output
+`v1` (`cf` run inside the project would hand over to the project's own copy of `cf`), with the settings CloudChef
+wrote (an app) or the build's own under the Worker's name and without its domains and routes (a `cf` project), and
+`cf` runs `cf d1 migrations apply <database id>`, then `cf deploy --prebuilt --provision=false` or, for a branch,
 `cf workers versions create --prebuilt --preview-alias <alias>`, through the same proxy. `cf` sends the requests
 Wrangler sends (both recorded in `deploy-api-recorded-requests.json` and replayed in `deploy-api-policy.test.ts`), so
 the proxy allows nothing more for it; the site's address is asked of Cloudflare afterwards, since `cf` writes no
-record of it. A project with a Wrangler config of its own is published by Wrangler either way: Wrangler bundles its
-Worker when it deploys, which `cf` does not do. `cf` declares an app's Agent by `exports`, after which Cloudflare
-refuses an upload that lists it as migrations, so Wrangler's config for an app declares it the same way once the
-Worker's newest version does.
+record of it. `cf` declares an app's Agent by `exports`, after which Cloudflare refuses an upload that lists it as
+migrations. A project with a Wrangler config of its own is published by CloudChef's Wrangler, with the config its
+build left and without its build command: Wrangler bundles its Worker when it deploys, which `cf` does not do.
 
 A CloudChef app (a commit with the starter's `cloudflare.project.json` and no Wrangler config) is deployed in app mode
 (`user-workspace-runtime/src/app-build.ts`): the builder makes the resources its project file declares (`DB`,
 `AGENT_SECURITY_DB`, `APP_STORAGE`, `APP_CACHE`), named after the project, applies its databases' migrations, and
-writes the Wrangler config from CloudChef's own trusted settings, so nothing of the project's configuration decides
+writes the Worker's settings from CloudChef's own trusted ones, so nothing of the project's configuration decides
 what is deployed or how. The Worker and resources belong to the project, not to a commit: every deploy replaces the
 Worker's version in place and keeps the data. Each database records every migration applied to it: a deploy applies
 only the ones it lacks and refuses one that changed after it was applied, telling the agent to make the change in a

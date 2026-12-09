@@ -54,19 +54,19 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
    provider's keys are tried named-first then `default`, then Workers AI, remembered per chat for an hour
    (`ef8d9cce`). Not tried: a real refusal of a named key.
 
-4. **Every project publishes with CloudChef** (owner, 2026-11-27). Done: the builder publishes `cf` projects
-   (`cf-project-build.ts`: the build's settings converted by Cloudflare's `@cloudflare/config`, deployed by
-   CloudChef's Wrangler); the two projects Workers Builds published were moved over (each onto its existing Worker,
-   a preview first, then production, both checked live), and their Workers Builds triggers deleted; a new GitHub import is made with
+4. **Every project publishes with CloudChef** (owner, 2026-11-27). Done: the builder publishes `cf` projects; the two
+   projects Workers Builds published were moved over (each onto its existing Worker, a preview first, then production,
+   both checked live), and their Workers Builds triggers deleted; a new GitHub import is made with
    `deploys_with = 'cloudchef'`. No project has `deploys_with = 'workers_builds'` any more. CloudChef itself and its
    starter are on `cf` 1.0.0-rc.6 with no Wrangler anywhere in the repository's own tooling, and the builder reads
-   Build Output `v1` as well as `v0`. Left:
-   - **The builder deploys with `cf`** (owner, 2026-11-28: cf alone): `PROJECT_BUILDER_DEPLOYS_WITH_CF` is `*`
-     since `29e64784`, so every app and `cf` project publishes with `cf`. Left on Wrangler: a project with a
-     Wrangler config of its own. To remove Wrangler from the builder: move each such project to
-     `cloudflare.config.ts` with a build that leaves Build Output (the Cloudflare Vite plugin 2.0), or have the
-     builder do so; then delete the Wrangler path (`WRANGLER_VERSION`, `runWrangler`, `sealCfProject` and the
-     converter in `cf-project-build.ts`, `trustedAppWranglerConfig`) and the variable;
+   Build Output `v1` as well as `v0`. Every app and `cf` project publishes with CloudChef's `cf` (owner, 2026-11-28:
+   cf alone): the runtime stopped asking in `88ad8243`, which removed their Wrangler path and the `@cloudflare/config`
+   converter, and the release after it removed `PROJECT_BUILDER_DEPLOYS_WITH_CF`. Left:
+   - **Wrangler stays in the builder** only for a project with a Wrangler config of its own. To remove it: move each
+     such project to `cloudflare.config.ts` with a build that leaves Build Output (the Cloudflare Vite plugin 2.0), or
+     have the builder do so; then delete the rest of the Wrangler path (`WRANGLER_VERSION`, `runWrangler`, the
+     Wrangler-config seal, `deployedUrl`). `builder_jobs.deploy_with` is unread and unwritten since `88ad8243`; its
+     column and ALTER go in a runtime release once a rollback past `88ad8243` is no longer wanted;
    - Workers Builds is removed from the code and the schema (0084 drops `org_projects.deploys_with` and
      `workers_builds_script_tag`). The `workers-ci` scopes are no longer requested or required; they are only
      accepted when an older grant reports them (`LEGACY_TOLERATED_OAUTH_SCOPES`);
