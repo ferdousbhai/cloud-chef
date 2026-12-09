@@ -1,6 +1,6 @@
 ---
 name: platform-status
-description: Report the operational state of the CloudChef platform - whether the control-plane Worker is serving without throwing, whether the pinned default builder model is still current, connected Cloudflare accounts, workspace runtime staleness, users, and sign-in sessions. Use whenever asked for a platform update, a production status report, whether anything is broken or needs attention, or how CloudChef is doing.
+description: Report the operational state of the CloudChef platform - whether the control-plane Worker is serving without throwing, whether the pinned default builder model is still current, connected Cloudflare accounts, workspace runtime staleness, running containers, users, sign-in sessions, projects, showcase reports, and move requests. Use whenever asked for a platform update, a production status report, whether anything is broken or needs attention, or how CloudChef is doing.
 ---
 
 # Platform status
@@ -13,13 +13,13 @@ pnpm run ops
 
 Add `pnpm run ops:json` when you need to reason over the result structurally rather than quote it.
 
-It takes a few seconds: one combined read-only D1 statement against production, one dry-run Workers Logs query
+It takes a few seconds: four read-only D1 queries against production, one dry-run Workers Logs query
 (`cf o11y telemetry query`), one Workers AI catalog read (`cf ai models list`), and a list of running containers
 (`cf containers applications list`), run one `cf` process at a time.
 
 ## The checks
 
-Seven checks, in this order in `--json`:
+Ten checks, in this order in `--json`:
 
 | Check (`id`)                                  | What it answers                                                                                            |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -31,6 +31,8 @@ Seven checks, in this order in `--json`:
 | Users (`users`)                               | Total users and sign-ups this week against last week.                                                      |
 | Sign-in sessions (`sessions`)                 | Unexpired sign-in sessions.                                                                                |
 | Projects (`projects`)                         | Each project, whose it is, and its Artifacts repository or the GitHub one it is still to be imported from. |
+| Showcase (`showcase`)                         | Visible posts, open reports, and posts held after a report.                                                |
+| Move requests (`move-requests`)               | Sites people asked to have moved at /move, newest first.                                                   |
 
 ## Reading the output
 
