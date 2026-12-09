@@ -73,10 +73,8 @@ a command, a config file or a dependency here: the Worker's settings are `cloudf
 `cf cli search "<what you want to do>"`, then check `<command> --help`; use the dashboard only where `cf` has no
 command.
 
-One exception, in the product and not in this repository's tooling: the ProjectBuilder still deploys people's
-projects with a Wrangler it installs in the build container (`WRANGLER_VERSION` in
-`user-workspace-runtime/src/project-builder.ts`), a `cf` project's settings converted for it by `@cloudflare/config`
-(`cf-project-build.ts`, which reads Build Output `v1` and `v0`). It publishes an app and a `cf` project with its own
-`cf` instead (`cf-deploy.ts`) for the runtimes and projects `PROJECT_BUILDER_DEPLOYS_WITH_CF` names
-(`cloudflare.config.ts`; one project, until the owner turns it on); what is left of the move is HANDOFF.md's
-item 4. Projects that carry a Wrangler config of their own are still published, by Wrangler.
+One exception, in the product and not in this repository's tooling: the ProjectBuilder publishes an app and a `cf`
+project with its own `cf` (`cf-deploy.ts`; `PROJECT_BUILDER_DEPLOYS_WITH_CF` in `cloudflare.config.ts` is `*`), and
+a project that carries a Wrangler config of its own with a Wrangler it installs in the build container
+(`WRANGLER_VERSION` in `user-workspace-runtime/src/project-builder.ts`), because `cf` has no bundler for it. What is
+left of the move is HANDOFF.md's item 4.
