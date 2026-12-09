@@ -41,6 +41,7 @@ export const VALIDATION_TASKS = Object.freeze([
   { name: 'verify:production-config', args: ['run', 'verify:production-config'], after: ['generate'] },
   { name: 'verify:workers-builds-config', args: ['run', 'verify:workers-builds-config'], after: ['generate'] },
   { name: 'verify:copy-assertions', args: ['run', 'verify:copy-assertions'], after: ['generate'] },
+  { name: 'test:lint-rules', args: ['run', 'test:lint-rules'], after: ['generate'] },
   { name: 'bundle:check', args: ['run', 'bundle:check'], after: ['build:check'] },
   { name: 'verify:built-ssr', args: ['run', 'verify:built-ssr'], after: ['build:check'] },
   { name: 'verify:static-assets', args: ['run', 'verify:static-assets'], after: ['build:check'] },

@@ -4,6 +4,6 @@ app/routeTree.gen.ts
 template/cloudflare.config.ts
 app/lib/.server/llm/skills/cloudflare-skills.vendored.ts
 
-# Vendored verbatim from the install-anti-slop skill. Reformatting it would make every
-# future re-copy show as a diff against a source this repository does not own.
+# The anti-slop Oxlint plugin's canonical copy, which other repositories copy verbatim. It keeps
+# its own formatting so their copies diff cleanly against it.
 tools/oxlint/anti-slop/

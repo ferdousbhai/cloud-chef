@@ -48,6 +48,11 @@ their boundary (`tests/conversation-agent/harness.ts`). It is the place for test
 the runtime-activity gate every kind of work passes before it starts. The config adds the Agents SDK's decorator
 transform, which the unit configuration leaves out.
 
+`tools/oxlint/anti-slop/` is the canonical copy of the anti-slop Oxlint plugin; other repositories copy it from here.
+`test:lint-rules` lints its fixtures (`tests/fixtures/anti-slop/<rule>/`) with every rule on and fails unless each
+`bad*` file triggers its rule and every other file lints clean. Change a rule together with its fixtures here, then copy
+the directory to the repositories that use it.
+
 `pnpm run verify:licenses` checks installed production dependencies against the reviewed license-expression allowlist
 and verifies `public/THIRD_PARTY_LICENSES.txt`. Run `pnpm run licenses:generate` after a root production dependency
 change. `pnpm run sbom:production` prints a deterministic SPDX 2.3 inventory suitable for a release artifact.

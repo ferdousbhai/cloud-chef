@@ -17,7 +17,7 @@
         "!**/*.test.{ts,tsx}",
         "!**/*.spec.{ts,tsx}",
         "!tests/**",
-        // Development tooling, not production source: the vendored anti-slop Oxlint plugin.
+        // Development tooling, not production source: the anti-slop Oxlint plugin and its fixture tests.
         "!tools/**",
         "!.cloudchef-runtime-security-*/**",
       ],

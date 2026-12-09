@@ -35,6 +35,7 @@
     "test": "vitest run",
     "test:workerd": "vitest run --config vitest.workerd.config.ts",
     "test:conversation-agent": "vitest run --config vitest.conversation-agent.config.ts",
+    "test:lint-rules": "node tools/oxlint/anti-slop/tests/run.mjs",
     "test:watch": "vitest",
     "lint": "pnpm run lint:format && pnpm run lint:oxlint",
     "lint:format": "prettier -c --cache --cache-strategy content .",

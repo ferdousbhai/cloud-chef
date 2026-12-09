@@ -8,8 +8,8 @@
  *
  * The two obvious responses are both wrong. Leaving `oxlint` in the blocking lint gate makes
  * `pnpm run validate` unpassable, so nothing can be handed off — the repository's own review rule
- * becomes unsatisfiable. Downgrading or disabling the rules throws away the signal and is
- * explicitly what the install-anti-slop skill forbids.
+ * becomes unsatisfiable. Downgrading or disabling the rules throws away the signal the plugin is
+ * there to give.
  *
  * So every rule stays at `error` and every finding stays reported; this script only decides what
  * *fails the build*. A finding already present when the baseline was taken is debt, counted and
@@ -39,7 +39,7 @@ function uncodedErrors(diagnostics) {
 }
 
 /**
- * Every rule Oxlint reports, not just the vendored plugin's.
+ * Every rule Oxlint reports, not just the anti-slop plugin's.
  *
  * Scoping this to `anti-slop(...)` left the core rules gated by nothing at all: `pnpm run lint`
  * filtered them out and exited 0 while fourteen real findings sat in the tree. A baseline that

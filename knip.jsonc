@@ -31,6 +31,8 @@
         "app/test/cloudflare-workers-shim.ts",
         // Reached only through vitest.conversation-agent.config.ts's `cloudflare:email` alias.
         "tests/conversation-agent/cloudflare-email-shim.ts",
+        // Lint input for the anti-slop plugin's fixture tests (test:lint-rules), never imported.
+        "tools/oxlint/anti-slop/tests/fixtures/**",
       ],
     },
     "cloudchef-agent": {
