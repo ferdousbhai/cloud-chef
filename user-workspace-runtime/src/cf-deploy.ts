@@ -5,10 +5,10 @@ import { WORK_DIR } from './project-builder-scripts';
 import { shellQuote } from './shell-quote';
 
 /**
- * Publishing with the `cf` CLI instead of Wrangler, for the projects whose build leaves Build Output (a CloudChef
- * app and a `cf` project) in a runtime the control plane says publishes so (`project-builder-rollout.ts`). Once the
- * build's processes are stopped, the built Worker is moved out of the project into a folder of its own as Build
- * Output `v1`, with settings CloudChef wrote or checked, and CloudChef's own `cf` publishes it from there:
+ * Publishing with the `cf` CLI, for the projects whose build leaves Build Output (a CloudChef app and a `cf`
+ * project); one with a Wrangler config of its own is published by Wrangler (`project-builder.ts`). Once the build's
+ * processes are stopped, the built Worker is moved out of the project into a folder of its own as Build Output `v1`,
+ * with settings CloudChef wrote or checked, and CloudChef's own `cf` publishes it from there:
  * `cf d1 migrations apply <database id>`, `cf deploy --prebuilt --provision=false`, and
  * `cf workers versions create --prebuilt --preview-alias <alias>` for a branch. `cf` run inside the project would hand
  * over to the project's own copy of `cf` (it does for any `node_modules/cf` it finds from where it runs), so nothing

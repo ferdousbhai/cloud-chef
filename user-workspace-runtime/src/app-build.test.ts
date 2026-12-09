@@ -14,8 +14,6 @@ import {
   appResourceNames,
   migrationChangedMessage,
   trustedAppWorkerConfig,
-  trustedAppWranglerConfig,
-  versionDeclaresExports,
 } from './app-build';
 
 const STARTER = JSON.stringify({
@@ -91,61 +89,6 @@ describe('a CloudChef app built in app mode', () => {
     await expect(appResourceNames('cloudchef-site', 'x')).rejects.toThrow('CloudChef');
   });
 
-  it('deploys with CloudChef’s settings and the resources it made, whatever the project’s own config says', () => {
-    const read = appProfile({ projectFile: AGENT, packageJson: '{"cloudchef":{"projectType":"worker"}}' });
-    if (!('profile' in read)) {
-      throw new Error(read.reason);
-    }
-    const config = trustedAppWranglerConfig({
-      workerName: 'helper',
-      profile: read.profile,
-      resources: { AGENT_SECURITY_DB: { id: '11111111-1111-1111-1111-111111111111', name: 'helper-agent-abc123' } },
-      buildOutput: 'v0',
-    });
-    expect(config).toMatchObject({
-      name: 'helper',
-      main: '.cloudflare/output/v0/workers/default/bundle/index.js',
-      no_bundle: true,
-      compatibility_flags: ['nodejs_compat'],
-      workers_dev: true,
-      d1_databases: [
-        {
-          binding: 'AGENT_SECURITY_DB',
-          database_name: 'helper-agent-abc123',
-          database_id: '11111111-1111-1111-1111-111111111111',
-        },
-      ],
-      ai: { binding: 'AI' },
-      durable_objects: { bindings: [{ name: 'AppAgent', class_name: 'AppAgent' }] },
-      migrations: [{ tag: 'v1', new_sqlite_classes: ['AppAgent'] }],
-      triggers: { crons: ['0 3 * * *'] },
-    });
-    expect(config).not.toHaveProperty('assets');
-  });
-
-  it('declares the Agent by exports once a publish with cf has, since Cloudflare then refuses migrations', () => {
-    const read = appProfile({ projectFile: AGENT, packageJson: PACKAGE });
-    if (!('profile' in read)) {
-      throw new Error(read.reason);
-    }
-    const config = trustedAppWranglerConfig({
-      workerName: 'helper',
-      profile: read.profile,
-      resources: {},
-      buildOutput: 'v1',
-      declaredExports: true,
-    });
-    expect(config.exports).toEqual({ AppAgent: { type: 'durable-object', storage: 'sqlite' } });
-    expect(config).not.toHaveProperty('migrations');
-    expect(config.durable_objects).toEqual({ bindings: [{ name: 'AppAgent', class_name: 'AppAgent' }] });
-    const version = (runtime: { exports?: { AppAgent?: { type: string } }; migration_tag?: string }) =>
-      JSON.stringify({ result: { resources: { script_runtime: runtime } } });
-    expect(versionDeclaresExports(version({ exports: { AppAgent: { type: 'durable-object' } } }))).toBe(true);
-    expect(versionDeclaresExports(version({ migration_tag: 'v1' }))).toBe(false);
-    expect(versionDeclaresExports(version({ exports: {} }))).toBe(false);
-    expect(versionDeclaresExports('{ not json')).toBe(false);
-  });
-
   it('writes the settings cf publishes an app with: its resources by id, in cf’s own form', () => {
     const starter = appProfile({ projectFile: STARTER, packageJson: PACKAGE });
     const agent = appProfile({ projectFile: AGENT, packageJson: PACKAGE });
@@ -199,34 +142,7 @@ describe('a CloudChef app built in app mode', () => {
       triggers: [{ type: 'scheduled', schedule: '0 3 * * *' }],
     });
     expect(helper).not.toHaveProperty('domains');
-  });
-
-  it('deploys the Worker from the Build Output version its build left, v1 or v0', () => {
-    const read = appProfile({ projectFile: STARTER, packageJson: PACKAGE });
-    if (!('profile' in read)) {
-      throw new Error(read.reason);
-    }
-    const built = (buildOutput: 'v0' | 'v1') => {
-      const { main, base_dir, assets, ...rest } = trustedAppWranglerConfig({
-        workerName: 'tip-calc',
-        profile: read.profile,
-        resources: {},
-        buildOutput,
-      });
-      return { main, base_dir, directory: assets?.directory, rest: { ...rest, assetsBinding: assets?.binding } };
-    };
-    expect(built('v1')).toMatchObject({
-      main: '.cloudflare/output/v1/workers/default/bundle/index.js',
-      base_dir: '.cloudflare/output/v1/workers/default/bundle',
-      directory: '.cloudflare/output/v1/workers/default/assets',
-    });
-    expect(built('v0')).toMatchObject({
-      main: '.cloudflare/output/v0/workers/default/bundle/index.js',
-      base_dir: '.cloudflare/output/v0/workers/default/bundle',
-      directory: '.cloudflare/output/v0/workers/default/assets',
-    });
-    // Nothing but the folder differs.
-    expect(built('v1').rest).toEqual(built('v0').rest);
+    expect(helper).not.toHaveProperty('assets');
   });
 
   it('finds which version the build left its Worker in, and refuses none or both', () => {

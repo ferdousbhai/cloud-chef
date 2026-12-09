@@ -43,8 +43,6 @@ import {
   appResourceNames,
   migrationChangedMessage,
   trustedAppWorkerConfig,
-  trustedAppWranglerConfig,
-  versionDeclaresExports,
   type AppResources,
 } from './app-build';
 import {
@@ -60,12 +58,6 @@ import {
   WORK_DIR,
 } from './project-builder-scripts';
 import {
-  cfConvertCommand,
-  cfProjectDeploy,
-  forgetBuildOutputMarker,
-  type BuildOutputVersion,
-} from './cf-project-build';
-import {
   CF,
   cfBuiltCommand,
   cfBuiltWorker,
@@ -80,7 +72,6 @@ import {
   publishFolderCommand,
   writeWorkerConfigCommand,
 } from './cf-deploy';
-import { CF_BUILD_OUTPUT_VERSIONS } from '../../template/scripts/lib/cloudflare-project.mjs';
 import { lookedUpField, sentPastRefusals } from './resource-lookup';
 import { failedCommandLog, runTrackedSandboxCommand, type SandboxCommand } from './tracked-command';
 import { shellQuote } from './shell-quote';
@@ -102,24 +93,25 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  *   1. read how the commit builds from its own files (`buildPlan`), in the Worker;
  *   2. fetch that commit through a read-only git proxy, install its packages and build it, as an unprivileged user
  *      that holds no credential;
- *   3. stop every process of that user, take the files from it, and write the Wrangler config the deploy uses
- *      without any build command, so nothing of the project runs from then on;
- *   4. apply its D1 migrations and deploy with CloudChef's own Wrangler, whose every request to Cloudflare this
- *      builder sends on itself, with the account's authorization, only while the control plane says this deploy is
- *      running and only if it is one a deploy of this one Worker may make (`deployApiDecision`): the token never
+ *   3. stop every process of that user, take the files from it, and set aside what the deploy uses without any build
+ *      command, so nothing of the project runs from then on;
+ *   4. apply its D1 migrations and publish with CloudChef's own `cf` or Wrangler, whose every request to Cloudflare
+ *      this builder sends on itself, with the account's authorization, only while the control plane says this deploy
+ *      is running and only if it is one a deploy of this one Worker may make (`deployApiDecision`): the token never
  *      leaves this object;
  *   5. report how it went, keeping the log here, in the person's own account.
+ *
+ * A project whose build leaves Build Output (a CloudChef app, a `cf` project) is published by CloudChef's own `cf`
+ * (`cf-deploy.ts`): in step 3 the built Worker is moved out of the project into a folder of its own, and in step 4
+ * `cf` applies the migrations and publishes it. A project with a Wrangler config of its own is published by
+ * CloudChef's Wrangler, with the config its build left: Wrangler bundles its Worker when it deploys, which `cf` does
+ * not do.
  *
  * A CloudChef app (a commit with CloudChef's `cloudflare.project.json` and no Wrangler config, `app-build.ts`) is
  * deployed in app mode: in step 4 this builder itself, in the Worker, makes the resources its project file asks for,
  * applies its databases' migrations (each recorded in the database, so an applied one never runs again and a
- * changed one is refused), and writes the Wrangler config from CloudChef's own settings; Wrangler then deploys the
- * built Worker with it as for any project.
- *
- * A runtime the control plane says publishes with `cf` (`deployWith` on the claim, `project-builder-rollout.ts`)
- * publishes an app and a `cf` project with CloudChef's own `cf` instead (`cf-deploy.ts`): in step 3 the built Worker
- * is moved out of the project as Build Output, and in step 4 `cf` applies the migrations and publishes it, through
- * the same proxy and the same rules. A project with a Wrangler config of its own is published by Wrangler either way.
+ * changed one is refused), and writes the Worker's settings from CloudChef's own; `cf` then publishes the built
+ * Worker with them.
  *
  * Each step runs in a scheduled call of its own, so none outlasts the time one may run; between them the job's
  * step is kept here, and a job whose container was lost starts over, a few times at most. While a step runs, a
@@ -127,7 +119,10 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  * counts as busy, so an upgrade never cuts a deploy off.
  */
 
-/** CloudChef's own Wrangler, which deploys; the project's own copy only ever builds. */
+/**
+ * CloudChef's own Wrangler, which deploys a project with a Wrangler config of its own; the project's own copy only
+ * ever builds.
+ */
 const WRANGLER_VERSION = '4.151.3';
 const WRANGLER_ROOT = '/opt/cloudchef/wrangler';
 const WRANGLER = `${WRANGLER_ROOT}/node_modules/.bin/wrangler`;
@@ -205,8 +200,6 @@ type Job = {
    * account, and adds nothing.
    */
   restricted: boolean;
-  /** `cf` publishes this job's app or `cf` project, as the control plane said when it was claimed; else Wrangler. */
-  deployWith: 'cf' | null;
 };
 
 /** A job as the deploy gate and the token are asked about it. */
@@ -231,7 +224,6 @@ type JobRow = {
   migrated: number;
   project_slug: string | null;
   restricted: number;
-  deploy_with: string | null;
 };
 
 const jobSchema = z.object({
@@ -255,7 +247,6 @@ const planSchema = z.looseObject({
   workerName: z.string(),
   migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.string().optional() })),
   cfProject: z.literal(true).optional(),
-  buildOutput: z.enum(CF_BUILD_OUTPUT_VERSIONS).optional(),
   deployWith: z.literal('cf').optional(),
   app: z
     .object({
@@ -301,11 +292,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   );
   private readonly scheduledCallbacks: ScheduledCallbacks<'runNext'>;
   #deployToken: { deploymentId: string; token: string; at: number } | null = null;
-  /** Why the running Wrangler command of a collaborator's publish was refused a request, for how the publish ended. */
+  /** Why the running `cf` or Wrangler command of a collaborator's publish was refused a request, for its ending. */
   #collaboratorRefusal: string | null = null;
   /** When the last step ended, so one scheduled call runs only one step even if several calls fall due at once. */
   #lastStepEndedAt = 0;
-  /** The deploy proxy's requests in the running Wrangler command, summed up in the log when it ends. */
+  /** The deploy proxy's requests in the running `cf` or Wrangler command, summed up in the log when it ends. */
   #requests: RequestTally = emptyRequestTally();
   /** When the scheduled call the next step runs in started, if a step just ended in it. */
   #callStartedAt: number | null = null;
@@ -351,7 +342,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!columns.some((column) => column.name === 'restricted')) {
       ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0');
     }
-    // And one from before a runtime could publish with cf: its jobs publish with Wrangler.
+    // And one from before a runtime could publish with cf. Nothing reads or writes it any more; it stays for a
+    // rollback to a release that does.
     if (!columns.some((column) => column.name === 'deploy_with')) {
       ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN deploy_with TEXT');
     }
@@ -467,7 +459,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
-      deployWith: claimed.deployWith ?? null,
     });
     return { queued: true };
   }
@@ -495,7 +486,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
-      deployWith: claimed.deployWith ?? null,
     });
     return { deploymentId: retried.deploymentId };
   }
@@ -516,27 +506,17 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   private async addJob(
     job: Pick<
       Job,
-      | 'deploymentId'
-      | 'orgProjectId'
-      | 'repo'
-      | 'branch'
-      | 'commit'
-      | 'kind'
-      | 'recordedWorker'
-      | 'slug'
-      | 'restricted'
-      | 'deployWith'
+      'deploymentId' | 'orgProjectId' | 'repo' | 'branch' | 'commit' | 'kind' | 'recordedWorker' | 'slug' | 'restricted'
     >,
   ): Promise<void> {
     this.ctx.storage.sql.exec(
       `INSERT INTO builder_jobs (deployment_id, org_project_id, repo, branch, commit_sha, kind, recorded_worker, status,
-         created_at, project_slug, restricted, deploy_with)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+         created_at, project_slug, restricted)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
        ON CONFLICT(deployment_id) DO UPDATE SET repo = excluded.repo, recorded_worker = excluded.recorded_worker,
          status = 'pending', step = 'prepare', restarts = 0, waits = 0, plan = NULL, worker_name = NULL,
          name_taken = 0, deploy_config = NULL, migrated = 0, created_at = excluded.created_at,
-         project_slug = excluded.project_slug, restricted = excluded.restricted,
-         deploy_with = excluded.deploy_with`,
+         project_slug = excluded.project_slug, restricted = excluded.restricted`,
       job.deploymentId,
       job.orgProjectId,
       job.repo,
@@ -547,7 +527,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       Date.now(),
       job.slug,
       job.restricted ? 1 : 0,
-      job.deployWith,
     );
     await this.schedule(0, 'runNext', {});
   }
@@ -702,7 +681,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     );
     await this.whileReporting(job, 'building', async () => {
       const started = Date.now();
-      await this.prepareContainer(publishesWithCf(job, plan));
+      await this.prepareContainer(publishesWithCf(plan));
       this.appendLog(job, `[build machine set up: ${seconds(Date.now() - started)}]\n`);
       await this.asBuildUser(job, 'install', fetchCommand(job), SHORT_TIMEOUT_MS);
       await this.command(`touch ${jobMarker(job)}`, SHORT_TIMEOUT_MS);
@@ -711,27 +690,22 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /**
-   * Ends the build: every process of the build user is stopped, the files are taken from it, the history and local
-   * secrets are removed, and the Wrangler config the deploy uses is written from the one the build left (its own,
-   * or the one a build tool such as the Cloudflare Vite plugin points to), without any build command.
+   * Ends the build: every process of the build user is stopped, the files are taken from it, and the history and
+   * local secrets are removed. An app's or a `cf` project's built Worker then goes to the folder `cf` publishes it
+   * from; for a project with a Wrangler config of its own, the config the deploy uses is written from the one the
+   * build left (its own, or the one a build tool such as the Cloudflare Vite plugin points to), without any build
+   * command.
    */
   private async seal(job: Job, plan: DeployablePlan): Promise<void> {
     await this.root(job, 'build', endBuildPhase(), SHORT_TIMEOUT_MS);
-    const cf = publishesWithCf(job, plan);
     if (plan.app) {
       // An app's settings are CloudChef's, written once its resources are made; the build left only the Worker.
-      if (!cf) {
-        await this.command(`rm -rf ${WORK_DIR}/.wrangler/deploy && ${forgetBuildOutputMarker()}`, SHORT_TIMEOUT_MS);
-      }
       const built = appBuiltVersion((await this.command(appBuiltVersionCommand(), SHORT_TIMEOUT_MS)).stdout);
       if ('reason' in built) {
         throw new StepFailure('build', built.reason);
       }
-      const settled: DeployablePlan = { ...plan, buildOutput: built.version };
-      if (cf) {
-        await this.command(publishFolderCommand(built.version), SHORT_TIMEOUT_MS);
-        settled.deployWith = 'cf';
-      }
+      await this.command(publishFolderCommand(built.version), SHORT_TIMEOUT_MS);
+      const settled: DeployablePlan = { ...plan, deployWith: 'cf' };
       this.ctx.storage.sql.exec(
         'UPDATE builder_jobs SET plan = ? WHERE deployment_id = ?',
         JSON.stringify(settled),
@@ -740,7 +714,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return;
     }
     if (plan.cfProject) {
-      await (cf ? this.sealCfProjectForCf(job, plan) : this.sealCfProject(job, plan));
+      await this.sealCfProject(job, plan);
       return;
     }
     const source = await this.effectiveConfigPath(plan);
@@ -765,43 +739,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /**
-   * A `cf` project's build left its Worker and settings as Build Output: they become the Wrangler config the deploy
-   * uses (`cfProjectDeploy`), and the plan learns the Worker's name and the database its migrations apply to.
+   * A `cf` project's build left its Worker and settings as Build Output: they are moved to the publish folder without
+   * the addresses a publish never changes (`cfBuiltWorker`), and the plan learns the Worker's name and the database
+   * its migrations apply to.
    */
   private async sealCfProject(job: Job, plan: DeployablePlan): Promise<void> {
-    const converted = await this.command(cfConvertCommand(), SHORT_TIMEOUT_MS * 2).catch((error: Error) => {
-      this.appendLog(job, failedCommandLog(error));
-      throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for its Worker.');
-    });
-    const deploy = cfProjectDeploy(converted.stdout);
-    if ('reason' in deploy) {
-      throw new StepFailure(deploy.stage, deploy.reason);
-    }
-    const target = `${WORK_DIR}/${DEPLOY_CONFIG_NAME}`;
-    await this.confinePaths(target, wranglerConfigSchema.parse(deploy.config));
-    const encoded = base64(new TextEncoder().encode(JSON.stringify(deploy.config)));
-    await this.command(
-      `printf %s ${shellQuote(encoded)} | base64 -d > ${shellQuote(target)} && rm -rf ${WORK_DIR}/.wrangler/deploy && ${forgetBuildOutputMarker()}`,
-      SHORT_TIMEOUT_MS,
-    );
-    for (const note of deploy.notes) {
-      this.appendLog(job, `\n${note}\n`);
-    }
-    const settled: DeployablePlan = { ...plan, workerName: deploy.workerName, migrations: deploy.migrations };
-    this.ctx.storage.sql.exec(
-      'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
-      JSON.stringify(settled),
-      target,
-      job.deploymentId,
-    );
-  }
-
-  /**
-   * A `cf` project's build, sealed for `cf`: the Worker and the settings the build left are moved to the publish
-   * folder without the addresses a publish never changes (`cfBuiltWorker`), and the plan learns the Worker's name and
-   * the database its migrations apply to.
-   */
-  private async sealCfProjectForCf(job: Job, plan: DeployablePlan): Promise<void> {
     const read = await this.command(cfBuiltCommand(), SHORT_TIMEOUT_MS).catch((error: Error) => {
       this.appendLog(job, failedCommandLog(error));
       throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for its Worker.');
@@ -818,7 +760,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       ...plan,
       workerName: built.workerName,
       migrations: built.migrations,
-      buildOutput: built.version,
       deployWith: 'cf',
     };
     this.ctx.storage.sql.exec(
@@ -911,7 +852,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return { next: 'migrate' };
     }
     if (plan.app) {
-      await this.provisionApp(job, plan.app, job.workerName, plan.buildOutput ?? 'v0', plan.deployWith === 'cf');
+      await this.provisionApp(job, plan.app, job.workerName);
       return { next: 'deploy' };
     }
     const database = job.kind === 'production' ? plan.migrations[job.migrated] : undefined;
@@ -945,17 +886,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
 
   /**
    * App mode: makes the resources the app's project file asks for (found again by name at later deploys), applies
-   * its databases' migrations for a deploy of main, and writes CloudChef's settings for the deploy: a Wrangler config,
-   * or with `cf` the built Worker's settings in the publish folder. A deploy that would remove the Agent from a Worker
-   * holding its data is refused before anything changes.
+   * its databases' migrations for a deploy of main, and writes CloudChef's settings for the built Worker in the folder
+   * `cf` publishes it from. A deploy that would remove the Agent from a Worker holding its data is refused before
+   * anything changes.
    */
-  private async provisionApp(
-    job: Job,
-    profile: NonNullable<DeployablePlan['app']>,
-    workerName: string,
-    buildOutput: BuildOutputVersion,
-    cf: boolean,
-  ): Promise<void> {
+  private async provisionApp(job: Job, profile: NonNullable<DeployablePlan['app']>, workerName: string): Promise<void> {
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'migrating' }));
     await this.whileReporting(job, 'deploying', async () => {
       const api = new UserCloudflareAccountApi(this.env.CLOUDFLARE_ACCOUNT_ID, await this.deployToken(job));
@@ -1068,25 +1003,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           await step(`apply the migrations of ${database.name}`, () => api.applyD1Migrations(database.id, read));
         }
       }
-      let target = `${WORK_DIR}/${DEPLOY_CONFIG_NAME}`;
-      if (cf) {
-        target = PUBLISH_WORKER_CONFIG;
-        const config = trustedAppWorkerConfig({ workerName, profile, resources });
-        await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
-      } else {
-        const config = trustedAppWranglerConfig({
-          workerName,
-          profile,
-          resources,
-          buildOutput,
-          declaredExports: profile.bindings.appAgent && (await this.declaresExports(job, workerName)),
-        });
-        const encoded = base64(new TextEncoder().encode(JSON.stringify(config)));
-        await this.command(`printf %s ${shellQuote(encoded)} | base64 -d > ${shellQuote(target)}`, SHORT_TIMEOUT_MS);
-      }
+      const config = trustedAppWorkerConfig({ workerName, profile, resources });
+      await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
       this.ctx.storage.sql.exec(
         'UPDATE builder_jobs SET deploy_config = ? WHERE deployment_id = ?',
-        target,
+        PUBLISH_WORKER_CONFIG,
         job.deploymentId,
       );
     });
@@ -1174,26 +1095,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       alias,
       answers: { subdomain, workerSubdomain, domains, versions },
     });
-  }
-
-  /**
-   * Whether the Worker's Durable Objects are declared by `exports` already, as a publish with `cf` leaves them: its
-   * newest version says. False for a Worker that isn't there, and when Cloudflare can't be asked.
-   */
-  private async declaresExports(job: JobRef, workerName: string): Promise<boolean> {
-    try {
-      const listed = z
-        .object({ result: z.object({ items: z.array(z.object({ id: z.string().uuid() })) }) })
-        .safeParse(await (await this.cloudflare(job, `/workers/scripts/${workerName}/versions?per_page=1`)).json());
-      const newest = listed.success ? listed.data.result.items[0]?.id : undefined;
-      return newest
-        ? versionDeclaresExports(
-            await (await this.cloudflare(job, `/workers/scripts/${workerName}/versions/${newest}`)).text(),
-          )
-        : false;
-    } catch {
-      return false;
-    }
   }
 
   /** Records how a job ended that didn't succeed: quietly when it was superseded, else with its stage and reason. */
@@ -1309,10 +1210,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /**
-   * The container with the build user, CloudChef's Wrangler, and the two proxies it reaches the world through: the
-   * one the project's last publish left, if it is still running, else a fresh one. Only what tools and package
-   * managers downloaded carries over; nothing of the last publish's own is left running or in the work folder.
-   * Anyone who can publish a branch of the project can publish its main too, so this lets no one do anything new.
+   * The container with the build user, CloudChef's `cf` or Wrangler (whichever publishes the project), and the two
+   * proxies it reaches the world through: the one the project's last publish left, if it is still running, else a
+   * fresh one. Only what tools and package managers downloaded carries over; nothing of the last publish's own is left
+   * running or in the work folder. Anyone who can publish a branch of the project can publish its main too, so this
+   * lets no one do anything new.
    */
   private async prepareContainer(cf: boolean): Promise<void> {
     if (!this.ctx.container?.running) {
@@ -1568,8 +1470,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /**
-   * One request of the deploy step's Wrangler, sent on to Cloudflare with the account's token if it is one a deploy
-   * of the gate's Worker may make; outside a deploy step, nothing. The token stays here.
+   * One request of the deploy step's `cf` or Wrangler, sent on to Cloudflare with the account's token if it is one a
+   * deploy of the gate's Worker may make; outside a deploy step, nothing. The token stays here.
    */
   async forwardDeployApi(request: Request, proxyKey: string): Promise<Response> {
     const started = Date.now();
@@ -1887,17 +1789,15 @@ function toJob(row: JobRow): Job {
     migrated: row.migrated,
     slug: row.project_slug,
     restricted: row.restricted === 1,
-    deployWith: row.deploy_with === 'cf' ? 'cf' : null,
   };
 }
 
 /**
- * Whether `cf` publishes this job: its runtime publishes with `cf`, and its build leaves Build Output (a CloudChef app
- * or a `cf` project). A project with a Wrangler config of its own is bundled by Wrangler when it deploys, which `cf`
- * doesn't do, so Wrangler publishes it.
+ * Whether `cf` publishes this build: it leaves Build Output (a CloudChef app or a `cf` project). A project with a
+ * Wrangler config of its own is bundled by Wrangler when it deploys, which `cf` doesn't do, so Wrangler publishes it.
  */
-function publishesWithCf(job: Pick<Job, 'deployWith'>, plan: DeployablePlan): boolean {
-  return job.deployWith === 'cf' && (plan.app !== undefined || plan.cfProject === true);
+function publishesWithCf(plan: DeployablePlan): boolean {
+  return plan.app !== undefined || plan.cfProject === true;
 }
 
 function base64(bytes: Uint8Array): string {
@@ -1948,7 +1848,7 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** How many requests Wrangler sent Cloudflare through the deploy proxy, how long they took, and the slowest. */
+/** How many requests `cf` or Wrangler sent Cloudflare through the deploy proxy, how long they took, the slowest. */
 function requestTallyLine(tally: RequestTally): string {
   const slowest = tally.slowest ? `, slowest ${tally.slowest.line} in ${seconds(tally.slowest.ms)}` : '';
   return `\n[${tally.count} requests to Cloudflare, ${seconds(tally.ms)} in all${slowest}]\n`;

@@ -54,20 +54,15 @@ export type BuildPlan =
       migrations: { binding: string; databaseName: string; databaseId?: string }[];
       /**
        * A CloudChef app (made from CloudChef's starter): the capabilities its `cloudflare.project.json` declares,
-       * whose resources, migrations and Wrangler config CloudChef makes itself (`app-build.ts`).
+       * whose resources, migrations and Worker settings CloudChef makes itself (`app-build.ts`).
        */
       app?: DeploymentProjectProfile;
       /**
        * A project configured for the `cf` CLI (a `cloudflare.config.ts` and no Wrangler config): its `build` script
        * runs `cf build`, and the Worker's name, settings and migrations are read from what that leaves
-       * (`cf-project-build.ts`).
+       * (`cf-deploy.ts`).
        */
       cfProject?: true;
-      /**
-       * The Build Output version a CloudChef app's build left its Worker in, known once the build is sealed. A build
-       * sealed before CloudChef read `v1` has none, and left `v0`.
-       */
-      buildOutput?: 'v0' | 'v1';
       /**
        * Set once the build is sealed for `cf`: its Worker waits in the publish folder as Build Output `v1`, and
        * CloudChef's `cf` applies its migrations and publishes it, not Wrangler (`cf-deploy.ts`).

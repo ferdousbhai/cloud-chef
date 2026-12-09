@@ -26,8 +26,8 @@ import { builtVersionLines, SEVERAL_VERSIONS_REASON, type BuildOutputVersion } f
  * A CloudChef app (a project made from CloudChef's starter, with a `cloudflare.project.json`) built and deployed by
  * the ProjectBuilder in app mode. The project's own `cloudflare.project.json` says only which capabilities it uses
  * (a database, file storage, a cache, the Agent); CloudChef makes those resources in the account, applies the
- * databases' migrations, and writes the Wrangler config the deploy uses from its own trusted settings, so nothing of
- * the project's configuration decides what is deployed or how.
+ * databases' migrations, and writes the settings `cf` publishes the Worker with from its own trusted ones, so nothing
+ * of the project's configuration decides what is deployed or how.
  */
 
 /**
@@ -140,118 +140,6 @@ export function appMigrationFiles(files: readonly { path: string; oid: string }[
   };
 }
 
-/** The parts of a Wrangler config an app's deploy sets. */
-type AppWranglerConfig = {
-  name: string;
-  main: string;
-  base_dir: string;
-  no_bundle: true;
-  find_additional_modules: true;
-  rules: { type: 'ESModule' | 'CompiledWasm'; globs: string[] }[];
-  compatibility_date: string;
-  compatibility_flags: string[];
-  workers_dev: true;
-  preview_urls: true;
-  observability: typeof DEPLOYMENT_OBSERVABILITY;
-  assets?: { directory: string; binding: 'ASSETS'; run_worker_first: string[] };
-  d1_databases?: { binding: 'DB' | 'AGENT_SECURITY_DB'; database_name: string; database_id: string }[];
-  r2_buckets?: { binding: 'APP_STORAGE'; bucket_name: string }[];
-  kv_namespaces?: { binding: 'APP_CACHE'; id: string }[];
-  ai?: { binding: 'AI' };
-  durable_objects?: { bindings: { name: string; class_name: string }[] };
-  migrations?: { tag: string; new_sqlite_classes: string[] }[];
-  exports?: Record<string, typeof APP_AGENT_DECLARATIVE_EXPORT>;
-  triggers: { crons: string[] };
-};
-
-/**
- * The Wrangler config an app deploys with, written by CloudChef in the work folder: the built Worker as it is
- * (Wrangler bundles nothing), its assets, the bindings to the resources CloudChef made, and CloudChef's own
- * compatibility, observability and address settings. A branch's preview is uploaded as a version of the same Worker,
- * so preview addresses are on.
- */
-export function trustedAppWranglerConfig(args: {
-  workerName: string;
-  profile: DeploymentProjectProfile;
-  resources: AppResources;
-  /** The Build Output version the app's build left its Worker in. */
-  buildOutput: BuildOutputVersion;
-  /**
-   * The Worker's Durable Objects are declared by `exports` already (a publish with `cf` declared them so), and
-   * Cloudflare then refuses an upload that lists them as migrations: this one declares them the same way.
-   */
-  declaredExports?: boolean;
-}): AppWranglerConfig {
-  const { profile, resources } = args;
-  const built = cfBuildOutput(args.buildOutput);
-  const config: AppWranglerConfig = {
-    name: args.workerName,
-    main: built.workerModule,
-    base_dir: built.bundleDir,
-    no_bundle: true,
-    find_additional_modules: true,
-    rules: [
-      { type: 'ESModule', globs: ['**/*.js', '**/*.mjs'] },
-      { type: 'CompiledWasm', globs: ['**/*.wasm'] },
-    ],
-    compatibility_date: DEPLOYMENT_COMPATIBILITY_DATE,
-    compatibility_flags: [...DEPLOYMENT_COMPATIBILITY_FLAGS],
-    workers_dev: true,
-    preview_urls: true,
-    observability: DEPLOYMENT_OBSERVABILITY,
-    triggers: { crons: [] },
-  };
-  if (profile.type === 'web_app' && profile.bindings.assets) {
-    config.assets = {
-      directory: built.assetsDir,
-      binding: 'ASSETS',
-      run_worker_first: [...DEPLOYMENT_ASSETS_RUN_WORKER_FIRST],
-    };
-  }
-  const databases = (['DB', 'AGENT_SECURITY_DB'] as const).flatMap((binding) => {
-    const database = resources[binding];
-    return database ? [{ binding, database_name: database.name, database_id: database.id }] : [];
-  });
-  if (databases.length > 0) {
-    config.d1_databases = databases;
-  }
-  if (resources.APP_STORAGE) {
-    config.r2_buckets = [{ binding: 'APP_STORAGE', bucket_name: resources.APP_STORAGE.name }];
-  }
-  if (resources.APP_CACHE) {
-    config.kv_namespaces = [{ binding: 'APP_CACHE', id: resources.APP_CACHE.id }];
-  }
-  if (profile.bindings.ai) {
-    config.ai = { binding: 'AI' };
-  }
-  if (profile.bindings.appAgent) {
-    config.durable_objects = { bindings: [{ name: APP_AGENT_CLASS_NAME, class_name: APP_AGENT_CLASS_NAME }] };
-    if (args.declaredExports) {
-      config.exports = { [APP_AGENT_CLASS_NAME]: APP_AGENT_DECLARATIVE_EXPORT };
-    } else {
-      config.migrations = [{ tag: 'v1', new_sqlite_classes: [APP_AGENT_CLASS_NAME] }];
-    }
-    config.triggers = { crons: [DEPLOYMENT_SECURITY_CLEANUP_CRON] };
-  }
-  return config;
-}
-
-const versionExportsSchema = z.object({
-  result: z.object({
-    resources: z.object({ script_runtime: z.looseObject({ exports: z.record(z.string(), z.unknown()) }) }),
-  }),
-});
-
-/** Whether a Worker version, in Cloudflare's answer describing it, declares its Durable Objects by `exports`. */
-export function versionDeclaresExports(answer: string): boolean {
-  try {
-    const read = versionExportsSchema.safeParse(JSON.parse(answer));
-    return read.success && Object.keys(read.data.result.resources.script_runtime.exports).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 /** The settings of an app's Worker as `cf` reads them from Build Output (`worker.config.json`). */
 type AppWorkerConfig = {
   name: string;
@@ -273,8 +161,10 @@ type AppWorkerConfig = {
 
 /**
  * The settings an app is published with by `cf` (`cf-deploy.ts`), written by CloudChef in place of the ones its build
- * left: what `trustedAppWranglerConfig` says, in `cf`'s own form. The built Worker is the bundle's `index.js`, as the
- * starter's build leaves it, and its Durable Objects are declared by `exports`, which is how `cf` declares them.
+ * left: the bindings to the resources CloudChef made, and CloudChef's own compatibility, observability and address
+ * settings. A branch's preview is uploaded as a version of the same Worker, so preview addresses are on. The built
+ * Worker is the bundle's `index.js`, as the starter's build leaves it, and its Durable Objects are declared by
+ * `exports`, which is how `cf` declares them.
  */
 export function trustedAppWorkerConfig(args: {
   workerName: string;

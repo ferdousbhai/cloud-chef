@@ -12,9 +12,8 @@ export const PLACEHOLDER_D1_ID = '00000000-0000-0000-0000-000000000000';
 
 /**
  * Evaluate cloudflare.config.ts as a production build does, with the deploy-injected values absent so callers see
- * exactly what is committed, and convert it with Cloudflare's converter (`@cloudflare/config`, the release the
- * builder pins too). Verifiers can therefore keep checking the Wrangler-format fields (`d1_databases`, `routes`,
- * `vars`, ...) of what is uploaded.
+ * exactly what is committed, and convert it with Cloudflare's converter (`@cloudflare/config`). Verifiers can
+ * therefore keep checking the Wrangler-format fields (`d1_databases`, `routes`, `vars`, ...) of what is uploaded.
  * @param {{ path?: string }} [options]
  * @returns {Promise<Record<string, any>>}
  */
