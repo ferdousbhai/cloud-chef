@@ -1060,7 +1060,7 @@ function expandCheck(item) {
   return item.detail.entries.filter((entry) => entry.level !== 'ok').map((entry) => entry.sentence);
 }
 
-const USAGE = `Usage: pnpm run ops [-- --json]
+const USAGE = `Usage: pnpm run ops [--json]
 
 Reports the operational state of the CloudChef platform by reading production
 control-plane D1, the control-plane Worker's own Workers Logs, and the Workers AI

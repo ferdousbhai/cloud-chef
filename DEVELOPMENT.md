@@ -157,7 +157,7 @@ release the previous runtime and, for each moved runtime, while it is idle, dele
 then creates platform-scheduled ones again (ARCHITECTURE.md, Rolling back). The script does the deleting:
 
 ```sh
-pnpm run rollback:workspace-containers                    # dry run: each runtime's applications, and whether it is idle
+pnpm run rollback:workspace-containers                 # dry run: each runtime's applications, and whether it is idle
 pnpm run rollback:workspace-containers --apply         # delete them, one idle runtime at a time
 pnpm run rollback:workspace-containers --apply --force # also for a runtime whose activity can't be read
 ```
