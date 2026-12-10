@@ -1,7 +1,5 @@
-import { useMutation as useTanStackMutation } from '@tanstack/react-query';
-import { createCollection } from '@tanstack/db';
-import { queryCollectionOptions } from '@tanstack/query-db-collection';
-import { useLiveQuery } from '@tanstack/react-db';
+import { useMutation as useTanStackMutation, useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { z } from 'zod';
 import { transcriptIdentitySchema } from 'cloudchef-agent/transcript';
 import { executeDataOperation } from './client';
@@ -13,8 +11,6 @@ import {
   type ConversationSummary,
 } from './data-api';
 import { queryClient } from '~/lib/stores/reactQueryClient';
-import { useQueryCacheError } from './use-query-cache-error';
-import { collectionCache, useCollectionRetry } from './query-collections';
 
 type ConversationQueryArgs = { workspaceId: string; sessionId: string };
 
@@ -37,47 +33,43 @@ export function conversationsQueryKey(args: ConversationQueryArgs | 'skip') {
   return ['cloudchef-data', api.subchats.get, args] as const;
 }
 
-function createSubchatCollection(args: ConversationQueryArgs) {
-  return createCollection(
-    queryCollectionOptions({
-      id: `conversations:${subchatScopeKey(args)}`,
-      schema: conversationSummarySchema,
-      queryKey: conversationsQueryKey(args),
-      queryFn: ({ signal }) => executeDataOperation(api.subchats.get, { workspaceId: args.workspaceId }, { signal }),
-      queryClient,
-      getKey: (item) => item.conversationIndex,
-    }),
-  );
-}
-
-const MAX_SUBCHAT_COLLECTIONS = 32;
-const subchatCollections = collectionCache<ReturnType<typeof createSubchatCollection>>(MAX_SUBCHAT_COLLECTIONS);
-
-function subchatScopeKey(args: ConversationQueryArgs): string {
-  return `${args.sessionId}:${args.workspaceId}`;
-}
-
 export async function refreshConversations(args: ConversationQueryArgs): Promise<void> {
-  const collection = subchatCollections.find(subchatScopeKey(args));
-  if (collection) {
-    await collection.utils.refetch({ throwOnError: true });
+  const queryKey = conversationsQueryKey(args);
+  if (queryClient.getQueryCache().find({ queryKey, exact: true })) {
+    await queryClient.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
     return;
   }
-  await queryClient.invalidateQueries({ queryKey: conversationsQueryKey(args) });
+  await queryClient.invalidateQueries({ queryKey });
 }
 
 export function useAllConversationsState(args: ConversationQueryArgs | 'skip') {
-  const collection =
-    args !== 'skip' ? subchatCollections.get(subchatScopeKey(args), () => createSubchatCollection(args)) : undefined;
-  const query = useLiveQuery(() => collection);
-  const error = useQueryCacheError(args === 'skip' ? undefined : conversationsQueryKey(args));
-  const retry = useCollectionRetry(collection);
-  if (args === 'skip' || !collection) {
+  const enabled = args !== 'skip';
+  const query = useQuery(
+    {
+      queryKey: conversationsQueryKey(args),
+      queryFn: async ({ signal }) => {
+        if (args === 'skip') {
+          return [];
+        }
+        const rows = await executeDataOperation(api.subchats.get, { workspaceId: args.workspaceId }, { signal });
+        return conversationSummarySchema.array().parse(rows);
+      },
+      enabled,
+    },
+    queryClient,
+  );
+  const { refetch } = query;
+  const retry = useCallback(() => {
+    if (enabled) {
+      void refetch().catch(() => undefined);
+    }
+  }, [enabled, refetch]);
+  if (!enabled) {
     return { subchats: undefined, error: undefined, retry };
   }
   return {
     subchats: query.data,
-    error,
+    error: query.error,
     retry,
   };
 }

@@ -1,8 +1,6 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { SKIP, visit } from 'unist-util-visit';
-import type { Node, Parent } from 'unist';
 
 /**
  * A comment's words as markdown, the way an issue's comments read on GitHub: paragraphs, lists, emphasis, code,
@@ -14,45 +12,49 @@ import type { Node, Parent } from 'unist';
 /** `@username` (not inside an address) and `#3`. */
 const TOKEN = /((?<![\w@./-])@[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}(?![\w-])|(?<![\w&#/])#\d{1,6}\b)/gi;
 
-type TextNode = Node & { type: 'text'; value: string };
-type InlineNode = Node & { type: string; value?: string; url?: string; children?: InlineNode[] };
+type InlineNode = { type: string; value?: string; url?: string; children?: InlineNode[] };
 
-function isText(node: Node): node is TextNode {
-  return node.type === 'text';
+function rewriteCommentLinks(node: InlineNode): void {
+  const { children } = node;
+  if (!children) {
+    return;
+  }
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    if (child.type === 'link' || child.type === 'inlineCode' || child.type === 'code') {
+      continue;
+    }
+    if (child.type === 'text' && child.value !== undefined) {
+      const parts = child.value.split(TOKEN);
+      if (parts.length > 1) {
+        const replaced: InlineNode[] = parts.flatMap((part, at): InlineNode[] => {
+          if (!part) {
+            return [];
+          }
+          if (at % 2 === 0) {
+            return [{ type: 'text', value: part }];
+          }
+          if (part.startsWith('#')) {
+            return [{ type: 'link', url: `#thread-${part.slice(1)}`, children: [{ type: 'text', value: part }] }];
+          }
+          const name = part.slice(1).toLowerCase();
+          return name === 'cloudchef'
+            ? [{ type: 'strong', children: [{ type: 'text', value: part }] }]
+            : [{ type: 'link', url: `/${name}`, children: [{ type: 'text', value: part }] }];
+        });
+        children.splice(index, 1, ...replaced);
+        index += replaced.length - 1;
+      }
+      continue;
+    }
+    rewriteCommentLinks(child);
+  }
 }
 
 /** Turns `@someone` and `#3` in a comment's text into links, outside code and links. */
 function remarkCommentLinks() {
-  return (tree: Node) => {
-    visit(tree, (node: Node, index: number | undefined, parent: Parent | undefined) => {
-      if (node.type === 'link' || node.type === 'inlineCode' || node.type === 'code') {
-        return SKIP;
-      }
-      if (!isText(node) || !parent || index === undefined) {
-        return undefined;
-      }
-      const parts = node.value.split(TOKEN);
-      if (parts.length === 1) {
-        return undefined;
-      }
-      const replaced: InlineNode[] = parts.flatMap((part, at): InlineNode[] => {
-        if (!part) {
-          return [];
-        }
-        if (at % 2 === 0) {
-          return [{ type: 'text', value: part }];
-        }
-        if (part.startsWith('#')) {
-          return [{ type: 'link', url: `#thread-${part.slice(1)}`, children: [{ type: 'text', value: part }] }];
-        }
-        const name = part.slice(1).toLowerCase();
-        return name === 'cloudchef'
-          ? [{ type: 'strong', children: [{ type: 'text', value: part }] }]
-          : [{ type: 'link', url: `/${name}`, children: [{ type: 'text', value: part }] }];
-      });
-      parent.children.splice(index, 1, ...replaced);
-      return index + replaced.length;
-    });
+  return (tree: InlineNode) => {
+    rewriteCommentLinks(tree);
   };
 }
 
@@ -140,9 +142,10 @@ export const CommentMarkdown = memo(function CommentMarkdown({
   text: string;
   goTo: (number: number) => void;
 }) {
+  const markdownComponents = useMemo(() => components(goTo), [goTo]);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 wrap-anywhere">
-      <ReactMarkdown skipHtml remarkPlugins={REMARK_PLUGINS} components={components(goTo)}>
+      <ReactMarkdown skipHtml remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
         {text}
       </ReactMarkdown>
     </div>

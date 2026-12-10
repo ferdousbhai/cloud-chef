@@ -1,6 +1,4 @@
-import { motion, MotionConfig, type Variants } from 'motion/react';
 import { memo, useEffect, useRef, useState } from 'react';
-import { cubicEasingFn } from '~/utils/easings';
 import { binDates } from './date-binning';
 import { classNames } from '~/utils/classNames';
 import { useUserIdOrNullOrLoading } from '~/lib/stores/userId';
@@ -14,27 +12,6 @@ import { useStore } from '@nanostores/react';
 import { userWorkspacePreparingStore, userWorkspaceUpgradingStore } from '~/lib/cloudflare/runtime-session';
 import { workspacePreparingMessage } from '~/components/WorkspacePreparing';
 import { authClient } from '~/lib/auth-client';
-
-const menuVariants = {
-  closed: {
-    opacity: 0,
-    visibility: 'hidden',
-    x: '-100%',
-    transition: {
-      duration: 0.5,
-      ease: cubicEasingFn,
-    },
-  },
-  open: {
-    opacity: 1,
-    visibility: 'initial',
-    x: 0,
-    transition: {
-      duration: 0.5,
-      ease: cubicEasingFn,
-    },
-  },
-} satisfies Variants;
 
 interface MenuProps {
   isOpen: boolean;
@@ -106,22 +83,20 @@ export const Menu = memo(({ isOpen, waitingApprovals, onClose }: MenuProps) => {
     return null;
   }
 
-  const content = (
-    <motion.aside
+  return (
+    <aside
       id="project-sidebar"
       aria-label="Projects"
       aria-hidden={!isOpen}
       inert={!isOpen}
       ref={menuRef}
-      initial="closed"
-      animate={isOpen ? 'open' : 'closed'}
-      variants={menuVariants}
       style={{ width: 'min(320px, calc(100dvw - 24px))' }}
       className={classNames(
         'side-menu fixed left-0 top-0 flex h-full max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-r-lg',
         'bg-(--bolt-elements-sidebar-background) border-r border-border-transparent',
         'shadow-panel text-sm',
-        'z-30',
+        'z-30 transition-[transform,opacity,visibility] duration-500 bolt-ease-cubic-bezier motion-reduce:transition-none',
+        isOpen ? 'translate-x-0 opacity-100 visible' : '-translate-x-full opacity-0 invisible',
       )}
     >
       <div aria-hidden className="h-(--header-height) shrink-0 border-b" />
@@ -236,9 +211,8 @@ export const Menu = memo(({ isOpen, waitingApprovals, onClose }: MenuProps) => {
           ) : null}
         </nav>
       </div>
-    </motion.aside>
+    </aside>
   );
-  return <MotionConfig reducedMotion="user">{content}</MotionConfig>;
 });
 
 Menu.displayName = 'Menu';

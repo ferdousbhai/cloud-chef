@@ -1,8 +1,8 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 const errorSchema = z.looseObject({
-  error: z.string().optional().catch(undefined),
-  code: z.string().optional().catch(undefined),
+  error: z.catch(z.optional(z.string()), undefined),
+  code: z.catch(z.optional(z.string()), undefined),
 });
 
 /** A 204: no body, which `postJson` reads as null. */
@@ -18,7 +18,7 @@ const UNEXPECTED_ANSWER_MESSAGE = 'CloudChef answered unexpectedly. Reload the p
 export async function postJson<T>(
   path: string,
   body: Record<string, string | number | boolean | null | undefined | string[]>,
-  schema: z.ZodType<T>,
+  schema: z.core.$ZodType<T>,
   fallback?: string,
 ): Promise<T> {
   const response = await fetch(path, {
@@ -36,7 +36,7 @@ export async function postJson<T>(
  */
 export async function getJson<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.core.$ZodType<T>,
   fallback?: string,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -55,7 +55,11 @@ export class RequestError extends Error {
   }
 }
 
-async function parseResponse<T>(response: Response, schema: z.ZodType<T>, fallback: string | undefined): Promise<T> {
+async function parseResponse<T>(
+  response: Response,
+  schema: z.core.$ZodType<T>,
+  fallback: string | undefined,
+): Promise<T> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const parsed = errorSchema.safeParse(payload);
@@ -65,7 +69,7 @@ async function parseResponse<T>(response: Response, schema: z.ZodType<T>, fallba
       (parsed.success ? parsed.data.code : undefined) ?? null,
     );
   }
-  const parsed = schema.safeParse(payload);
+  const parsed = z.safeParse(schema, payload);
   if (!parsed.success) {
     console.warn(`Unexpected answer from ${response.url || 'CloudChef'}`);
     throw new RequestError(fallback ?? UNEXPECTED_ANSWER_MESSAGE, response.status);

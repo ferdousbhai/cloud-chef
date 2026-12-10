@@ -196,6 +196,10 @@ html.light {
   text-underline-offset: 3px;
 }
 
+.cloudchef-prompt-scroll {
+  scrollbar-color: var(--color-macosScrollbar-thumb) transparent;
+}
+
 .cloudchef-connect-note a:hover {
   color: var(--cc-content-primary);
   text-decoration-color: currentColor;

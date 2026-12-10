@@ -1,5 +1,4 @@
 import { useStore } from '@nanostores/react';
-import { motion } from 'motion/react';
 import { memo, useState } from 'react';
 import type { CloudChefToolInvocation } from 'cloudchef-agent/ai-compat';
 import type { PartId } from 'cloudchef-agent/partId';
@@ -60,18 +59,16 @@ export const ToolCall = memo(function ToolCall({
       }
       onToggle={toggleAction}
       body={
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <div className="space-y-1.5">
-            <ToolUseContents
-              invocation={invocation}
-              status={status}
-              progress={progress}
-              cloudflareExecutions={commandExecutions}
-              onCloudflareExecutionDecision={onCloudflareExecutionDecision}
-              publish={publish}
-            />
-          </div>
-        </motion.div>
+        <div className="space-y-1.5">
+          <ToolUseContents
+            invocation={invocation}
+            status={status}
+            progress={progress}
+            cloudflareExecutions={commandExecutions}
+            onCloudflareExecutionDecision={onCloudflareExecutionDecision}
+            publish={publish}
+          />
+        </div>
       }
     />
   );

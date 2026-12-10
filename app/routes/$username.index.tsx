@@ -4,6 +4,7 @@ import { PersonNotFound } from '~/components/showcase/PersonNotFound';
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
 import { loadPersonPage } from '~/lib/showcase-loaders';
 import { createPublicPageHead } from '~/lib/social-meta';
+import showcaseStyles from '~/styles/showcase.css?url';
 
 /** A person's page at their username: public on the web, no sign-in to look. */
 export const Route = createFileRoute('/$username/')({
@@ -16,7 +17,7 @@ export const Route = createFileRoute('/$username/')({
   },
   head: ({ loaderData }) => {
     if (!loaderData) {
-      return {};
+      return { links: [{ rel: 'stylesheet', href: showcaseStyles }] };
     }
     const { person, posts } = loaderData;
     const cover = posts.find((post) => post.screenshot)?.screenshot;

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * A request to have a site moved into the person's own Cloudflare account (`/move`): what the form sends, what
@@ -17,7 +17,7 @@ export const moveRequestsSchema = z.object({
     z.object({
       siteUrl: z.string(),
       platform: z.enum(MOVE_PLATFORMS),
-      note: z.string().nullable(),
+      note: z.nullable(z.string()),
       createdAt: z.string(),
       updatedAt: z.string(),
     }),

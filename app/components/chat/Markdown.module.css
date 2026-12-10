@@ -3,12 +3,6 @@
   --code-font-size: 12px;
 }
 
-@define-mixin not-inside-tool-details {
-  &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
-    @mixin-content;
-  }
-}
-
 .MarkdownContent {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -20,7 +14,7 @@
   }
 
   :is(h1, h2, h3, h4, h5, h6) {
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       margin-block-start: 12px;
       margin-block-end: 6px;
       font-weight: 600;
@@ -86,7 +80,7 @@
     font-family: var(--font-mono);
     font-size: var(--code-font-size);
 
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       border-radius: 6px;
       padding: 0.2em 0.4em;
       background-color: var(--background-primary);
@@ -115,7 +109,7 @@
   }
 
   :is(ul, ol) {
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       padding-left: 1.5em;
       margin-block-start: 0;
       margin-block-end: 10px;
@@ -123,19 +117,19 @@
   }
 
   ul {
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       list-style-type: disc;
     }
   }
 
   ol {
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       list-style-type: decimal;
     }
   }
 
   li {
-    @mixin not-inside-tool-details {
+    &:not(:has(:global(.tool-details)), :global(.tool-details *)) {
       & + li {
         margin-block-start: 4px;
       }

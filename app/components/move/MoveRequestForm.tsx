@@ -1,5 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { SignInOverlay } from '~/components/showcase/SignInOverlay';
+import { lazy, Suspense, useEffect, useId, useState, type FormEvent } from 'react';
 import { Button } from '~/components/ui/primitives/Button';
 import { TextInput } from '~/components/ui/primitives/TextInput';
 import { authClient } from '~/lib/auth-client';
@@ -13,6 +12,10 @@ import {
   type MovePlatform,
   type MoveRequest,
 } from '~/lib/move-requests';
+
+const SignInOverlay = lazy(() =>
+  import('~/components/showcase/SignInOverlay').then((module) => ({ default: module.SignInOverlay })),
+);
 
 const PLATFORM_LABELS = {
   shopify: 'Shopify',
@@ -46,7 +49,9 @@ export function MoveRequestForm({ platform, returnTo }: { platform: MovePlatform
           Sign in to request a move
         </Button>
         {signingIn ? (
-          <SignInOverlay title="Sign in to request a move" returnTo={returnTo} onClose={() => setSigningIn(false)} />
+          <Suspense fallback={null}>
+            <SignInOverlay title="Sign in to request a move" returnTo={returnTo} onClose={() => setSigningIn(false)} />
+          </Suspense>
         ) : null}
       </div>
     );

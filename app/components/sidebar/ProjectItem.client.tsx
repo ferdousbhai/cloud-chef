@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useStore } from '@nanostores/react';
-import { format } from 'date-fns';
+import { formatShortTime } from '~/lib/dates';
 import { FileTextIcon } from '@radix-ui/react-icons';
 import { userWorkspacePreparingStore, userWorkspaceUpgradingStore } from '~/lib/cloudflare/runtime-session';
 import { workspacePreparingMessage } from '~/components/WorkspacePreparing';
@@ -114,7 +114,7 @@ export function ProjectItem({
             </span>
           ) : project.createdAt ? (
             <span className="mt-0.5 text-xs font-medium text-content-tertiary">
-              {format(new Date(project.createdAt), 'p')}
+              {formatShortTime(new Date(project.createdAt))}
             </span>
           ) : null}
         </span>

@@ -78,7 +78,9 @@ describe("the build container's scripts", () => {
         { encoding: 'utf8' },
       ).stdout.split('\n');
 
-    expect(children('sleep 0').slice(0, 2)).toEqual(['none', 'Z']);
+    // Sleep long enough for the parent to stop itself first, so the child stays an uncollected zombie instead of racing
+    // with `kill -STOP $$` and getting reaped before the parent pauses.
+    expect(children('sleep 0.15').slice(0, 2)).toEqual(['none', 'Z']);
     expect(children('sleep 5')[0]).toBe('running');
   });
 

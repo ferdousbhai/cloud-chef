@@ -1,5 +1,6 @@
 import { atom } from 'nanostores';
-import { z } from 'zod';
+import * as z from 'zod/mini';
+import { telemetryCorrelationIdStore } from './telemetry-correlation';
 import { WORKSPACE_HEADER } from './workspace-header';
 
 type UserRuntimeSession = {
@@ -39,14 +40,14 @@ export type UserRuntimeErrorCode = z.infer<typeof userRuntimeErrorCodeSchema>;
 
 /** Every member falls back on its own so one malformed field cannot discard a usable session. */
 const runtimeSessionPayloadSchema = z.looseObject({
-  endpoint: z.string().optional().catch(undefined),
-  token: z.string().optional().catch(undefined),
-  expiresAt: z.number().int().optional().catch(undefined),
-  code: z.string().optional().catch(undefined),
-  error: z.string().optional().catch(undefined),
-  upgradeUrl: z.string().optional().catch(undefined),
-  correlationId: z.string().optional().catch(undefined),
-  upgrading: z.boolean().optional().catch(undefined),
+  endpoint: z.catch(z.optional(z.string()), undefined),
+  token: z.catch(z.optional(z.string()), undefined),
+  expiresAt: z.catch(z.optional(z.int()), undefined),
+  code: z.catch(z.optional(z.string()), undefined),
+  error: z.catch(z.optional(z.string()), undefined),
+  upgradeUrl: z.catch(z.optional(z.string()), undefined),
+  correlationId: z.catch(z.optional(z.string()), undefined),
+  upgrading: z.catch(z.optional(z.boolean()), undefined),
 });
 
 export class UserRuntimeSessionError extends Error {
@@ -86,12 +87,7 @@ export const userWorkspacePreparingStore = atom<boolean>(false);
 /** While preparing: whether it's an upgrade of an existing workspace to a new CloudChef release. */
 export const userWorkspaceUpgradingStore = atom<boolean>(false);
 
-/**
- * The server-minted identifier for the request that admitted this browser. It lives
- * beside the session that carries it rather than in `telemetry.client`, because
- * telemetry reads this module and the reverse edge would close an import cycle.
- */
-export const telemetryCorrelationIdStore = atom<string | null>(null);
+export { telemetryCorrelationIdStore };
 
 /**
  * Whether the control plane last refused a session because the Cloudflare connection lacks permissions a

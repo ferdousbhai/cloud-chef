@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useContext,
   useLayoutEffect,
   useRef,
@@ -7,20 +9,32 @@ import {
   type ChangeEventHandler,
   type KeyboardEventHandler,
 } from 'react';
-import { ArrowRightIcon, StopIcon } from '@radix-ui/react-icons';
+import { ArrowRightIcon, StopIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { KeyboardShortcut } from '@ui/KeyboardShortcut';
 import { Spinner } from '@ui/Spinner';
-import { SessionCheckError, SignInDialog } from '~/components/SignInPrompt';
 import { authClient } from '~/lib/auth-client';
 import { classNames } from '~/utils/classNames';
 import { MAX_USER_MESSAGE_CHARACTERS } from 'cloudchef-agent/context-limits';
 import { getMessageInputPrimaryActionLabel, useMessageInputController } from './useMessageInputController';
-import { BuilderModelSelector } from './BuilderModelSelector.client';
-import { NewModelsNotice } from './NewModelsNotice.client';
-import { ProjectChangesNotice } from './ProjectChangesNotice.client';
 import { PromptPrefillContext } from './prompt-prefill';
 import { adoptEarlyPrompt, PROMPT_TEXTAREA_CLASS } from './early-prompt';
+
+const SessionCheckError = lazy(() =>
+  import('~/components/SignInPrompt').then((module) => ({ default: module.SessionCheckError })),
+);
+const SignInDialog = lazy(() =>
+  import('~/components/SignInPrompt').then((module) => ({ default: module.SignInDialog })),
+);
+const BuilderModelSelector = lazy(() =>
+  import('./BuilderModelSelector.client').then((module) => ({ default: module.BuilderModelSelector })),
+);
+const NewModelsNotice = lazy(() =>
+  import('./NewModelsNotice.client').then((module) => ({ default: module.NewModelsNotice })),
+);
+const ProjectChangesNotice = lazy(() =>
+  import('./ProjectChangesNotice.client').then((module) => ({ default: module.ProjectChangesNotice })),
+);
 
 interface MessageInputProps {
   chatStarted: boolean;
@@ -63,7 +77,9 @@ export const MessageInput = memo(function MessageInput({
   // The opening turn writes most of the application, so the model is chosen before it, not only once a chat
   // exists; a signed-out visitor has no model to run.
   const modelSelector = hasActiveSession && (
-    <BuilderModelSelector disabled={disabled || isStreaming || sendMessageInProgress} />
+    <Suspense fallback={null}>
+      <BuilderModelSelector disabled={disabled || isStreaming || sendMessageInProgress} />
+    </Suspense>
   );
   const placeholder = chatStarted
     ? isStreaming
@@ -115,8 +131,16 @@ export const MessageInput = memo(function MessageInput({
         )}
       >
         {/* In a chat the box sits at the bottom, so a notice above it moves nothing; on the home it goes below. */}
-        {modelSelector && chatStarted ? <NewModelsNotice /> : null}
-        {chatStarted ? <ProjectChangesNotice /> : null}
+        {modelSelector && chatStarted ? (
+          <Suspense fallback={null}>
+            <NewModelsNotice />
+          </Suspense>
+        ) : null}
+        {chatStarted ? (
+          <Suspense fallback={null}>
+            <ProjectChangesNotice />
+          </Suspense>
+        ) : null}
         <div
           className={classNames(
             'cloudchef-message-input__surface rounded-lg bg-bolt-elements-background-depth-1 shadow-panel',
@@ -148,9 +172,15 @@ export const MessageInput = memo(function MessageInput({
           </div>
         </div>
       </div>
-      {modelSelector && !chatStarted ? <NewModelsNotice placement="below" /> : null}
+      {modelSelector && !chatStarted ? (
+        <Suspense fallback={null}>
+          <NewModelsNotice placement="below" />
+        </Suspense>
+      ) : null}
       {authKind === 'unauthenticated' && !session && sessionError ? (
-        <SessionCheckError className="mt-4 text-center" />
+        <Suspense fallback={null}>
+          <SessionCheckError className="mt-4 text-center" />
+        </Suspense>
       ) : authKind === 'unauthenticated' ? (
         // Describing an app asks you to sign in on the way; this signs in without one.
         <div className="mt-4 flex justify-center">
@@ -158,9 +188,13 @@ export const MessageInput = memo(function MessageInput({
             {session ? 'Choose where to build' : 'Sign in'}
           </Button>
         </div>
+      ) : !chatStarted && authKind === 'loading' ? (
+        <div className="mt-4 h-9" aria-hidden />
       ) : null}
       {controller.signInRequest ? (
-        <SignInDialog continuePrompt={controller.signInRequest.continuePrompt} onClose={controller.closeSignIn} />
+        <Suspense fallback={null}>
+          <SignInDialog continuePrompt={controller.signInRequest.continuePrompt} onClose={controller.closeSignIn} />
+        </Suspense>
       ) : null}
     </>
   );
@@ -210,12 +244,7 @@ function PromptTextarea({
 
   return (
     <div
-      className={classNames(
-        'relative',
-        overflowing
-          ? 'overflow-y-auto scrollbar-thin scrollbar-track-transparent scrollbar-thumb-macosScrollbar-thumb'
-          : 'overflow-y-hidden',
-      )}
+      className={classNames('relative', overflowing ? 'cloudchef-prompt-scroll overflow-y-auto' : 'overflow-y-hidden')}
       style={{ minHeight, maxHeight }}
     >
       <textarea

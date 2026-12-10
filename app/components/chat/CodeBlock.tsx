@@ -3,6 +3,7 @@ import { CheckIcon, ClipboardIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { toast } from 'sonner';
 import { highlightTokenStyle, useHighlightedCode } from './useHighlightedCode';
+import '~/styles/components/code.css';
 
 export const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false);

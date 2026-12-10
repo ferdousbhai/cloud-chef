@@ -16,7 +16,6 @@ import { DisabledChatMessageSheet } from './DisabledChatMessageSheet';
 import { HomeIntro } from './HomeIntro.client';
 import { LinkedProjectIntro } from './LinkedProjectIntro.client';
 import StreamingIndicator from './StreamingIndicator';
-import { MotionConfig } from 'motion/react';
 import { useStore } from '@nanostores/react';
 import { toast } from 'sonner';
 import { SubchatBar } from './SubchatBar';
@@ -203,135 +202,133 @@ export function BaseChat({
   const swipeEnabled = isSmallViewport && chatStarted;
   const workspaceSwipe = useWorkspaceSwipe(swipeEnabled);
   return (
-    <MotionConfig reducedMotion="user">
+    <div
+      className={classNames(styles.BaseChat, 'relative flex overflow-hidden size-full')}
+      data-chat-visible={showChat}
+    >
       <div
-        className={classNames(styles.BaseChat, 'relative flex overflow-hidden size-full')}
-        data-chat-visible={showChat}
+        ref={chatStarted ? undefined : scrollRef}
+        className={classNames(styles.ChatScroller, 'flex size-full min-h-0 flex-col', {
+          'touch-pan-y touch-pinch-zoom': swipeEnabled,
+          'overflow-y-auto': !chatStarted,
+        })}
+        {...workspaceSwipe}
       >
-        <div
-          ref={chatStarted ? undefined : scrollRef}
-          className={classNames(styles.ChatScroller, 'flex size-full min-h-0 flex-col', {
-            'touch-pan-y touch-pinch-zoom': swipeEnabled,
-            'overflow-y-auto': !chatStarted,
-          })}
-          {...workspaceSwipe}
-        >
-          <div className="flex size-full min-h-0 grow flex-col lg:flex-row">
+        <div className="flex size-full min-h-0 grow flex-col lg:flex-row">
+          <div
+            className={classNames(styles.Chat, 'flex min-w-0 flex-1 flex-col lg:min-w-(--chat-min-width) h-full', {
+              'items-stretch': !chatStarted,
+            })}
+            data-chat-started={chatStarted}
+          >
             <div
-              className={classNames(styles.Chat, 'flex min-w-0 flex-1 flex-col lg:min-w-(--chat-min-width) h-full', {
-                'items-stretch': !chatStarted,
+              className={classNames('w-full', {
+                'h-full min-h-0 flex flex-col': chatStarted,
               })}
-              data-chat-started={chatStarted}
             >
-              <div
-                className={classNames('w-full', {
-                  'h-full min-h-0 flex flex-col': chatStarted,
-                })}
-              >
-                {!chatStarted && linkedProject ? (
-                  <LinkedProjectIntro
-                    linkedProject={linkedProject}
-                    disabledReason={disabledReason}
+              {!chatStarted && linkedProject ? (
+                <LinkedProjectIntro
+                  linkedProject={linkedProject}
+                  disabledReason={disabledReason}
+                  isStreaming={isStreaming}
+                  onSend={onSend}
+                  onStop={onStop}
+                  sendMessageInProgress={sendMessageInProgress}
+                />
+              ) : !chatStarted ? (
+                <HomeIntro
+                  disabledReason={disabledReason}
+                  isStreaming={isStreaming}
+                  onSend={onSend}
+                  onStop={onStop}
+                  sendMessageInProgress={sendMessageInProgress}
+                />
+              ) : (
+                <>
+                  <SubchatBar
+                    workspaceId={workspaceId}
+                    subchats={subchats}
+                    currentSubchatIndex={currentSubchatIndex}
                     isStreaming={isStreaming}
-                    onSend={onSend}
-                    onStop={onStop}
-                    sendMessageInProgress={sendMessageInProgress}
+                    chatDisabled={disabledReason !== null || messages.length === 0}
+                    userId={userId ?? null}
+                    handleCreateSubchat={handleCreateSubchat}
+                    handleRenameSubchat={handleRenameSubchat}
+                    isSubchatLoaded={isSubchatLoaded}
                   />
-                ) : !chatStarted ? (
-                  <HomeIntro
-                    disabledReason={disabledReason}
-                    isStreaming={isStreaming}
-                    onSend={onSend}
-                    onStop={onStop}
-                    sendMessageInProgress={sendMessageInProgress}
-                  />
-                ) : (
+                </>
+              )}
+              <div className={chatStarted ? styles.ChatLayout : undefined} data-compact={compactActivity}>
+                {chatStarted && isSubchatLoaded && (
                   <>
-                    <SubchatBar
-                      workspaceId={workspaceId}
-                      subchats={subchats}
-                      currentSubchatIndex={currentSubchatIndex}
+                    <div
+                      ref={scrollRef}
+                      className={styles.Conversation}
+                      role="region"
+                      aria-label="Conversation"
+                      tabIndex={0}
+                    >
+                      <Messages
+                        ref={messageRef}
+                        className="flex min-w-0 flex-col gap-3 px-1 pb-4"
+                        messages={messages}
+                      />
+                    </div>
+                    <ActivityPanel
+                      messages={messages}
                       isStreaming={isStreaming}
-                      chatDisabled={disabledReason !== null || messages.length === 0}
-                      userId={userId ?? null}
-                      handleCreateSubchat={handleCreateSubchat}
-                      handleRenameSubchat={handleRenameSubchat}
-                      isSubchatLoaded={isSubchatLoaded}
+                      compact={compactActivity}
+                      cloudflareExecutions={cloudflareExecutions}
+                      onCloudflareExecutionDecision={onCloudflareExecutionDecision}
                     />
                   </>
                 )}
-                <div className={chatStarted ? styles.ChatLayout : undefined} data-compact={compactActivity}>
-                  {chatStarted && isSubchatLoaded && (
-                    <>
-                      <div
-                        ref={scrollRef}
-                        className={styles.Conversation}
-                        role="region"
-                        aria-label="Conversation"
-                        tabIndex={0}
-                      >
-                        <Messages
-                          ref={messageRef}
-                          className="flex min-w-0 flex-col gap-3 px-1 pb-4"
-                          messages={messages}
-                        />
+                {chatStarted && (
+                  <div className={classNames(styles.ComposerDock, 'z-prompt flex min-w-0 w-full flex-col pb-2')}>
+                    {runtimeNotice && (
+                      <div className="mb-1.5 px-1 text-xs text-content-tertiary" role="status">
+                        {runtimeNotice}
                       </div>
-                      <ActivityPanel
-                        messages={messages}
-                        isStreaming={isStreaming}
-                        compact={compactActivity}
-                        cloudflareExecutions={cloudflareExecutions}
-                        onCloudflareExecutionDecision={onCloudflareExecutionDecision}
-                      />
-                    </>
-                  )}
-                  {chatStarted && (
-                    <div className={classNames(styles.ComposerDock, 'z-prompt flex min-w-0 w-full flex-col pb-2')}>
-                      {runtimeNotice && (
-                        <div className="mb-1.5 px-1 text-xs text-content-tertiary" role="status">
-                          {runtimeNotice}
-                        </div>
-                      )}
-                      {linkedProject && isSubchatLoaded ? <LinkedPublishStatus messages={messages} /> : null}
-                      {(!subchats || (currentSubchatIndex >= subchats.length - 1 && isSubchatLoaded)) && (
-                        <>
-                          {(!disabledReason || isStreaming) && (
-                            <StreamingIndicator
-                              streamStatus={streamStatus}
-                              currentError={currentError}
-                              buildProgress={buildProgress}
-                              isProjectUpdate={currentSubchatIndex > 0 || linkedProject !== null}
-                              submissionPending={sendMessageInProgress}
-                              resendMessage={resendMessage}
-                            />
-                          )}
-
-                          <MessageInput
-                            chatStarted
-                            isStreaming={isStreaming}
-                            sendMessageInProgress={sendMessageInProgress}
-                            disabled={disabledReason !== null}
-                            onStop={onStop}
-                            onSend={onSend}
-                            hasMessages={messages.length > 0}
+                    )}
+                    {linkedProject && isSubchatLoaded ? <LinkedPublishStatus messages={messages} /> : null}
+                    {(!subchats || (currentSubchatIndex >= subchats.length - 1 && isSubchatLoaded)) && (
+                      <>
+                        {(!disabledReason || isStreaming) && (
+                          <StreamingIndicator
+                            streamStatus={streamStatus}
+                            currentError={currentError}
+                            buildProgress={buildProgress}
+                            isProjectUpdate={currentSubchatIndex > 0 || linkedProject !== null}
+                            submissionPending={sendMessageInProgress}
+                            resendMessage={resendMessage}
                           />
-                        </>
-                      )}
-                      <DisabledChatMessageSheet message={disabledReason} />
-                    </div>
-                  )}
-                </div>
+                        )}
+
+                        <MessageInput
+                          chatStarted
+                          isStreaming={isStreaming}
+                          sendMessageInProgress={sendMessageInProgress}
+                          disabled={disabledReason !== null}
+                          onStop={onStop}
+                          onSend={onSend}
+                          hasMessages={messages.length > 0}
+                        />
+                      </>
+                    )}
+                    <DisabledChatMessageSheet message={disabledReason} />
+                  </div>
+                )}
               </div>
             </div>
-            {/* A GitHub project has code before its first message, so its code can be browsed from the start. */}
-            {(chatStarted || linkedProject) && (
-              <Suspense fallback={null}>
-                <Workbench isStreaming={isStreaming} beforeChatStarted={!chatStarted} />
-              </Suspense>
-            )}
           </div>
+          {/* A GitHub project has code before its first message, so its code can be browsed from the start. */}
+          {(chatStarted || linkedProject) && (
+            <Suspense fallback={null}>
+              <Workbench isStreaming={isStreaming} beforeChatStarted={!chatStarted} />
+            </Suspense>
+          )}
         </div>
       </div>
-    </MotionConfig>
+    </div>
   );
 }

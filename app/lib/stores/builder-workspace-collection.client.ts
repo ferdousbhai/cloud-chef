@@ -1,4 +1,3 @@
-import { createCollection, type SyncConfig } from '@tanstack/db';
 import { z } from 'zod';
 import { WORK_DIR } from 'cloudchef-agent/constants';
 import type {
@@ -34,8 +33,6 @@ type BuilderWorkspaceFileRecord = {
   sha256: string;
   revision: number;
 };
-
-const workspaceFileSchema = z.object(workspaceFileFields).strict() satisfies z.ZodType<BuilderWorkspaceFileRecord>;
 
 const workspaceStateSchema = z
   .object({
@@ -92,8 +89,6 @@ export async function callWorkspaceAgent<T>(agent: BuilderWorkspaceAgent, method
   return (await agent.call(method, args, { timeout: WORKSPACE_RPC_TIMEOUT_MS })) as T;
 }
 
-type WorkspaceSyncParams = Parameters<SyncConfig<BuilderWorkspaceFileRecord, string>['sync']>[0];
-
 export type BuilderWorkspacePullResult = {
   mode: 'current' | 'snapshot' | 'delta';
   entries: BuilderWorkspaceSyncEntry[];
@@ -102,10 +97,10 @@ export type BuilderWorkspacePullResult = {
 
 /**
  * Bridges the authoritative ConversationAgent revision protocol into an in-memory
- * TanStack DB presentation collection.
+ * presentation map of project files.
  */
 class BuilderWorkspaceCollectionSource {
-  #params: WorkspaceSyncParams | null = null;
+  readonly #files = new Map<string, BuilderWorkspaceFileRecord>();
   #disposed = false;
   #revision = 0;
   readonly #started = deferred<void>();
@@ -113,21 +108,24 @@ class BuilderWorkspaceCollectionSource {
 
   constructor(private readonly agent: BuilderWorkspaceAgent) {}
 
-  readonly sync: SyncConfig<BuilderWorkspaceFileRecord, string> = {
-    rowUpdateMode: 'full',
-    sync: (params) => {
-      this.#params = params;
+  get toArray(): BuilderWorkspaceFileRecord[] {
+    return [...this.#files.values()];
+  }
+
+  preload(): Promise<void> {
+    if (!this.#disposed) {
       this.#revision = 0;
       this.#started.resolve();
-      params.markReady();
       void this.#pullFromRevision(0, true).then(this.#initialPull.resolve, this.#initialPull.reject);
+    }
+    return Promise.resolve();
+  }
 
-      return () => {
-        this.#disposed = true;
-        this.#params = null;
-      };
-    },
-  };
+  cleanup(): Promise<void> {
+    this.#disposed = true;
+    this.#files.clear();
+    return Promise.resolve();
+  }
 
   get initialPull(): Promise<BuilderWorkspacePullResult> {
     return this.#initialPull.promise;
@@ -232,11 +230,11 @@ class BuilderWorkspaceCollectionSource {
       if (requireSnapshot && mode !== 'snapshot' && !(mode === 'current' && targetRevision === 0)) {
         throw syncProtocolError('an authoritative snapshot was required');
       }
-      if (this.#disposed || !this.#params) {
+      if (this.#disposed) {
         throw new Error('The durable workspace connection was closed.');
       }
       if (mode === 'current') {
-        const localState = workspaceFileTotals(this.#params.collection.toArray, targetRevision);
+        const localState = workspaceFileTotals(this.toArray, targetRevision);
         if (
           !localState ||
           localState.fileCount !== expectedState.fileCount ||
@@ -252,55 +250,42 @@ class BuilderWorkspaceCollectionSource {
       }
 
       const committedMode = requireSnapshot ? 'snapshot' : mode;
-      this.#commit(this.#params, committedMode, entries);
+      this.#commit(committedMode, entries);
       this.#revision = targetRevision;
       return { mode: committedMode, entries, revision: targetRevision };
     }
   }
 
-  #commit(
-    params: WorkspaceSyncParams,
-    mode: BuilderWorkspacePullResult['mode'],
-    entries: BuilderWorkspaceSyncEntry[],
-  ): void {
-    // Only this sync writes the collection, so no optimistic write is ever pending for it to queue behind.
-    params.begin();
+  #commit(mode: BuilderWorkspacePullResult['mode'], entries: BuilderWorkspaceSyncEntry[]): void {
     if (mode === 'snapshot') {
-      params.truncate();
+      this.#files.clear();
     }
     for (const entry of entries) {
       if (entry.kind === 'delete') {
-        params.write({ type: 'delete', key: entry.path });
+        this.#files.delete(entry.path);
       } else {
-        params.write({
-          type: 'update',
-          value: {
-            path: entry.path,
-            content: entry.content,
-            encoding: entry.encoding,
-            size: entry.size,
-            sha256: entry.sha256,
-            revision: entry.revision,
-          },
+        this.#files.set(entry.path, {
+          path: entry.path,
+          content: entry.content,
+          encoding: entry.encoding,
+          size: entry.size,
+          sha256: entry.sha256,
+          revision: entry.revision,
         });
       }
     }
-    params.commit();
   }
 }
 
-export type BuilderWorkspaceCollection = ReturnType<typeof createBuilderWorkspaceCollection>['collection'];
+export type BuilderWorkspaceCollection = {
+  readonly toArray: readonly BuilderWorkspaceFileRecord[];
+  preload(): Promise<void>;
+  cleanup(): Promise<void>;
+};
 
 export function createBuilderWorkspaceCollection(args: { agent: BuilderWorkspaceAgent; workspaceId: string }) {
   const source = new BuilderWorkspaceCollectionSource(args.agent);
-  const options = {
-    id: `builder-workspace:${args.workspaceId}`,
-    schema: workspaceFileSchema,
-    getKey: (file: BuilderWorkspaceFileRecord) => file.path,
-    sync: source.sync,
-  };
-  const collection = createCollection(options);
-  return { collection, source };
+  return { collection: source satisfies BuilderWorkspaceCollection, source };
 }
 
 export function workspaceCollectionSnapshot(collection: BuilderWorkspaceCollection): BuilderWorkspaceSyncEntry[] {

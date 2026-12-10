@@ -7,19 +7,14 @@
 @import './fonts.css' layer(utilities);
 @import './variables.css' layer(utilities);
 @import './z-index.css' layer(utilities);
-@import './components/resize-handle.css' layer(utilities);
-@import './components/code.css' layer(utilities);
-@import './components/editor.css' layer(utilities);
 @import './home.css' layer(utilities);
 @import './app-shell.css' layer(utilities);
-@import './trust.css' layer(utilities);
-@import './showcase.css' layer(utilities);
-@import './move.css' layer(utilities);
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 
-@plugin 'tailwind-scrollbar';
-
-@source '../**/*.{js,jsx,ts,tsx}';
+@source '../components/**/*.{ts,tsx}';
+@source '../routes/**/*.{ts,tsx}';
+@source not '../**/*.test.{ts,tsx}';
+@source not '../**/*.spec.{ts,tsx}';
 
 @theme {
   --font-display: var(--cc-font-mono);

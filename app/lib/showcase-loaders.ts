@@ -29,11 +29,11 @@ export const loadPersonPage = createServerFn({ method: 'GET' })
     if (!db || !USERNAME.test(username)) {
       return null;
     }
-    const person = await findPerson(db, username);
+    const [person, page] = await Promise.all([findPerson(db, username), listPersonPosts(db, username)]);
     if (!person) {
       return null;
     }
-    return { person, ...(await listPersonPosts(db, username)) };
+    return { person, ...page };
   });
 
 export type PostPageData = { post: PostView | null; project: { id: string; name: string; slug: string } } | null;

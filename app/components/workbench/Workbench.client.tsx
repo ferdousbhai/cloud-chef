@@ -1,11 +1,9 @@
-import { motion, MotionConfig, type HTMLMotionProps, type Variants } from 'motion/react';
 import { lazy, memo, Suspense, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { IconButton } from '~/components/ui/IconButton';
 import { PanelHeaderButton } from '~/components/ui/PanelHeaderButton';
 import { Slider, type SliderOption } from '~/components/ui/Slider';
 import type { WorkbenchViewType } from '~/lib/stores/workbench.client';
 import { classNames } from '~/utils/classNames';
-import { cubicEasingFn } from '~/utils/easings';
 import { EditorPanel } from './EditorPanel';
 import { WorkspaceFilesNotice } from './WorkspaceFilesNotice';
 import { Cross2Icon, ReloadIcon } from '@radix-ui/react-icons';
@@ -28,7 +26,6 @@ interface WorkbenchProps {
   beforeChatStarted?: boolean;
 }
 
-const viewTransition = { duration: 0.3, ease: cubicEasingFn };
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })));
 const TerminalPanel = lazy(() =>
   import('./TerminalPanel.client').then((module) => ({ default: module.TerminalPanel })),
@@ -48,23 +45,6 @@ const sliderOptions: SliderOption<WorkbenchViewType>[] = [
   },
 ];
 
-const workbenchVariants = {
-  closed: {
-    width: 0,
-    transition: {
-      duration: 0.2,
-      ease: cubicEasingFn,
-    },
-  },
-  open: {
-    width: 'var(--workbench-width)',
-    transition: {
-      duration: 0.2,
-      ease: cubicEasingFn,
-    },
-  },
-} satisfies Variants;
-
 export const Workbench = memo(function Workbench({ isStreaming, beforeChatStarted }: WorkbenchProps) {
   const showWorkbench = useStore(workbenchStore.showWorkbench);
   // Mounted the first time it is shown, and kept mounted after.
@@ -77,11 +57,7 @@ export const Workbench = memo(function Workbench({ isStreaming, beforeChatStarte
     return null;
   }
 
-  return (
-    <MotionConfig reducedMotion="user">
-      <ReadyWorkbench isStreaming={isStreaming} beforeChatStarted={beforeChatStarted} />
-    </MotionConfig>
-  );
+  return <ReadyWorkbench isStreaming={isStreaming} beforeChatStarted={beforeChatStarted} />;
 });
 
 function ReadyWorkbench({ isStreaming, beforeChatStarted }: Pick<WorkbenchProps, 'isStreaming' | 'beforeChatStarted'>) {
@@ -185,28 +161,34 @@ function WorkbenchFrame({
   children: ReactNode;
 }) {
   const workspaceSwipe = useWorkspaceSwipe(isSmallViewport);
+  const frameStyle: CSSProperties & Record<`--${string}`, string> = isSmallViewport
+    ? { ...smallViewportWorkbenchStyle, width: visible ? 'var(--workbench-width)' : 0 }
+    : { width: visible ? 'var(--workbench-width)' : 0 };
   return (
-    <motion.div
-      initial="closed"
-      animate={visible ? 'open' : 'closed'}
-      variants={workbenchVariants}
-      className={classNames('z-workbench', { 'pointer-events-none': !visible })}
-      style={isSmallViewport ? smallViewportWorkbenchStyle : undefined}
+    <div
+      className={classNames(
+        'z-workbench transition-[width] duration-200 bolt-ease-cubic-bezier motion-reduce:transition-none',
+        {
+          'pointer-events-none': !visible,
+        },
+      )}
+      style={frameStyle}
       role="complementary"
       aria-label="Project workbench"
       aria-hidden={!visible}
       inert={!visible}
     >
-      <motion.div
-        initial={isSmallViewport ? { x: '100%' } : false}
-        animate={{ x: isSmallViewport && !visible ? '100%' : '0%' }}
-        transition={viewTransition}
-        className={classNames('fixed z-0 transition-[left,width] duration-200 bolt-ease-cubic-bezier', {
-          invisible: !visible && !isSmallViewport,
-          'inset-x-0 top-(--header-height) bottom-0 w-full': isSmallViewport,
-          'left-(--workbench-left) top-[calc(var(--header-height)+0.5rem)] bottom-2 w-(--workbench-inner-width)':
-            !isSmallViewport,
-        })}
+      <div
+        style={isSmallViewport ? { transform: visible ? 'translateX(0%)' : 'translateX(100%)' } : undefined}
+        className={classNames(
+          'fixed z-0 transition-[left,width,transform] duration-200 bolt-ease-cubic-bezier motion-reduce:transition-none',
+          {
+            invisible: !visible && !isSmallViewport,
+            'inset-x-0 top-(--header-height) bottom-0 w-full': isSmallViewport,
+            'left-(--workbench-left) top-[calc(var(--header-height)+0.5rem)] bottom-2 w-(--workbench-inner-width)':
+              !isSmallViewport,
+          },
+        )}
       >
         <div className={classNames('absolute inset-0', { 'px-2': !isSmallViewport })}>
           <div
@@ -243,20 +225,26 @@ function WorkbenchFrame({
             </div>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }
 
-interface ViewProps extends HTMLMotionProps<'div'> {
+interface ViewProps {
   children: ReactElement;
+  style: CSSProperties;
+  'aria-hidden': boolean;
+  inert: boolean;
 }
 
 const View = memo(function View({ children, ...props }: ViewProps) {
   return (
-    <motion.div className="absolute inset-0" transition={viewTransition} {...props}>
+    <div
+      className="absolute inset-0 transition-transform duration-300 bolt-ease-cubic-bezier motion-reduce:transition-none"
+      {...props}
+    >
       {children}
-    </motion.div>
+    </div>
   );
 });
 
@@ -266,11 +254,8 @@ function slidingPosition({ view, selectedView }: { view: WorkbenchViewType; sele
   const viewIndex = tabsInOrder.indexOf(view);
   const selectedViewIndex = tabsInOrder.indexOf(selectedView);
 
-  const position = { x: `${(viewIndex - selectedViewIndex) * 100}%` };
-
   return {
-    initial: position,
-    animate: position,
+    style: { transform: `translateX(${(viewIndex - selectedViewIndex) * 100}%)` },
     'aria-hidden': view !== selectedView,
     inert: view !== selectedView,
   } satisfies Partial<ViewProps>;

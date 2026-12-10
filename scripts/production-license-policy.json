@@ -32,7 +32,6 @@
   },
   "missingLicenseMetadataOverrides": {},
   "metadataOnlyPackageAllowlist": [
-    "@ai-sdk/provider-utils",
     "@aws-sdk/credential-provider-http",
     "@aws-sdk/credential-provider-login",
     "@aws-sdk/nested-clients",
@@ -45,7 +44,6 @@
     "@earendil-works/pi-schema",
     "@earendil-works/pi-telemetry",
     "@jsonjoy.com/json-pointer",
-    "@nodable/entities",
     "@uiw/codemirror-theme-vscode",
     "@uiw/codemirror-themes",
     "clean-git-ref",

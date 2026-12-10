@@ -1,6 +1,6 @@
 import { useStore } from '@nanostores/react';
 import { useState } from 'react';
-import { formatDistanceStrict } from 'date-fns';
+import { formatDistanceStrict } from '~/lib/dates';
 import { projectChangesNoticeStore, type ChangedSince } from '~/lib/cloudflare/project-presence.client';
 import { projectDialogStore } from '~/lib/stores/project-actions.client';
 import { Notice } from './NewModelsNotice.client';

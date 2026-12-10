@@ -20,7 +20,9 @@ import {
   type GitFetch,
   type GitRemote,
 } from './repository-wire';
-import { zipStream, type ZipEntry } from './zip-archive';
+import { zipStream, type ZipEntry } from '~/lib/zip-archive';
+import { importedProjectRepo, MAIN_BRANCH, ProjectRepositoryError } from './project-repo-name';
+export { importedProjectRepo, MAIN_BRANCH, ProjectRepositoryError };
 
 /**
  * A project's code and history, kept in Cloudflare Artifacts in the account the project belongs to
@@ -31,8 +33,6 @@ import { zipStream, type ZipEntry } from './zip-archive';
  * source's pack, streamed through from it (`repository-source.ts`).
  */
 
-/** The one production branch Artifacts supports. */
-export const MAIN_BRANCH = 'main';
 const MAIN_REF = `refs/heads/${MAIN_BRANCH}`;
 const PUSH_TOKEN_TTL_SECONDS = 10 * 60;
 /** An import's push is one request, as long as the whole history takes to copy; its token lasts as long. */
@@ -85,28 +85,6 @@ type RepositoryCommit = {
 
 type RepositoryReadAccess = { remote: string; tokenId: string; token: string; expiresAt: string };
 
-export class ProjectRepositoryError extends Error {
-  constructor(
-    message: string,
-    /** `refused`: trying again won't change the answer; `unavailable`: it may. */
-    readonly code: 'not_found' | 'too_large' | 'unavailable' | 'auth_required' | 'refused',
-  ) {
-    super(message);
-    this.name = 'ProjectRepositoryError';
-  }
-}
-
-/*
- * Repository names: `t-<project id>` for every project made now (in a chat, imported from GitHub, uploaded as a ZIP,
- * copied, or pushed). The letter is historical and means nothing now: never read what a project is from its prefix;
- * the control plane's row says that.
- */
-
-/** The repository a project is given. */
-export function importedProjectRepo(projectId: string): string {
-  return `t-${repoNamePart(projectId)}`;
-}
-
 /**
  * The read-only fork of one project's main that one copy imports from (`readAccess`), named for the id its reader is
  * given: `c-<id>`. Never a project's own repository, which are `p-` and `t-`; deleted once that import is done.
@@ -117,10 +95,6 @@ function importCopyRepo(id: string): string {
 
 function isImportCopyRepo(name: string): boolean {
   return /^c-[0-9a-f-]{36}$/.test(name);
-}
-
-function repoNamePart(value: string): string {
-  return value.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96);
 }
 
 /** What an ArtifactsError carries across Workers RPC: its `code`, or sometimes only its message. */

@@ -14,6 +14,7 @@ import { errorFeedback, FeedbackLine } from './Feedback';
 import { SettingsCard } from './SettingsLayout';
 import { z } from 'zod';
 import { postJson, RequestError } from '~/lib/json-request';
+import { saveBlob } from '~/lib/save-blob';
 
 /** What erasing the account reports about what it could not do itself. */
 const accountDeletionSchema = z.looseObject({
@@ -68,8 +69,7 @@ export function AccountDataCard() {
         );
         return;
       }
-      const { default: fileSaver } = await import('file-saver');
-      fileSaver.saveAs(new Blob([exportDocument], { type: 'application/json' }), ACCOUNT_EXPORT_FILENAME);
+      saveBlob(new Blob([exportDocument], { type: 'application/json' }), ACCOUNT_EXPORT_FILENAME);
       setUnavailableSections(payload?.unavailableSections ?? []);
       setExportPhase('downloaded');
     } catch {

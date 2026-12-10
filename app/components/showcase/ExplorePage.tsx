@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import { Button } from '@ui/Button';
 import { loadExplorePage } from '~/lib/showcase-api';
 import type { PostView, ShowcaseCursor } from '~/lib/showcase';
@@ -37,7 +37,7 @@ function ExplorePageContent(first: Page) {
         .then(setFollowed)
         .catch(() => {
           setFollowing(false);
-          toast.error('That couldn’t be loaded. Try again.');
+          lazyToast.error('That couldn’t be loaded. Try again.');
         });
     }
   };
@@ -54,7 +54,7 @@ function ExplorePageContent(first: Page) {
       .then((loaded) =>
         following ? setFollowed((current) => add(current, loaded)) : setEveryone((current) => add(current, loaded)),
       )
-      .catch(() => toast.error('More posts couldn’t be loaded. Try again.'))
+      .catch(() => lazyToast.error('More posts couldn’t be loaded. Try again.'))
       .finally(() => setLoading(false));
   };
 

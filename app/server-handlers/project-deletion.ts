@@ -58,8 +58,8 @@ async function readPlan(env: Env, userId: string, projectId: string, openAccount
   if (missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0) {
     return cloudflareReauthorizationRequired();
   }
-  const api = await openAccount(env, connection);
-  const plan = await planProjectDeletion(api, project, await projectWorkerNames(env.DB, project.id));
+  const [api, workerNames] = await Promise.all([openAccount(env, connection), projectWorkerNames(env.DB, project.id)]);
+  const plan = await planProjectDeletion(api, project, workerNames);
   return { project, api, plan };
 }
 

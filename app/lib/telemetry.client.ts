@@ -1,4 +1,4 @@
-import { telemetryCorrelationIdStore } from '~/lib/cloudflare/runtime-session';
+import { telemetryCorrelationIdStore } from '~/lib/cloudflare/telemetry-correlation';
 import type { ClientTelemetryEvent, ProductTelemetryEvent } from './client-telemetry-events';
 
 declare global {

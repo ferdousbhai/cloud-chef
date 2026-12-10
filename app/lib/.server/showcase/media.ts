@@ -24,29 +24,70 @@ function mediaIdOf(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
-/**
- * Serves a media item from R2, as the type its row records and nothing a browser could sniff into another. A byte
- * range is answered as one (Safari asks for a clip's sound that way before it plays it).
- */
-async function serveObject(
-  env: Env,
-  media: { r2Key: string; contentType: string },
-  cacheControl: string,
-  requestHeaders?: Headers,
-): Promise<Response> {
-  const ranged = requestHeaders?.has('Range') === true;
-  const object = await env.SHOWCASE_MEDIA.get(media.r2Key, ranged ? { range: requestHeaders } : undefined);
-  if (!object) {
-    return new Response('Not found', { status: 404 });
+/** Whether an HTTP `If-None-Match` header matches `etag` (weak comparison per RFC 9110). */
+function etagMatches(ifNoneMatch: string | null | undefined, etag: string): boolean {
+  if (!ifNoneMatch) {
+    return false;
   }
-  const headers = new Headers({
+  const normalized = etag.replace(/^W\//, '');
+  return ifNoneMatch.split(',').some((candidate) => {
+    const token = candidate.trim();
+    return token === '*' || token.replace(/^W\//, '') === normalized;
+  });
+}
+
+function hasBody(object: R2Object | R2ObjectBody): object is R2ObjectBody {
+  return 'body' in object;
+}
+
+function mediaHeaders(media: { contentType: string }, cacheControl: string, etag: string): Headers {
+  return new Headers({
     'Content-Type': media.contentType,
     'Cache-Control': cacheControl,
     'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff',
     'Accept-Ranges': 'bytes',
-    ETag: object.httpEtag,
+    ETag: etag,
   });
+}
+
+/**
+ * Serves a media item from R2, as the type its row records and nothing a browser could sniff into another. A byte
+ * range is answered as one (Safari asks for a clip's sound that way before it plays it), HEAD reads metadata only,
+ * and a matching ETag returns 304 without transferring bytes.
+ */
+async function serveObject(
+  env: Env,
+  media: { r2Key: string; contentType: string },
+  cacheControl: string,
+  options?: { method?: string; requestHeaders?: Headers },
+): Promise<Response> {
+  const requestHeaders = options?.requestHeaders;
+  if (options?.method === 'HEAD') {
+    const head = await env.SHOWCASE_MEDIA.head(media.r2Key);
+    if (!head) {
+      return new Response('Not found', { status: 404 });
+    }
+    const headers = mediaHeaders(media, cacheControl, head.httpEtag);
+    if (etagMatches(requestHeaders?.get('If-None-Match'), head.httpEtag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    headers.set('Content-Length', String(head.size));
+    return new Response(null, { headers });
+  }
+  const ranged = requestHeaders?.has('Range') === true;
+  const ifNoneMatch = !ranged ? requestHeaders?.get('If-None-Match') : null;
+  const object = await env.SHOWCASE_MEDIA.get(
+    media.r2Key,
+    ranged ? { range: requestHeaders } : ifNoneMatch ? { onlyIf: requestHeaders } : undefined,
+  );
+  if (!object) {
+    return new Response('Not found', { status: 404 });
+  }
+  const headers = mediaHeaders(media, cacheControl, object.httpEtag);
+  if (!hasBody(object)) {
+    return new Response(null, { status: 304, headers });
+  }
   const range = ranged ? byteRange(object) : null;
   if (range) {
     headers.set('Content-Range', `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`);
@@ -85,7 +126,10 @@ export async function serveMediaAction({ request, env }: { request: Request; env
   if (!media) {
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }
-  return serveObject(env, media, 'public, max-age=3600', request.headers);
+  return serveObject(env, media, 'public, max-age=3600', {
+    method: request.method,
+    requestHeaders: request.headers,
+  });
 }
 
 /** A media item for an operator reviewing reports, whatever its post's status. */

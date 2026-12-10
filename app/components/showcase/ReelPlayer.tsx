@@ -1,4 +1,5 @@
 import { PauseIcon, PlayIcon, ReloadIcon, SpeakerLoudIcon, SpeakerOffIcon } from '@radix-ui/react-icons';
+import '~/styles/reel.css';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { reelSeconds, type ReelFraming, type ReelStep, type ReelTimeline } from '~/lib/reel';
 

@@ -174,7 +174,8 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
     .prepare(
       `SELECT people.id, people.username, people.name, people.image, people.bio,
          ${followCount('followee_id', 'follower_id', 'people')} AS followers,
-         ${followCount('follower_id', 'followee_id', 'people')} AS following
+         ${followCount('follower_id', 'followee_id', 'people')} AS following,
+         (SELECT COUNT(*) FROM ${POST_FROM} WHERE posts.author_id = people.id AND ${PUBLIC}) AS posts
        FROM "user" AS people WHERE people.username = ?1 AND ${hasPublicPage('people')}`,
     )
     .bind(username)
@@ -186,14 +187,11 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
       bio: string | null;
       followers: number;
       following: number;
+      posts: number;
     }>();
   if (!row) {
     return null;
   }
-  const posts = await db
-    .prepare(`SELECT COUNT(*) AS count FROM ${POST_FROM} WHERE posts.author_id = ?1 AND ${PUBLIC}`)
-    .bind(row.id)
-    .first<{ count: number }>();
   return {
     username: row.username,
     name: row.name,
@@ -201,7 +199,7 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
     bio: row.bio,
     followers: row.followers,
     following: row.following,
-    posts: posts?.count ?? 0,
+    posts: row.posts,
   };
 }
 

@@ -1,16 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { toast } from 'sonner';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { EyeNoneIcon, EyeOpenIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
-import { Modal } from '@ui/Modal';
+import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
 import { loadHiddenPosts, loadPersonPage, setBio, setPostShown } from '~/lib/showcase-api';
 import { BIO_MAX, countLabel, type PostView, type PublicPerson, type ShowcaseCursor } from '~/lib/showcase';
 import { Avatar } from './Avatar';
 import { FollowButton } from './FollowButton';
-import { FollowListDialog } from './FollowListDialog';
 import { PostGrid } from './PostGrid';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
+
+const FollowListDialog = lazy(() =>
+  import('./FollowListDialog').then((module) => ({ default: module.FollowListDialog })),
+);
+const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
 
 /**
  * A person's page, `/<username>`: their picture, name, line about themselves and counts, a Follow button, and a grid
@@ -57,7 +60,7 @@ function PersonPageContent({
         setPosts((current) => [...current, ...page.posts]);
         setNext(page.next);
       })
-      .catch(() => toast.error('More posts couldn’t be loaded. Try again.'))
+      .catch(() => lazyToast.error('More posts couldn’t be loaded. Try again.'))
       .finally(() => setLoadingMore(false));
   };
 
@@ -131,7 +134,11 @@ function PersonPageContent({
         ) : null}
       </div>
       {own ? <HiddenPosts /> : null}
-      {list ? <FollowListDialog which={list} onClose={() => setList(null)} /> : null}
+      {list ? (
+        <Suspense fallback={null}>
+          <FollowListDialog which={list} onClose={() => setList(null)} />
+        </Suspense>
+      ) : null}
     </main>
   );
 }
@@ -180,40 +187,42 @@ function EditPageButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: s
         Edit page
       </Button>
       {open ? (
-        <Modal onClose={() => setOpen(false)} title="Edit your page">
-          <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
-            <label className="grid gap-1.5">
-              <span className="text-content-secondary">A line about you, under your name</span>
-              <textarea
-                rows={3}
-                maxLength={BIO_MAX}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
-                autoFocus
-              />
-            </label>
-            <p className="text-right text-xs tabular-nums text-content-tertiary">
-              {text.length} / {BIO_MAX}
-            </p>
-            <p className="text-xs text-content-tertiary">
-              Your name and picture come from your sign-in; your username is in Settings.
-            </p>
-            {error ? (
-              <p role="alert" className="text-content-error">
-                {error}
+        <Suspense fallback={null}>
+          <Modal onClose={() => setOpen(false)} title="Edit your page">
+            <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
+              <label className="grid gap-1.5">
+                <span className="text-content-secondary">A line about you, under your name</span>
+                <textarea
+                  rows={3}
+                  maxLength={BIO_MAX}
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
+                  autoFocus
+                />
+              </label>
+              <p className="text-right text-xs tabular-nums text-content-tertiary">
+                {text.length} / {BIO_MAX}
               </p>
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <Button variant="neutral" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={saving}>
-                Save
-              </Button>
-            </div>
-          </form>
-        </Modal>
+              <p className="text-xs text-content-tertiary">
+                Your name and picture come from your sign-in; your username is in Settings.
+              </p>
+              {error ? (
+                <p role="alert" className="text-content-error">
+                  {error}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <Button variant="neutral" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" loading={saving}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        </Suspense>
       ) : null}
     </>
   );
@@ -235,10 +244,10 @@ export function HiddenPosts() {
   const show = (post: (typeof posts)[number]) =>
     setPostShown(post.id, true)
       .then(() => {
-        toast.success(`${post.title} is on your page again.`);
+        lazyToast.success(`${post.title} is on your page again.`);
         window.location.reload();
       })
-      .catch((error) => toast.error(messageOf(error, 'It couldn’t be shown. Try again.')));
+      .catch((error) => lazyToast.error(messageOf(error, 'It couldn’t be shown. Try again.')));
   return (
     <section className="mt-12 grid gap-3" aria-labelledby="hidden-posts">
       <h2 id="hidden-posts" className="text-sm font-semibold text-content-secondary">

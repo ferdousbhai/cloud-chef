@@ -20,7 +20,7 @@ import {
   userRuntimeRevokeReadAccessAction,
   withRepositoryErrors,
 } from './projects.server';
-import { zipStream } from '~/lib/.server/cloudflare/zip-archive';
+import { zipStream } from '~/lib/zip-archive';
 
 const OWNER = 'owner-1';
 const CHAT = '6f1c2a7e-0000-4000-8000-000000000001';

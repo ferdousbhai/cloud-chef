@@ -9,6 +9,7 @@ import { downloadProject } from '~/lib/download/download-project';
 import { description } from './description';
 import { EditorStore } from './editor';
 import { FilesStore, type WorkspaceChangeListener } from './files';
+import { workbenchVisibleStore } from './workspaceId';
 
 /** Editor buffers that differ from what is on disk and are renderable as text. */
 type UnsavedTextFiles = Record<AbsolutePath, File>;
@@ -39,7 +40,7 @@ export class WorkbenchStore {
    */
   #stagedRecreations = new Set<AbsolutePath>();
   #savesInFlight = atom(false);
-  showWorkbench: WritableAtom<boolean> = import.meta.hot?.data.showWorkbench ?? atom(false);
+  showWorkbench: WritableAtom<boolean> = import.meta.hot?.data.showWorkbench ?? workbenchVisibleStore;
   currentView: WritableAtom<WorkbenchViewType> = import.meta.hot?.data.workbenchCurrentView ?? atom('code');
   unsavedFiles: WritableAtom<Set<AbsolutePath>> = import.meta.hot?.data.unsavedFiles ?? atom(new Set<AbsolutePath>());
   /**

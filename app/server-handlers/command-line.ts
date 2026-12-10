@@ -29,7 +29,7 @@ import {
   type ProjectVisibility,
 } from '~/lib/cloudflare/data/org-projects.server';
 import { getAuthSession } from '~/lib/.server/auth';
-import { latestDeployments } from '~/lib/cloudflare/data/project-deployments.server';
+import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
 import {
   sharedCapabilitySubject,
@@ -203,40 +203,42 @@ export async function commandLineProjectsAction({ request, env }: { request: Req
   }
   const origin = publicOrigin(request);
   const contexts = await listWorkspaceContexts(env.DB, userId);
-  const accounts = await Promise.all(
-    contexts.map(async (context) => {
-      const projects = await listAccessibleProjects(env.DB, context.connectionId, userId);
-      const account = workspaceName(context);
-      return Promise.all(
-        projects.map(async (project) => {
-          const publish =
-            (await latestDeployments(env.DB, project.id)).find((row) => row.kind === 'production') ?? null;
-          return {
-            id: project.id,
-            kind: 'project' as const,
-            name: project.name,
-            fullName: project.fullName,
-            account,
-            role: project.role,
-            gitUrl: gitUrl(origin, project),
-            visibility: project.visibility,
-            defaultBranch: project.defaultBranch,
-            siteUrl: project.siteUrl,
-            lastPublish: publish && {
-              id: publish.id,
-              commit: publish.commit,
-              state: publish.state,
-              step: publish.step,
-              reason: publish.reason,
-              url: publish.url,
-              updatedAt: publish.updatedAt,
-            },
-          };
-        }),
-      );
+  const contextProjects = await Promise.all(
+    contexts.map(async (context) => ({
+      account: workspaceName(context),
+      projects: await listAccessibleProjects(env.DB, context.connectionId, userId),
+    })),
+  );
+  const deployments = await latestProductionDeployments(
+    env.DB,
+    contextProjects.flatMap(({ projects }) => projects.map((project) => project.id)),
+  );
+  const projects = contextProjects.flatMap(({ account, projects: listed }) =>
+    listed.map((project) => {
+      const publish = deployments.get(project.id) ?? null;
+      return {
+        id: project.id,
+        kind: 'project' as const,
+        name: project.name,
+        fullName: project.fullName,
+        account,
+        role: project.role,
+        gitUrl: gitUrl(origin, project),
+        visibility: project.visibility,
+        defaultBranch: project.defaultBranch,
+        siteUrl: project.siteUrl,
+        lastPublish: publish && {
+          id: publish.id,
+          commit: publish.commit,
+          state: publish.state,
+          step: publish.step,
+          reason: publish.reason,
+          url: publish.url,
+          updatedAt: publish.updatedAt,
+        },
+      };
     }),
   );
-  const projects = accounts.flat();
   if (new URL(request.url).searchParams.get('format') === 'tsv') {
     return tsv(
       projects.map((project) => [

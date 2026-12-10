@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { HomeIntro } from './chat/HomeIntro.client';
-import { Toaster } from '~/components/ui/Toaster';
+import { LazyToaster } from '~/components/ui/LazyToaster';
 import { captureProductEvent } from '~/lib/telemetry.client';
 import { useUserIdOrNullOrLoading } from '~/lib/stores/userId';
 
@@ -52,7 +52,7 @@ export function Homepage({ initialId }: { initialId: string }) {
           <HomepageChat initialId={initialId} initialPrompt={initialPrompt} />
         </Suspense>
       )}
-      <Toaster />
+      <LazyToaster active={Boolean(userId) || initialPrompt !== null} />
     </>
   );
 }

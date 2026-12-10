@@ -1,8 +1,35 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/cloudchef-logo.svg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/site.webmanifest
+  Cache-Control: public, max-age=86400
+
+/social-preview-*.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/THIRD_PARTY_LICENSES.txt
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/robots.txt
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/sitemap.xml
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/llms.txt
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
 /.well-known/security.txt
   Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
 /install.sh
   Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
 
 /cli/*
   Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600

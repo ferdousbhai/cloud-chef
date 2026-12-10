@@ -1,4 +1,4 @@
-import { crc32 } from './zip-archive';
+import { crc32 } from '~/lib/zip-archive';
 
 /**
  * The files of a ZIP archive someone uploaded, read from its central directory: stored and deflated

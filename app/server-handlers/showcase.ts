@@ -292,10 +292,11 @@ export const copiesAction: Handler = ({ request, env }) =>
       return json({ error: 'Name a post.' }, 400);
     }
     const session = await getAuthSession(env, request);
-    return json({
-      copies: await listCopies(env.DB, postId.data, session?.user.id ?? null),
-      own: session ? await listOwnSuggestableCopies(env.DB, { userId: session.user.id, postId: postId.data }) : [],
-    });
+    const [copies, own] = await Promise.all([
+      listCopies(env.DB, postId.data, session?.user.id ?? null),
+      session ? listOwnSuggestableCopies(env.DB, { userId: session.user.id, postId: postId.data }) : [],
+    ]);
+    return json({ copies, own });
   });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -608,8 +609,10 @@ export const acceptChangeAction: Handler = ({ request, env }) =>
       return body.response;
     }
     const userId = session.user.id;
-    const change = await offeredChange(env.DB, { threadId: body.data.threadId, userId });
-    const author = await memberIdentity(env.DB, userId);
+    const [change, author] = await Promise.all([
+      offeredChange(env.DB, { threadId: body.data.threadId, userId }),
+      memberIdentity(env.DB, userId),
+    ]);
     if (!author) {
       return json({ error: 'Your account has no email to make the change in your name.' }, 409);
     }

@@ -2,7 +2,7 @@ import { useStore } from '@nanostores/react';
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { atom, onMount } from 'nanostores';
 import { useEffect } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
 import { moveTabWorkspace, rememberTabWorkspace, resetUserRuntimeSession } from '~/lib/cloudflare/runtime-session';
 import { captureProductEvent } from '~/lib/telemetry.client';
@@ -29,7 +29,7 @@ type AuthState = {
 
 const workspaceContextSchema = z.object({
   connectionId: z.string(),
-  accountName: z.string().nullable(),
+  accountName: z.nullable(z.string()),
   orgId: z.string(),
   orgName: z.string(),
   role: z.enum(['admin', 'member']),
@@ -39,7 +39,7 @@ const workspaceContextSchema = z.object({
 });
 
 /** Typed against the server contract, so a drift in `CloudflareAuthSession` fails to compile here. */
-const cloudflareAuthSessionSchema: z.ZodType<CloudflareAuthSession> = z.object({
+const cloudflareAuthSessionSchema: z.ZodMiniType<CloudflareAuthSession> = z.object({
   session: z.object({
     id: z.string(),
     userId: z.string(),
@@ -50,10 +50,10 @@ const cloudflareAuthSessionSchema: z.ZodType<CloudflareAuthSession> = z.object({
     id: z.string(),
     name: z.string(),
     email: z.string(),
-    image: z.string().nullable(),
-    username: z.string().nullable(),
+    image: z.nullable(z.string()),
+    username: z.nullable(z.string()),
   }),
-  context: workspaceContextSchema.nullable(),
+  context: z.nullable(workspaceContextSchema),
   contexts: z.array(workspaceContextSchema),
 });
 
@@ -82,7 +82,7 @@ async function loadSession() {
     return loading;
   }
   // An answer that isn't a session is no session: signed out.
-  loading = getJson('/api/auth/session', cloudflareAuthSessionSchema.nullable().catch(null))
+  loading = getJson('/api/auth/session', z.catch(z.nullable(cloudflareAuthSessionSchema), null))
     .then((session) => {
       setState({ data: session, isPending: false, error: null });
       rememberTabWorkspace(session?.context?.connectionId ?? null);
@@ -204,7 +204,7 @@ export async function completeEmailSignIn(token: string, options: { separateAcco
   const { returnTo } = await postJson(
     '/api/auth/email/complete',
     { token, separateAccount: options.separateAccount },
-    z.object({ returnTo: z.string() }).catch({ returnTo: '/' }),
+    z.catch(z.object({ returnTo: z.string() }), { returnTo: '/' }),
     'Unable to sign in with this link.',
   );
   return returnTo;

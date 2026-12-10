@@ -1,5 +1,3 @@
-import { concatBytes } from './repository-wire';
-
 /**
  * A ZIP archive written as a stream, one file at a time: each is read, deflated, and sent before the
  * next is read, so an archive of a project never sits in memory whole. No ZIP64: a project is far
@@ -26,6 +24,17 @@ export function crc32(bytes: Uint8Array): number {
     crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
   }
   return (crc ^ 0xffffffff) >>> 0;
+}
+
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
 }
 
 async function deflateRaw(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {

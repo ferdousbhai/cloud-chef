@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { UIMessage } from 'ai';
-import { MAX_USER_MESSAGE_CHARACTERS } from 'cloudchef-agent/context-limits';
 import {
-  boundBuilderMessageForPersistence,
   loadBuilderTranscriptBinding,
   requireBuilderRequestScope,
   requireBuilderTranscriptIdentity,
@@ -112,29 +109,5 @@ describe('ConversationAgent request policy', () => {
     expect(() =>
       requireBuilderTranscriptIdentity({ agentName: binding.agentName, conversationIndex: 2 }, null),
     ).toThrow(expect.objectContaining({ status: 409 }));
-  });
-
-  it('bounds direct-client user text without altering assistant tool parts', () => {
-    const user = boundBuilderMessageForPersistence({
-      id: 'user',
-      role: 'user',
-      parts: [{ type: 'text', text: 'x'.repeat(MAX_USER_MESSAGE_CHARACTERS + 8_000) }],
-    });
-    const assistant = {
-      id: 'assistant',
-      role: 'assistant' as const,
-      parts: [
-        {
-          type: 'dynamic-tool' as const,
-          toolName: 'write',
-          toolCallId: 'call',
-          state: 'input-available' as const,
-          input: { content: 'x'.repeat(MAX_USER_MESSAGE_CHARACTERS + 8_000) },
-        },
-      ],
-    } satisfies UIMessage;
-
-    expect(user.parts[0]).toMatchObject({ type: 'text', text: 'x'.repeat(MAX_USER_MESSAGE_CHARACTERS) });
-    expect(boundBuilderMessageForPersistence(assistant)).toBe(assistant);
   });
 });

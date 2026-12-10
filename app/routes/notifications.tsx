@@ -5,12 +5,14 @@ import { SignInPrompt } from '~/components/SignInPrompt';
 import { Loading } from '~/components/Loading';
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
 import { createPrivatePageHead } from '~/lib/social-meta';
+import showcaseStyles from '~/styles/showcase.css?url';
 
 export const Route = createFileRoute('/notifications')({
   head: () =>
     createPrivatePageHead(
       'Notifications | CloudChef',
       'Who followed you, and liked, commented on or copied your work.',
+      [showcaseStyles],
     ),
   component: NotificationsPage,
 });

@@ -1,11 +1,14 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { DataOperationArgs, DataOperationPath, DataOperationResult } from './data-api';
+import { UserRuntimeRequestError } from './runtime-error';
 import {
   fetchWithRuntimeSession,
   getUserRuntimeSession,
   UserRuntimeSessionError,
   userWorkspacePreparingStore,
 } from './runtime-session';
+
+export { UserRuntimeRequestError } from './runtime-error';
 
 /**
  * A warm runtime answers a data operation in far less than this, so the bound stays short.
@@ -22,23 +25,9 @@ const DATA_OPERATION_TIMEOUT_MS = 15_000;
  * cannot hide the `error`.
  */
 export const runtimeFailureSchema = z.looseObject({
-  error: z.string().optional().catch(undefined),
-  retryable: z.boolean().optional().catch(undefined),
+  error: z.catch(z.optional(z.string()), undefined),
+  retryable: z.catch(z.optional(z.boolean()), undefined),
 });
-
-export class UserRuntimeRequestError extends Error {
-  readonly retryable: boolean;
-
-  constructor(
-    message: string,
-    readonly status: number | undefined,
-    retryable?: boolean,
-  ) {
-    super(message);
-    this.name = 'UserRuntimeRequestError';
-    this.retryable = retryable ?? (status === undefined || status === 408 || status === 429 || status >= 500);
-  }
-}
 
 /**
  * Not a fault: the workspace is being built, so the operation could not be answered yet.

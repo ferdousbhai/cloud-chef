@@ -2,7 +2,7 @@
 import { useNavigate, useParams, type HistoryState } from '@tanstack/react-router';
 import { createScopedLogger } from 'cloudchef-agent/utils/logger';
 import { createContext, useCallback, useContext, type ReactNode } from 'react';
-import { map } from 'nanostores';
+import { atom, map } from 'nanostores';
 
 const logger = createScopedLogger('ChatId');
 const WorkspaceIdContext = createContext<string | null>(null);
@@ -82,3 +82,6 @@ export const chatStore = map({
   aborted: false,
   showChat: true,
 });
+
+/** Mirrors `workbenchStore.showWorkbench` so the header stays free of the workbench module until it opens. */
+export const workbenchVisibleStore = atom<boolean>(false);

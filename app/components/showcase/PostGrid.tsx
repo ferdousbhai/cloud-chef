@@ -1,4 +1,4 @@
-import { ChatBubbleIcon, HeartFilledIcon } from '@radix-ui/react-icons';
+import { ChatBubbleIcon, HeartFilledIcon } from '~/components/ui/inline-icons';
 import type { PostView } from '~/lib/showcase';
 import { countLabel } from '~/lib/showcase';
 import { Avatar } from './Avatar';
@@ -11,7 +11,7 @@ import { PostLink } from './ShowcaseLinks';
  */
 export function PostGrid({ posts, showAuthor = false }: { posts: PostView[]; showAuthor?: boolean }) {
   return (
-    <ul className="grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-3">
+    <ul className="showcase-grid grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-3">
       {posts.map((post, index) => (
         <li key={post.id} className="min-w-0">
           <PostLink

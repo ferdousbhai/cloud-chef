@@ -410,6 +410,32 @@ export async function latestDeployments(db: D1Database, projectId: string, limit
   return results.map(toDeployment);
 }
 
+/** Each project's newest production deployment, by project id: one query across every listed project. */
+export async function latestProductionDeployments(
+  db: D1Database,
+  projectIds: readonly string[],
+): Promise<Map<string, ProjectDeployment>> {
+  const latest = new Map<string, ProjectDeployment>();
+  if (projectIds.length === 0) {
+    return latest;
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT ${COLUMNS} FROM (
+         SELECT ${COLUMNS},
+           ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY created_at DESC) AS position
+         FROM project_deployments
+         WHERE project_id IN (SELECT value FROM json_each(?1)) AND kind = 'production'
+       ) WHERE position = 1`,
+    )
+    .bind(JSON.stringify(projectIds))
+    .all<DeploymentRow>();
+  for (const row of results) {
+    latest.set(row.project_id, toDeployment(row));
+  }
+  return latest;
+}
+
 /** The deployment of exactly this commit of the project, if one was claimed. */
 export async function deploymentOfCommit(
   db: D1Database,

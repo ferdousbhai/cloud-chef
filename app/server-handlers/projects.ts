@@ -14,7 +14,7 @@ import {
 import { listProjectPeople } from '~/lib/cloudflare/data/project-shares.server';
 import { installedRepositories } from './github-projects';
 import { signedIn } from './signed-in';
-import { latestDeployments } from '~/lib/cloudflare/data/project-deployments.server';
+import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 
 /**
  * Projects kept in Cloudflare Artifacts: a person's own and their team's. GitHub is only where one may be
@@ -27,27 +27,13 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
     const projects = session.context
       ? await listAccessibleProjects(env.DB, session.context.connectionId, session.user.id)
       : [];
-    // What the card says of a project: its newest deploy of main, however it went.
-    const deployments = new Map(
-      await Promise.all(
-        projects.map(
-          async (project) =>
-            [
-              project.id,
-              (await latestDeployments(env.DB, project.id)).find((row) => row.kind === 'production') ?? null,
-            ] as const,
-        ),
-      ),
-    );
-    // Who last changed what each one publishes, as the team's runtimes reported their pushes of main.
-    const changes = await latestMainChanges(
-      env.DB,
-      projects.map((project) => project.id),
-    );
-    const people = await listProjectPeople(
-      env.DB,
-      projects.map((project) => project.id),
-    );
+    const projectIds = projects.map((project) => project.id);
+    // What the card says of a project: its newest deploy of main, who last changed main, and who is on it.
+    const [deployments, changes, people] = await Promise.all([
+      latestProductionDeployments(env.DB, projectIds),
+      latestMainChanges(env.DB, projectIds),
+      listProjectPeople(env.DB, projectIds),
+    ]);
     return Response.json(
       {
         projects: projects.map(({ id, name, repo, role, importSource, siteUrl, siteFrameable, createdAt, ...rest }) => {

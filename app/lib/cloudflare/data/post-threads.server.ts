@@ -225,21 +225,24 @@ export async function listThreads(
   if (!post) {
     return { threads: [], open: 0 };
   }
-  const viewer = await viewerOf(db, post, viewerId);
-  const { results } = await db
-    .prepare(
-      `SELECT ${THREAD_COLUMNS} FROM ${THREAD_FROM}
-       WHERE comments.post_id = ?2 AND comments.parent_id IS NULL AND ${SHOWN}
-       ORDER BY ${THREAD_ORDER} LIMIT ?3`,
-    )
-    .bind(viewerId ?? '', postId, THREADS_SHOWN)
-    .all<ThreadRow>();
+  const [viewer, { results }, open] = await Promise.all([
+    viewerOf(db, post, viewerId),
+    db
+      .prepare(
+        `SELECT ${THREAD_COLUMNS} FROM ${THREAD_FROM}
+         WHERE comments.post_id = ?2 AND comments.parent_id IS NULL AND ${SHOWN}
+         ORDER BY ${THREAD_ORDER} LIMIT ?3`,
+      )
+      .bind(viewerId ?? '', postId, THREADS_SHOWN)
+      .all<ThreadRow>(),
+    openThreadCount(db, postId),
+  ]);
   const replies = await latestReplies(
     db,
     results.map((row) => row.id),
   );
   const threads = results.map((row) => toThread(row, replies.get(row.id) ?? [], viewer));
-  return { threads, open: await openThreadCount(db, postId) };
+  return { threads, open };
 }
 
 /** How many of a post's threads are open. */

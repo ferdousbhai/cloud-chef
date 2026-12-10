@@ -1,4 +1,5 @@
 import { createSocialPageHead } from './social-meta';
+import trustStyles from '~/styles/trust.css?url';
 
 const CLOUDCHEF_REPOSITORY_URL = 'https://github.com/ferdousbhai/cloud-chef';
 export const CLOUDCHEF_SUPPORT_URL = `${CLOUDCHEF_REPOSITORY_URL}/issues/new?template=support_request.yml`;
@@ -40,9 +41,13 @@ export const TRUST_LINKS = [
 ] as const;
 
 export function createPublicBetaTrustPageHead(options: { title: string; description: string; path: string }) {
-  return createSocialPageHead({
+  const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v5.png',
     imageAlt: 'CloudChef — make your own software and share it',
   });
+  return {
+    ...head,
+    links: [...head.links, { rel: 'stylesheet', href: trustStyles }],
+  };
 }

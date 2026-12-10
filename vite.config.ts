@@ -28,19 +28,15 @@ export default defineConfig((config) => {
         build: {
           sourcemap: false,
           rolldownOptions: {
-            experimental: {
-              // Rolldown 1.2.14 (Vite 8.3) folds the Markdown renderer's chunk into Chat when it judges the
-              // separate load redundant, which takes Chat past the 500 kB raw bundle budget. Keep it apart.
-              chunkOptimization: { avoidRedundantChunkLoads: false },
-            },
             output: {
               codeSplitting: {
                 groups: [
-                  // The chat's in-memory collections (TanStack DB) are only the chat's now that no other page lists
-                  // chats through them, and folded into Chat they take it past the 500 kB raw bundle budget.
+                  // Keep the Markdown renderer out of the chat bundle so neither chunk crosses the 400 kB
+                  // raw budget, while leaving Shiki language grammars in their own dynamic chunks.
                   {
-                    name: 'tanstack-db',
-                    test: /node_modules[\\/].*@tanstack[\\/](db|db-ivm|query-db-collection|react-db)[\\/]/,
+                    name: 'markdown',
+                    test: /node_modules[\\/].*(react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|parse5|unist-|property-information|vfile)[\\/]/,
+                    includeDependenciesRecursively: false,
                   },
                 ],
               },

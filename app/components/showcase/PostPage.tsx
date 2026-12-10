@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LockClosedIcon } from '@radix-ui/react-icons';
 import { loadPostAtAddress } from '~/lib/showcase-api';
 import { classNames } from '~/utils/classNames';
@@ -7,7 +7,6 @@ import { timeAgo } from '~/lib/showcase';
 import { Avatar } from './Avatar';
 import { Caption } from './Caption';
 import { CommentForm, ThreadList, useThreads } from './Comments';
-import { CopiesDialog } from './CopiesDialog';
 import { FollowButton } from './FollowButton';
 import { useCopyFromPost } from './CopyFromPost';
 import { PostActions } from './PostActions';
@@ -16,6 +15,8 @@ import { PostMenu } from './PostMenu';
 import { PersonLink } from './ShowcaseLinks';
 import { ShowcaseNotice } from './ShowcaseShell';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
+
+const CopiesDialog = lazy(() => import('./CopiesDialog').then((module) => ({ default: module.CopiesDialog })));
 
 /**
  * A post's own page, `/<owner>/<slug>`, the project's address on CloudChef: the picture large, and beside
@@ -115,15 +116,17 @@ function PostPageContent({ initial, isPrivate }: { initial: PostView; isPrivate:
       </article>
       {copy.dialog}
       {showCopies ? (
-        <CopiesDialog
-          postId={post.id}
-          title={post.title}
-          onSuggested={(thread) => {
-            setShowCopies(false);
-            comments.prepend(thread);
-          }}
-          onClose={() => setShowCopies(false)}
-        />
+        <Suspense fallback={null}>
+          <CopiesDialog
+            postId={post.id}
+            title={post.title}
+            onSuggested={(thread) => {
+              setShowCopies(false);
+              comments.prepend(thread);
+            }}
+            onClose={() => setShowCopies(false)}
+          />
+        </Suspense>
       ) : null}
     </main>
   );

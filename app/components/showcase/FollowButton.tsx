@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import { Button } from '@ui/Button';
 import { messageOf } from '~/lib/json-request';
 import { setFollowing } from '~/lib/showcase-api';
@@ -37,7 +37,7 @@ export function FollowButton({
           setFollowingState(answer.following);
           onCount?.(answer.followers);
         })
-        .catch((error) => toast.error(messageOf(error, 'That didn’t go through. Try again.')))
+        .catch((error) => lazyToast.error(messageOf(error, 'That didn’t go through. Try again.')))
         .finally(() => setBusy(false));
     });
   return (

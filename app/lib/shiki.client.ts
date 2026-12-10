@@ -5,7 +5,6 @@ const languages = {
   bash: () => import('shiki/langs/bash.mjs'),
   css: () => import('shiki/langs/css.mjs'),
   html: () => import('shiki/langs/html.mjs'),
-  javascript: () => import('shiki/langs/javascript.mjs'),
   json: () => import('shiki/langs/json.mjs'),
   markdown: () => import('shiki/langs/markdown.mjs'),
   tsx: () => import('shiki/langs/tsx.mjs'),
@@ -16,9 +15,6 @@ const languages = {
 
 const themes = {
   'dark-plus': () => import('shiki/themes/dark-plus.mjs'),
-  'github-dark': () => import('shiki/themes/github-dark.mjs'),
-  'github-light': () => import('shiki/themes/github-light.mjs'),
-  'light-plus': () => import('shiki/themes/light-plus.mjs'),
 };
 
 type CodeLanguage = keyof typeof languages;
@@ -31,11 +27,11 @@ const languageAliases = new Map<string, HighlightLanguage>(
     bash: 'bash',
     css: 'css',
     html: 'html',
-    js: 'javascript',
-    javascript: 'javascript',
+    // JS is highlighted with the TypeScript grammar and JSX with TSX: separate grammars ship two extra ~175 kB copies
+    // of nearly the same rules in the client bundle.
+    js: 'typescript',
+    javascript: 'typescript',
     json: 'json',
-    // JSX is highlighted with the TSX grammar, which reads every JSX file: a grammar of its own is a second copy of
-    // nearly the same rules (about 12 kB compressed) in the client bundle.
     jsx: 'tsx',
     md: 'markdown',
     markdown: 'markdown',

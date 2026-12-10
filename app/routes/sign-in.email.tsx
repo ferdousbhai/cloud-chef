@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { z } from 'zod';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { Button } from '@ui/Button';
 import { BrandLink } from '~/components/BrandLink';
 import { LinkButton } from '~/components/ui/LinkButton';
@@ -9,20 +8,18 @@ import { createPrivatePageHead } from '~/lib/social-meta';
 import { messageOf, RequestError } from '~/lib/json-request';
 import { ACCOUNT_MADE_WITH_CLOUDFLARE_CODE } from '~/lib/sign-in-account-notice';
 
-const emailSignInSearchSchema = z.object({ token: z.string().optional().catch(undefined) });
-
 /**
  * Where an emailed sign-in link lands. Signing in takes a click: mail scanners fetch links but don't
  * press buttons, so they can't use up the one-time link before its owner does.
  */
 export const Route = createFileRoute('/sign-in/email')({
-  validateSearch: emailSignInSearchSchema,
   head: () => createPrivatePageHead('Sign in | CloudChef', 'Finish signing in to CloudChef.'),
   component: EmailSignIn,
 });
 
 function EmailSignIn() {
-  const { token } = Route.useSearch();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const token = new URLSearchParams(searchStr).get('token') ?? undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(token ? null : 'This sign-in link is incomplete.');
   // Who the link signs in as, shown before the click: a link someone else asked for, for their own

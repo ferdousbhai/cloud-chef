@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { base64ToBytes, bytesToBase64 } from '~/lib/hex-digest';
 import type { RuntimeConnectionIdentity } from './cloudflare-api-runtime-identity';
-import { MAIN_BRANCH, ProjectRepositoryError, type ProjectRepositories } from './project-repository';
+import { MAIN_BRANCH, ProjectRepositoryError } from './project-repo-name';
+import type { ProjectRepositories } from './project-repository';
 import { sharedProjectRequest } from './user-workspace-cloudflare-credential';
 
 /**

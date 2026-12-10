@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { z } from 'zod';
-import { createFileRoute } from '@tanstack/react-router';
+import * as z from 'zod/mini';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { Button } from '@ui/Button';
 import { BrandLink } from '~/components/BrandLink';
 import { SessionCheckError } from '~/components/SignInPrompt';
@@ -10,15 +10,12 @@ import { useGoogleOrEmailSignIn } from '~/lib/hooks/useGoogleOrEmailSignIn';
 import { createPrivatePageHead } from '~/lib/social-meta';
 import { messageOf, postJson, RequestError } from '~/lib/json-request';
 
-const searchSchema = z.object({ token: z.string().optional().catch(undefined) });
-const invitationSchema = z.object({
-  projectName: z.string(),
-  inviterName: z.string(),
-  email: z.string(),
-  role: z.enum(['view', 'edit']),
-});
-type Invitation = z.infer<typeof invitationSchema>;
-const acceptedSchema = z.object({ projectId: z.string() });
+type Invitation = {
+  projectName: string;
+  inviterName: string;
+  email: string;
+  role: 'view' | 'edit';
+};
 
 /**
  * Where a project's emailed invitation lands. Signing in with the address it was sent to (Google, or an emailed link)
@@ -26,13 +23,13 @@ const acceptedSchema = z.object({ projectId: z.string() });
  * Cloudflare account of their own.
  */
 export const Route = createFileRoute('/shared')({
-  validateSearch: searchSchema,
   head: () => createPrivatePageHead('A project shared with you | CloudChef', 'Open a project someone shared with you.'),
   component: Shared,
 });
 
 function Shared() {
-  const { token } = Route.useSearch();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const token = new URLSearchParams(searchStr).get('token') ?? undefined;
   const { data: session, isPending, error: sessionError } = authClient.useSession();
   const [invitation, setInvitation] = useState<Invitation | 'invalid' | null>(token ? null : 'invalid');
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +45,12 @@ function Shared() {
 
   useEffect(() => {
     if (token) {
+      const invitationSchema: z.ZodMiniType<Invitation> = z.object({
+        projectName: z.string(),
+        inviterName: z.string(),
+        email: z.string(),
+        role: z.enum(['view', 'edit']),
+      });
       void postJson('/api/project-invitations/describe', { token }, invitationSchema).then(setInvitation, () =>
         setInvitation('invalid'),
       );
@@ -61,7 +64,7 @@ function Shared() {
     setBusy(true);
     setError(null);
     try {
-      await postJson('/api/project-invitations/accept', { token }, acceptedSchema);
+      await postJson('/api/project-invitations/accept', { token }, z.object({ projectId: z.string() }));
       window.location.assign('/');
       return;
     } catch (refusal) {

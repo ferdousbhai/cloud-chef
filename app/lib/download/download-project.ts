@@ -1,12 +1,14 @@
 import type { FileMap } from 'cloudchef-agent/types';
 import { getRelativePath } from 'cloudchef-agent/utils/workDir';
+import { saveBlob } from '~/lib/save-blob';
+import { zipStream, type ZipEntry } from '~/lib/zip-archive';
 import { isLocalSecretFilePath } from '~/utils/secretFiles';
 import { cursorRulesContent } from './cursorRulesContent';
 import { generateReadmeContent } from './readmeContent';
 
 export async function downloadProject(files: FileMap, description: string): Promise<void> {
-  const [{ default: JSZip }, { default: fileSaver }] = await Promise.all([import('jszip'), import('file-saver')]);
-  const zip = new JSZip();
+  const encoder = new TextEncoder();
+  const entries: ZipEntry[] = [];
   let hasReadme = false;
   let hasCursorRules = false;
 
@@ -18,19 +20,27 @@ export async function downloadProject(files: FileMap, description: string): Prom
     if (isLocalSecretFilePath(relativePath)) {
       continue;
     }
-    zip.file(relativePath, dirent.content, { createFolders: true });
+    const content = dirent.content;
+    entries.push({ path: relativePath, mode: 0o644, read: async () => encoder.encode(content) });
     hasReadme ||= relativePath.toLowerCase() === 'readme.md';
     hasCursorRules ||= relativePath === '.cursor/rules/cloudflare_rules.mdc';
   }
 
   const readmePath = hasReadme ? 'CLOUDCHEF_README.md' : 'README.md';
-  zip.file(readmePath, generateReadmeContent(description));
+  const readmeContent = generateReadmeContent(description);
+  entries.push({ path: readmePath, mode: 0o644, read: async () => encoder.encode(readmeContent) });
   if (!hasCursorRules) {
-    zip.file('.cursor/rules/cloudflare_rules.mdc', cursorRulesContent);
+    entries.push({
+      path: '.cursor/rules/cloudflare_rules.mdc',
+      mode: 0o644,
+      read: async () => encoder.encode(cursorRulesContent),
+    });
   }
 
-  const archive = await zip.generateAsync({ type: 'blob' });
-  fileSaver.saveAs(archive, `${projectFileName(description)}.zip`);
+  const archive = await new Response(zipStream(entries, new Date()), {
+    headers: { 'Content-Type': 'application/zip' },
+  }).blob();
+  saveBlob(archive, `${projectFileName(description)}.zip`);
 }
 
 function projectFileName(description: string): string {

@@ -12,10 +12,7 @@ const mocks = vi.hoisted(() => ({
   createCloudflareReturnURL: vi.fn(() => 'https://cloudchef.build/settings'),
   signInWithCloudflare: vi.fn(),
   resetUserRuntimeSession: vi.fn(),
-  saveAs: vi.fn(),
 }));
-
-vi.mock('file-saver', () => ({ default: { saveAs: mocks.saveAs } }));
 
 vi.mock('~/lib/auth-client', () => ({
   authClient: {
@@ -52,12 +49,30 @@ import { AccountDataCard } from './AccountDataCard.client';
 
 let root: Root | undefined;
 const fetchMock = vi.fn();
-const clearQueries = vi.spyOn(queryClient, 'clear');
+const savedDownloads: Array<{ blob: Blob; filename: string }> = [];
+let clearQueries: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
+  clearQueries = vi.spyOn(queryClient, 'clear');
+  savedDownloads.length = 0;
   vi.stubGlobal('fetch', fetchMock);
+  const blobs = new Map<string, Blob>();
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((object: Blob | MediaSource) => {
+    const id = `blob:test-${blobs.size}`;
+    if (object instanceof Blob) {
+      blobs.set(id, object);
+    }
+    return id;
+  });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordClick(this: HTMLAnchorElement) {
+    const blob = blobs.get(this.href);
+    if (blob) {
+      savedDownloads.push({ blob, filename: this.download });
+    }
+  });
 });
 
 afterEach(async () => {
@@ -66,6 +81,7 @@ afterEach(async () => {
     root = undefined;
   }
   document.body.replaceChildren();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -123,7 +139,8 @@ describe('AccountDataCard', () => {
       '/api/account/export',
       expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
     );
-    const [blob, filename] = mocks.saveAs.mock.calls[0] as [Blob, string];
+    expect(savedDownloads).toHaveLength(1);
+    const { blob, filename } = savedDownloads[0]!;
     expect(filename).toBe('cloudchef-account-export.json');
     expect(blob.type).toBe('application/json');
     await expect(readBlob(blob)).resolves.toBe(exported);
@@ -143,7 +160,7 @@ describe('AccountDataCard', () => {
     expect(alert?.textContent).toContain('could not read your sign-in sessions,');
     expect(alert?.textContent).toContain('not a complete copy');
     // The partial file is still saved, because it is still the user's data.
-    expect(mocks.saveAs).toHaveBeenCalledOnce();
+    expect(savedDownloads).toHaveLength(1);
     expect(document.body.textContent).not.toContain('Saved cloudchef-account-export.json.');
   });
 
@@ -156,7 +173,7 @@ describe('AccountDataCard', () => {
     await render();
 
     await act(async () => button('Download account data').click());
-    expect(mocks.saveAs).not.toHaveBeenCalled();
+    expect(savedDownloads).toHaveLength(0);
     expect(document.body.textContent).toContain('Sign in again to confirm it is you, then download again');
 
     await act(async () => button('Reconnect Cloudflare').click());
@@ -169,7 +186,7 @@ describe('AccountDataCard', () => {
 
     await act(async () => button('Download account data').click());
 
-    expect(mocks.saveAs).not.toHaveBeenCalled();
+    expect(savedDownloads).toHaveLength(0);
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('Unable to reach CloudChef');
   });
 

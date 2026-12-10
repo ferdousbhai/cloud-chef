@@ -1,7 +1,5 @@
-import { motion } from 'motion/react';
 import React, { type ReactNode, memo } from 'react';
 import { classNames } from '~/utils/classNames';
-import { cubicEasingFn } from '~/utils/easings';
 import { genericMemo } from '~/utils/react';
 
 export interface SliderOption<T> {
@@ -45,20 +43,13 @@ const SliderButton = memo(function SliderButton({
       aria-pressed={selected}
       onClick={setSelected}
       className={classNames(
-        'bg-transparent text-sm px-2.5 py-0.5 rounded relative',
+        'text-sm px-2.5 py-0.5 rounded relative transition-colors duration-300 bolt-ease-cubic-bezier',
         selected
-          ? 'text-bolt-elements-item-contentAccent'
-          : 'text-bolt-elements-item-contentDefault hover:text-bolt-elements-item-contentActive',
+          ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
+          : 'bg-transparent text-bolt-elements-item-contentDefault hover:text-bolt-elements-item-contentActive',
       )}
     >
       <span className="relative z-10 flex items-center gap-2">{children}</span>
-      {selected && (
-        <motion.span
-          layoutId="pill-tab"
-          transition={{ duration: 0.3, ease: cubicEasingFn }}
-          className="absolute inset-0 z-0 rounded bg-bolt-elements-item-backgroundAccent"
-        ></motion.span>
-      )}
     </button>
   );
 });

@@ -11,6 +11,7 @@ import { createEditorState } from './editor-config';
 import { setEditorDocument } from './editor-document';
 import { createEditorChangeBuffer } from './editor-change-buffer';
 import type { OnChangeCallback, OnSaveCallback, OnScrollCallback, OnWheelCallback } from './editor-types';
+import '~/styles/components/editor.css';
 
 export type { OnChangeCallback, OnSaveCallback, OnScrollCallback, OnWheelCallback } from './editor-types';
 

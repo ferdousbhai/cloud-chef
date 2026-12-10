@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { zipStream, type ZipEntry } from './zip-archive';
+import { zipStream, type ZipEntry } from '~/lib/zip-archive';
 import { extractZip, ZipReadError } from './zip-extract';
 
 const limits = { maxFiles: 100, maxFileBytes: 1024, maxTotalBytes: 4096 };

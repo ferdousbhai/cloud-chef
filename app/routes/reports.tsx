@@ -5,10 +5,11 @@ import { SignInPrompt } from '~/components/SignInPrompt';
 import { Loading } from '~/components/Loading';
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
 import { createPrivatePageHead } from '~/lib/social-meta';
+import showcaseStyles from '~/styles/showcase.css?url';
 
 /** CloudChef's operators' page for reported posts and comments; the routes behind it refuse anyone else. */
 export const Route = createFileRoute('/reports')({
-  head: () => createPrivatePageHead('Reports | CloudChef', 'Reported posts and comments.'),
+  head: () => createPrivatePageHead('Reports | CloudChef', 'Reported posts and comments.', [showcaseStyles]),
   component: ReportsPage,
 });
 

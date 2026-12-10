@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { env as hostEnvironment } from 'node:process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import JSZip from 'jszip';
+import { extractZip } from '../app/lib/.server/cloudflare/zip-extract';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -1015,13 +1015,15 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(upload.query.get('name')).toBe('my site');
     expect(upload.query.get('account')).toBe("Sara's sites");
     expect(upload.query.get('empty')).toBeNull();
-    const zip = await JSZip.loadAsync(upload.body);
-    const files = Object.values(zip.files)
-      .filter((entry) => !entry.dir)
-      .map((entry) => entry.name)
-      .sort();
+    const extracted = await extractZip(upload.body, {
+      maxFiles: 100,
+      maxFileBytes: 1024 * 1024,
+      maxTotalBytes: 10 * 1024 * 1024,
+    });
+    const files = extracted.map((entry) => entry.path).sort();
     expect(files).toEqual(['.gitignore', 'index.html', 'src/app.js']);
-    expect(await zip.file('index.html')!.async('string')).toBe('<p>hi</p>\n');
+    const indexEntry = extracted.find((entry) => entry.path === 'index.html')!;
+    expect(new TextDecoder().decode(indexEntry.bytes)).toBe('<p>hi</p>\n');
     expect(git(repo, 'remote', 'get-url', 'cloudchef').trim()).toBe(`${fake.host}/sara/my-site.git`);
     // The folder's own repository is untouched: still no commits, nothing staged.
     expect(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(0);
@@ -1041,13 +1043,12 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(result.stderr).not.toContain('Uploading the current folder');
     expect(result.stdout).toContain('Created proj-new.');
     expect(result.stdout).toContain('cloudchef repo clone proj-new');
-    const zip = await JSZip.loadAsync(fake.uploads.at(-1)!.body);
-    expect(
-      Object.values(zip.files)
-        .filter((entry) => !entry.dir)
-        .map((entry) => entry.name)
-        .sort(),
-    ).toEqual(['.gitignore', 'index.html']);
+    const extracted = await extractZip(fake.uploads.at(-1)!.body, {
+      maxFiles: 100,
+      maxFileBytes: 1024 * 1024,
+      maxTotalBytes: 10 * 1024 * 1024,
+    });
+    expect(extracted.map((entry) => entry.path).sort()).toEqual(['.gitignore', 'index.html']);
   });
 });
 

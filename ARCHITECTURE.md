@@ -406,7 +406,7 @@ history, a clone command and a ZIP of any commit through the runtime (`projects.
 | Project bytes, numeric revision, change index, and tool journal                            | User-owned `ProjectWorkspace` Computer VFS/DO SQLite |
 | Dependency installation and validation                                                     | User-owned `ProjectWorkspace` Container backend      |
 | Building and deploying a project CloudChef publishes                                       | User-owned `ProjectBuilder`, user's Cloudflare APIs  |
-| Query collections and editor files                                                         | Rebuildable in-memory browser presentation cache     |
+| Query cache and editor files                                                               | Rebuildable in-memory browser presentation cache     |
 | Generated application's Worker, D1, R2, Agent, and related resources                       | User's Cloudflare account                            |
 
 Do not create a second authoritative store for the same state. Browser and process-local materializations must be
@@ -460,7 +460,7 @@ Container through FUSE and reconciles changes back to the VFS.
 
 The model has four tools (`cloudchef-agent/model-tool-inputs.ts`, `app/lib/.server/llm/workers-ai-tools.ts`):
 `read`, `write`, `edit` and `exec`, run as pi-durable tools (`app/lib/.server/llm/builder-tools.ts`). `read`
-is answered from the Durable Object's SQLite VFS alone — no container, no sync barrier, and never the exclusive
+is answered from the Durable Object's SQLite VFS alone: no container, no sync barrier, and never the exclusive
 workspace operation lane, so it answers before the container is warm and stays available while a build command holds
 the lane. `write`, `edit` and `exec` change the project or run in its Container under that lane. All four are
 CloudChef's own: `read` returns a file's text from a line offset, `edit` replaces exact text that occurs once (or every
@@ -491,9 +491,9 @@ skills, vendored from github.com/cloudflare/skills at a pinned commit into
 `app/lib/.server/llm/skills/cloudflare-skills.vendored.ts` by `pnpm run skills:sync` (optionally `-- <commit>`; never
 edited by hand), so they stay Cloudflare's current guidance rather than a hand-written copy. They are exposed
 through the existing `read` tool under `/__skills__/<skill>/`; no activation or separate resource-reader tool is
-added. That namespace is a read-only control-plane overlay: it never enters the project VFS or revision, project files cannot shadow it, and it is not in the container, so no command sees it. The system prompt (`cloudchef-agent/prompts/system.ts`) describes only the environment — the workspace and
+added. That namespace is a read-only control-plane overlay: it never enters the project VFS or revision, project files cannot shadow it, and it is not in the container, so no command sees it. The system prompt (`cloudchef-agent/prompts/system.ts`) describes only the environment (the workspace and
 its tools, the kind of project (made from CloudChef's starter, or kept in its own repository, whose catalog omits project-stack), and
-how changes are published — and leaves to the model what it can decide itself; concrete product and API guidance
+how changes are published) and leaves to the model what it can decide itself; concrete product and API guidance
 comes from retrieval, while code and deployment boundaries are enforced where a project is built and deployed. A documentation search that fails returns a failed tool result the model can
 act on, rather than ending the turn.
 
@@ -546,7 +546,7 @@ for approval in its command, and a change from the terminal is logged.
 
 Model tools and editor reads use the same workspace API. Browser saves use
 compare-and-swap against the numeric revision the browser loaded; a conflict refreshes from the user runtime and never
-overwrites newer state. TanStack DB collections are in-memory presentation caches rebuilt from the user runtime. The
+overwrites newer state. React Query caches and nanostores are in-memory presentation caches rebuilt from the user runtime. The
 browser has no second SQLite or OPFS copy of chats, transcripts, or workspace files.
 
 The user workspace is a separate workspace package, `@cloudchef/user-workspace-runtime`. Its `./protocol` export is

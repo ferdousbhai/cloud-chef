@@ -5,6 +5,7 @@ import {
   DEPLOYMENT_LEASE_MS,
   deployToWantedWorker,
   latestDeployments,
+  latestProductionDeployments,
   reportDeployment,
   retryDeployment,
 } from './project-deployments.server';
@@ -189,5 +190,31 @@ describe('project deployments', () => {
     await report('deploying', 5_000);
     await report('succeeded', 6_000);
     expect((await latestDeployments(db, PROJECT))[0]).toMatchObject({ step: null, stepStartedAt: null });
+  });
+
+  it('reads each project’s newest production deployment in one query, skipping previews', async () => {
+    const { database, db } = setup();
+    const other = '22222222-2222-4222-8222-222222222222';
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, name, artifact_repo, created_from, created_at)
+        VALUES ('${other}', 'own', 'Notes', 't-${other}', 'zip', 2);
+    `);
+    expect((await latestProductionDeployments(db, [])).size).toBe(0);
+
+    await claim(db, 'main', ONE, 1_000);
+    await claim(db, 'main', TWO, 2_000);
+    await claim(db, 'feature', ONE, 3_000);
+    await claimDeployment(db, {
+      projectId: other,
+      branch: 'feature',
+      commit: ONE,
+      defaultBranch: 'main',
+      userId: 'ada',
+      now: 4_000,
+    });
+
+    const latest = await latestProductionDeployments(db, [PROJECT, other]);
+    expect(latest.get(PROJECT)).toMatchObject({ kind: 'production', commit: TWO });
+    expect(latest.has(other)).toBe(false);
   });
 });

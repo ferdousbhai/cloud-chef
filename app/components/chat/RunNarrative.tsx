@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from 'react';
+import { lazy, memo, Suspense, useId, useState } from 'react';
 import type { CloudChefPart } from 'cloudchef-agent/ai-compat';
 import { handoffPartData } from 'cloudchef-agent/handoff';
 import { DetailsToggle } from './DetailsToggle';
@@ -12,7 +12,7 @@ export function hasRunNarrative(parts: CloudChefPart[]): boolean {
 }
 
 /** A run's latest narrative stands in for the whole run; earlier updates stay one click away. */
-export function RunNarrative({ parts }: { parts: CloudChefPart[] }) {
+export const RunNarrative = memo(function RunNarrative({ parts }: { parts: CloudChefPart[] }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const texts = parts.flatMap((part) => (part.type === 'text' && part.text?.trim() ? [part.text] : []));
@@ -48,4 +48,4 @@ export function RunNarrative({ parts }: { parts: CloudChefPart[] }) {
       </Suspense>
     </div>
   );
-}
+});

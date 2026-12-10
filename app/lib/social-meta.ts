@@ -1,3 +1,5 @@
+import showcaseStyles from '~/styles/showcase.css?url';
+
 const CLOUDCHEF_ORIGIN = 'https://cloudchef.build';
 const SOCIAL_IMAGE_WIDTH = '1200';
 const SOCIAL_IMAGE_HEIGHT = '630';
@@ -38,9 +40,18 @@ export function createSocialPageHead({ title, description, path, imagePath, imag
   };
 }
 
-export function createPrivatePageHead(title: string, description: string) {
+export function createPrivatePageHead(title: string, description: string, stylesheets: string[] = []) {
+  const meta = [
+    { title },
+    { name: 'description', content: description },
+    { name: 'robots', content: 'noindex, nofollow' },
+  ];
+  if (stylesheets.length === 0) {
+    return { meta };
+  }
   return {
-    meta: [{ title }, { name: 'description', content: description }, { name: 'robots', content: 'noindex, nofollow' }],
+    meta,
+    links: stylesheets.map((href) => ({ rel: 'stylesheet', href })),
   };
 }
 
@@ -66,8 +77,9 @@ export function createPublicPageHead({
     imagePath: image?.path ?? '/social-preview-home-v5.png',
     imageAlt: image?.alt ?? 'CloudChef — make your own software and share it',
   });
+  const links = [...head.links, { rel: 'stylesheet', href: showcaseStyles }];
   if (!image) {
-    return head;
+    return { ...head, links };
   }
   const sized = new Map([
     ['og:image:type', image.type],
@@ -76,6 +88,7 @@ export function createPublicPageHead({
   ]);
   return {
     ...head,
+    links,
     meta: head.meta.map((tag) => {
       const property = 'property' in tag ? tag.property : undefined;
       const replaced = property ? sized.get(property) : undefined;

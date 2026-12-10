@@ -1,8 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
-import { useEffect, type ReactNode } from 'react';
-import { ErrorDisplay } from '~/components/ErrorComponent';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { ProveAddressAfterCloudflare } from '~/components/ProveAddressAfterCloudflare';
 import { LinkButton } from '~/components/ui/LinkButton';
@@ -11,6 +10,10 @@ import { THEME_KEY, themeStore } from '~/lib/stores/theme';
 import { stripIndents } from 'cloudchef-agent/utils/stripIndent';
 import globalStyles from '~/styles/index.css?url';
 import latinMonoFont from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
+
+const ErrorDisplay = lazy(() =>
+  import('~/components/ErrorComponent').then((module) => ({ default: module.ErrorDisplay })),
+);
 
 type RootSearch = {
   prefill?: string;
@@ -201,7 +204,15 @@ function RootErrorComponent({ error, reset }: { error: unknown; reset: () => voi
     return <div className="flex min-h-dvh items-center justify-center text-sm text-content-secondary">Refreshing…</div>;
   }
 
-  return <ErrorDisplay error={error} resetErrorBoundary={reset} />;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-dvh items-center justify-center text-sm text-content-secondary">Loading…</div>
+      }
+    >
+      <ErrorDisplay error={error} resetErrorBoundary={reset} />
+    </Suspense>
+  );
 }
 
 function useDynamicImportRecovery() {

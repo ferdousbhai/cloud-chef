@@ -1,8 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, test } from 'vitest';
-import { copyCanonicalTemplateSource, requireFailure } from './verify-template.mjs';
+import { afterEach, describe, expect, test } from 'vitest';
+import { copyCanonicalTemplateSource, requireFailure, verifyCommittedCloudflareConfig } from './verify-template.mjs';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('standalone template verification source', () => {
   test('starts from the canonical snapshot source and generates bindings before stack verification', async () => {
@@ -24,6 +32,22 @@ describe('standalone template verification source', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the committed template Cloudflare configuration', () => {
+  test('is what its project renders', () => {
+    expect(() => verifyCommittedCloudflareConfig('template')).not.toThrow();
+  });
+
+  test('fails verification once it drifts from its project', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cloudchef-template-config-'));
+    tempDirs.push(dir);
+    copyFileSync('template/cloudflare.project.json', join(dir, 'cloudflare.project.json'));
+    const config = readFileSync('template/cloudflare.config.ts', 'utf8');
+    writeFileSync(join(dir, 'cloudflare.config.ts'), config.replace(/^ *ASSETS: .*\n/m, ''));
+
+    expect(() => verifyCommittedCloudflareConfig(dir)).toThrow(/not what its project renders/);
   });
 });
 
@@ -53,5 +77,21 @@ describe('negative template checks', { timeout: 30_000 }, () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the committed template Cloudflare configuration', () => {
+  test('is what its project renders', () => {
+    expect(() => verifyCommittedCloudflareConfig('template')).not.toThrow();
+  });
+
+  test('fails verification once it drifts from its project', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cloudchef-template-config-'));
+    tempDirs.push(dir);
+    copyFileSync('template/cloudflare.project.json', join(dir, 'cloudflare.project.json'));
+    const config = readFileSync('template/cloudflare.config.ts', 'utf8');
+    writeFileSync(join(dir, 'cloudflare.config.ts'), config.replace(/^ *ASSETS: .*\n/m, ''));
+
+    expect(() => verifyCommittedCloudflareConfig(dir)).toThrow(/not what its project renders/);
   });
 });

@@ -5,6 +5,7 @@ import { BrandLink } from '~/components/BrandLink';
 import { holdEarlyPrompt, PROMPT_TEXTAREA_CLASS } from '~/components/chat/early-prompt';
 import { HomeHeroCopy } from '~/components/HomeHeroCopy';
 import { Loading } from '~/components/Loading';
+import { LinkButton } from '~/components/ui/LinkButton';
 
 type EmptyProps = Record<string, never>;
 
@@ -92,12 +93,19 @@ export const ClientTelemetryPreference = createClientComponent<EmptyProps>(getCl
 
 function HeaderLoadingFallback() {
   return (
-    <header className="cloudchef-header flex h-(--header-height) items-center border-b px-3 py-1.5 sm:px-5 sm:py-3">
-      <BrandLink
-        variant="header"
-        className="flex items-center gap-2 rounded-md text-content-primary no-underline"
-        nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
-      />
+    <header className="cloudchef-header flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b px-3 py-0.5 sm:px-4">
+      <div className="z-40 flex shrink-0 items-center gap-3 text-content-primary">
+        <BrandLink
+          variant="header"
+          className="flex items-center gap-2 rounded-md text-content-primary no-underline"
+          nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
+        />
+        <nav aria-label="Discover" className="hidden items-center gap-1 sm:flex">
+          <LinkButton variant="subtle" size="xs" to="/explore">
+            Explore
+          </LinkButton>
+        </nav>
+      </div>
       <span className="sr-only" role="status">
         Loading navigation…
       </span>
@@ -106,7 +114,7 @@ function HeaderLoadingFallback() {
 }
 
 /**
- * The home as it first paints: the same shell, heading and prompt box as `HomeIntro`, box for box, so nothing
+ * The home as it first paints: the same shell, heading, pitch and prompt box as `HomeIntro`, box for box, so nothing
  * moves when the real editor replaces it. The box takes typing at once and hands it to the real editor.
  */
 function HomepageLoadingFallback() {
@@ -115,7 +123,7 @@ function HomepageLoadingFallback() {
       <section className="cloudchef-home-copy min-w-0" aria-labelledby="loading-intro">
         <div className="cloudchef-home-hero">
           <div className="min-w-0">
-            <HomeHeroCopy headingId="loading-intro" />
+            <HomeHeroCopy headingId="loading-intro" pitch />
             <div className="cloudchef-home-composer-stack">
               <div className="cloudchef-message-input--home relative z-20 mx-auto w-full max-w-none">
                 <div className="cloudchef-message-input__surface rounded-lg bg-bolt-elements-background-depth-1 p-2 shadow-panel">
@@ -140,6 +148,7 @@ function HomepageLoadingFallback() {
                   </div>
                 </div>
               </div>
+              <div className="mt-4 h-9" aria-hidden />
             </div>
           </div>
         </div>

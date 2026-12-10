@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { UserRuntimeRequestError } from '~/lib/cloudflare/client';
+import { UserRuntimeRequestError } from '~/lib/cloudflare/runtime-error';
 
 export const queryClient = new QueryClient({
   defaultOptions: {

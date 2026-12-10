@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getJson, postJson } from '~/lib/json-request';
 import type {
   CloseReason,
@@ -26,14 +26,14 @@ const viewerSchema = z.union([
   z.object({
     signedIn: z.literal(true),
     me: z.object({
-      username: z.string().nullable(),
+      username: z.nullable(z.string()),
       name: z.string(),
-      image: z.string().nullable(),
+      image: z.nullable(z.string()),
       hasSpace: z.boolean(),
     }),
     liked: z.array(z.string()),
     managed: z.array(z.string()),
-    following: z.boolean().nullable(),
+    following: z.nullable(z.boolean()),
     followsAnyone: z.boolean(),
     unread: z.number(),
   }),
@@ -70,7 +70,7 @@ export function useViewer(postIds: readonly string[], person?: string) {
 
 const postsPageSchema = z.object({
   posts: z.array(z.custom<PostView>((value) => recordWith('id').safeParse(value).success)),
-  next: z.object({ shownAt: z.number(), id: z.string() }).nullable(),
+  next: z.nullable(z.object({ shownAt: z.number(), id: z.string() })),
 });
 
 function cursorQuery(cursor: ShowcaseCursor | null): string {
@@ -110,10 +110,12 @@ const commentSchema = z.custom<PostComment>((value) => recordWith('id').safePars
 
 const threadSchema = z.custom<PostThread>((value) => recordWith('id').safeParse(value).success);
 /** What posting a comment that mentions `@cloudchef` started. */
-const mentionSchema = z
-  .object({ status: z.enum(['working', 'queued', 'no_space', 'failed']), message: z.string().optional() })
-  .nullable()
-  .default(null);
+const mentionSchema = z._default(
+  z.nullable(
+    z.object({ status: z.enum(['working', 'queued', 'no_space', 'failed']), message: z.optional(z.string()) }),
+  ),
+  null,
+);
 export type MentionAnswer = z.infer<typeof mentionSchema>;
 
 export function loadThreads(postId: string, signal?: AbortSignal) {
@@ -195,7 +197,7 @@ export async function setThreadFollowing(threadId: string, follow: boolean): Pro
 const copySchema = z.object({
   name: z.string(),
   path: z.string(),
-  author: z.object({ username: z.string(), name: z.string(), image: z.string().nullable() }),
+  author: z.object({ username: z.string(), name: z.string(), image: z.nullable(z.string()) }),
 });
 export type CopyOfPost = z.infer<typeof copySchema>;
 
@@ -222,7 +224,7 @@ export async function reportPost(args: {
 
 export async function setCaption(postId: string, caption: string): Promise<string | null> {
   return (
-    await postJson('/api/showcase/posts/caption', { postId, caption }, z.object({ caption: z.string().nullable() }))
+    await postJson('/api/showcase/posts/caption', { postId, caption }, z.object({ caption: z.nullable(z.string()) }))
   ).caption;
 }
 
@@ -240,7 +242,7 @@ export async function removeReel(postId: string): Promise<void> {
 }
 
 export async function setBio(bio: string): Promise<string | null> {
-  return (await postJson('/api/showcase/profile', { bio }, z.object({ bio: z.string().nullable() }))).bio;
+  return (await postJson('/api/showcase/profile', { bio }, z.object({ bio: z.nullable(z.string()) }))).bio;
 }
 
 const notificationSchema = z.custom<NotificationView>((value) => recordWith('kind').safeParse(value).success);
@@ -325,7 +327,7 @@ export async function loadOpenThreads(projectIds: readonly string[], signal?: Ab
 }
 
 const postAtAddressSchema = z.object({
-  post: z.custom<PostView>((value) => recordWith('id').safeParse(value).success).nullable(),
+  post: z.nullable(z.custom<PostView>((value) => recordWith('id').safeParse(value).success)),
   project: z.object({ id: z.string(), name: z.string(), slug: z.string(), isPublic: z.boolean() }),
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { createScopedLogger } from 'cloudchef-agent/utils/logger';
-import { getCodeHighlighter, normalizeCodeLanguage, type CodeTheme, type HighlightLanguage } from '~/lib/shiki.client';
+import type { CodeTheme, HighlightLanguage } from '~/lib/shiki.client';
 
 const logger = createScopedLogger('HighlightedCode');
 
@@ -27,14 +27,19 @@ export function useHighlightedCode(code: string, language: string, theme: CodeTh
   } | null>(null);
 
   useEffect(() => {
-    const normalizedLanguage = normalizeCodeLanguage(language);
+    const raw = language.toLowerCase().replace(/^\./, '');
+    if (!raw || raw === 'plaintext' || raw === 'text') {
+      return undefined;
+    }
     let active = true;
 
-    void getCodeHighlighter({
-      langs: isLoadableLanguage(normalizedLanguage) ? [normalizedLanguage] : [],
-      themes: [theme],
-    })
-      .then((highlighter) => {
+    void import('~/lib/shiki.client')
+      .then(async ({ getCodeHighlighter, normalizeCodeLanguage }) => {
+        const normalizedLanguage = normalizeCodeLanguage(language);
+        const highlighter = await getCodeHighlighter({
+          langs: isLoadableLanguage(normalizedLanguage) ? [normalizedLanguage] : [],
+          themes: [theme],
+        });
         if (active) {
           setHighlighted({
             code,

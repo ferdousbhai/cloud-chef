@@ -1,6 +1,5 @@
-import { createCollection, eq, type LoadSubsetOptions } from '@tanstack/db';
-import { parseLoadSubsetOptions, queryCollectionOptions } from '@tanstack/query-db-collection';
-import { useLiveQuery } from '@tanstack/react-db';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { z } from 'zod';
 import {
   TRANSCRIPT_HISTORY_FORMAT_VERSION,
@@ -11,8 +10,6 @@ import type { CloudChefMessage } from 'cloudchef-agent/ai-compat';
 import { runtimeFailureSchema, UserRuntimeRequestError } from './client';
 import { queryClient } from '~/lib/stores/reactQueryClient';
 import { fetchUserRuntime } from './runtime-session';
-import { useQueryCacheError } from './use-query-cache-error';
-import { collectionCache, useCollectionRetry } from './query-collections';
 
 const TRANSCRIPT_QUERY_KEY_PREFIX = ['cloudchef-local', 'transcripts'] as const;
 const TRANSCRIPT_FETCH_TIMEOUT_MS = 30_000;
@@ -47,28 +44,21 @@ const transcriptResponseSchema = z.discriminatedUnion('status', [
   }),
 ]);
 
-const missingChatTranscriptSchema = z.object({
-  requestKey: z.string().min(1),
-  status: z.literal('missing'),
-});
-
-const readyChatTranscriptSchema = z.object({
-  requestKey: z.string().min(1),
-  status: z.literal('ready'),
-  loadedWorkspaceId: z.string().min(1),
-  description: z.string().optional(),
-  loadedConversationIndex: z.number().int().nonnegative(),
-  transcript: transcriptIdentitySchema,
-  checkpoint: transcriptCheckpointSchema.nullable(),
-  messages: z.array(serializedMessageSchema),
-});
-
-const cachedChatTranscriptSchema = z.discriminatedUnion('status', [
-  missingChatTranscriptSchema,
-  readyChatTranscriptSchema,
-]);
-
-type CachedChatTranscript = z.infer<typeof cachedChatTranscriptSchema>;
+type CachedChatTranscript =
+  | {
+      requestKey: string;
+      status: 'missing';
+    }
+  | {
+      requestKey: string;
+      status: 'ready';
+      loadedWorkspaceId: string;
+      description?: string;
+      loadedConversationIndex: number;
+      transcript: z.infer<typeof transcriptIdentitySchema>;
+      checkpoint: z.infer<typeof transcriptCheckpointSchema> | null;
+      messages: SerializedMessage[];
+    };
 
 export type TranscriptRequest = {
   workspaceId: string;
@@ -78,62 +68,6 @@ export type TranscriptRequest = {
 function transcriptRequestKey(request: TranscriptRequest): string {
   return JSON.stringify([request.workspaceId, request.conversationIndex ?? null]);
 }
-
-const transcriptRequestKeySchema = z.tuple([z.string().min(1), z.number().int().nonnegative().nullable()]);
-
-function parseTranscriptRequestKey(value: string): TranscriptRequest {
-  const parsed = transcriptRequestKeySchema.safeParse(JSON.parse(value));
-  if (!parsed.success) {
-    throw new Error('Invalid persisted transcript request key.');
-  }
-  const [workspaceId, conversationIndex] = parsed.data;
-  if (conversationIndex === null) {
-    return { workspaceId };
-  }
-  return { workspaceId, conversationIndex };
-}
-
-function requestKeyFromSubsetOptions(options: LoadSubsetOptions | null | undefined): string | undefined {
-  for (const filter of parseLoadSubsetOptions(options).filters) {
-    if (filter.operator !== 'eq' || filter.field.length !== 1 || filter.field[0] !== 'requestKey') {
-      continue;
-    }
-    const requestKey = z.string().safeParse(filter.value);
-    if (requestKey.success) {
-      return requestKey.data;
-    }
-  }
-  return undefined;
-}
-
-function createTranscriptCollection(sessionId: string) {
-  return createCollection(
-    queryCollectionOptions({
-      id: `transcripts:${sessionId}`,
-      schema: cachedChatTranscriptSchema,
-      syncMode: 'on-demand',
-      queryKey: (options) => {
-        const requestKey = requestKeyFromSubsetOptions(options);
-        return requestKey
-          ? [...TRANSCRIPT_QUERY_KEY_PREFIX, sessionId, requestKey]
-          : [...TRANSCRIPT_QUERY_KEY_PREFIX, sessionId];
-      },
-      queryFn: async ({ meta, signal }) => {
-        const requestKey = requestKeyFromSubsetOptions(meta?.loadSubsetOptions);
-        if (!requestKey) {
-          throw new Error('Transcript queries require an exact request key.');
-        }
-        return [await loadChatTranscript(requestKey, parseTranscriptRequestKey(requestKey), signal)];
-      },
-      queryClient,
-      getKey: (item) => item.requestKey,
-      refetchOnMount: 'always',
-      refetchOnReconnect: true,
-    }),
-  );
-}
-
-const transcriptCollections = collectionCache<ReturnType<typeof createTranscriptCollection>>();
 
 type CachedChatTranscriptQuery = {
   transcript: CachedChatTranscript | undefined;
@@ -146,23 +80,31 @@ export function useCachedChatTranscript(
   sessionId: string | null | undefined,
   request: TranscriptRequest | undefined,
 ): CachedChatTranscriptQuery {
-  const collection = sessionId
-    ? transcriptCollections.get(sessionId, () => createTranscriptCollection(sessionId))
-    : undefined;
   const requestKey = request ? transcriptRequestKey(request) : undefined;
-  const query = useLiveQuery((q) =>
-    collection && requestKey
-      ? q.from({ transcript: collection }).where(({ transcript }) => eq(transcript.requestKey, requestKey))
-      : undefined,
+  const enabled = Boolean(sessionId && request && requestKey);
+  const query = useQuery(
+    {
+      queryKey:
+        sessionId && requestKey
+          ? [...TRANSCRIPT_QUERY_KEY_PREFIX, sessionId, requestKey]
+          : [...TRANSCRIPT_QUERY_KEY_PREFIX, 'skip'],
+      queryFn: ({ signal }) => loadChatTranscript(requestKey!, request!, signal),
+      enabled,
+      refetchOnMount: 'always',
+      refetchOnReconnect: true,
+    },
+    queryClient,
   );
-  const error = useQueryCacheError(
-    sessionId && requestKey ? [...TRANSCRIPT_QUERY_KEY_PREFIX, sessionId, requestKey] : undefined,
-  );
-  const retry = useCollectionRetry(collection);
+  const { refetch } = query;
+  const retry = useCallback(() => {
+    if (enabled) {
+      void refetch().catch(() => undefined);
+    }
+  }, [enabled, refetch]);
   return {
-    transcript: query.data?.[0],
-    isLoading: query.isLoading,
-    error,
+    transcript: enabled ? query.data : undefined,
+    isLoading: enabled ? query.isLoading : false,
+    error: enabled ? query.error : undefined,
     retry,
   };
 }

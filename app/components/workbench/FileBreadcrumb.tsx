@@ -1,10 +1,8 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { AnimatePresence, motion, type Variants } from 'motion/react';
 import { memo, useState } from 'react';
 import type { FileMap } from 'cloudchef-agent/types';
 import { classNames } from '~/utils/classNames';
 import { WORK_DIR } from 'cloudchef-agent/constants';
-import { cubicEasingFn } from '~/utils/easings';
 import { FileTree } from './FileTree';
 import { FileIcon, ChevronRightIcon } from '@radix-ui/react-icons';
 
@@ -19,25 +17,6 @@ interface FileBreadcrumbProps {
   pathSegments?: string[];
   onFileSelect?: (filePath: string) => void;
 }
-
-const contextMenuVariants = {
-  open: {
-    y: 0,
-    opacity: 1,
-    transition: {
-      duration: 0.3,
-      ease: cubicEasingFn,
-    },
-  },
-  close: {
-    y: 6,
-    opacity: 0,
-    transition: {
-      duration: 0.3,
-      ease: cubicEasingFn,
-    },
-  },
-} satisfies Variants;
 
 export const FileBreadcrumb = memo<FileBreadcrumbProps>(function FileBreadcrumb({
   files,
@@ -87,37 +66,35 @@ export const FileBreadcrumb = memo<FileBreadcrumbProps>(function FileBreadcrumb(
                 </button>
               </DropdownMenu.Trigger>
               {index > 0 && !isLast && <ChevronRightIcon className="mx-1 inline-block" />}
-              <AnimatePresence>
-                {isActive && (
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      className="z-file-tree-breadcrumb"
-                      asChild
-                      align="start"
-                      side="bottom"
-                      collisionPadding={8}
-                    >
-                      <motion.div initial="close" animate="open" exit="close" variants={contextMenuVariants}>
-                        <div className="overflow-hidden rounded-lg">
-                          <div className="max-h-[min(50vh,var(--radix-dropdown-menu-content-available-height))] w-75 max-w-[calc(100vw-16px)] overflow-auto rounded-lg border bg-bolt-elements-background-depth-1 shadow-xs">
-                            <FileTree
-                              inMenu
-                              files={files}
-                              rootFolder={path}
-                              selectedFile={`${path}/${segment}`}
-                              onFileSelect={(filePath) => {
-                                setActiveIndex(null);
-                                onFileSelect?.(filePath);
-                              }}
-                            />
-                          </div>
+              {isActive && (
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    className="z-file-tree-breadcrumb"
+                    asChild
+                    align="start"
+                    side="bottom"
+                    collisionPadding={8}
+                  >
+                    <div>
+                      <div className="overflow-hidden rounded-lg">
+                        <div className="max-h-[min(50vh,var(--radix-dropdown-menu-content-available-height))] w-75 max-w-[calc(100vw-16px)] overflow-auto rounded-lg border bg-bolt-elements-background-depth-1 shadow-xs">
+                          <FileTree
+                            inMenu
+                            files={files}
+                            rootFolder={path}
+                            selectedFile={`${path}/${segment}`}
+                            onFileSelect={(filePath) => {
+                              setActiveIndex(null);
+                              onFileSelect?.(filePath);
+                            }}
+                          />
                         </div>
-                        <DropdownMenu.Arrow className="fill-border-transparent" />
-                      </motion.div>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                )}
-              </AnimatePresence>
+                      </div>
+                      <DropdownMenu.Arrow className="fill-border-transparent" />
+                    </div>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              )}
             </DropdownMenu.Root>
           </div>
         );

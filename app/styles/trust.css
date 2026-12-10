@@ -1,210 +1,212 @@
-/* These are reference documents. The rhythm is tuned for scanning — a reader arrives looking for
+@layer components {
+  /* These are reference documents. The rhythm is tuned for scanning — a reader arrives looking for
    one clause — so headings sit close to the text they label and sections are separated by a rule
    rather than by empty space. */
-.trust-page {
-  --trust-rule: color-mix(in srgb, var(--cloudchef-home-accent-2) 24%, var(--cloudchef-home-border));
-  overflow-x: hidden;
-  background: var(--cloudchef-home-bg);
-  color: var(--cloudchef-home-ink);
-}
+  .trust-page {
+    --trust-rule: color-mix(in srgb, var(--cloudchef-home-accent-2) 24%, var(--cloudchef-home-border));
+    overflow-x: hidden;
+    background: var(--cloudchef-home-bg);
+    color: var(--cloudchef-home-ink);
+  }
 
-.trust-page__header {
-  display: flex;
-  width: min(1120px, calc(100% - 32px));
-  margin: 0 auto;
-  padding: 18px 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  border-bottom: 1px solid var(--trust-rule);
-}
-
-.trust-page__layout {
-  width: min(100% - 40px, 900px);
-  margin: 0 auto;
-  padding-block: clamp(20px, 3vw, 36px);
-}
-
-.trust-page__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 10px;
-  color: var(--cc-content-tertiary);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 700;
-  letter-spacing: var(--cc-tracking-label);
-  text-transform: uppercase;
-}
-
-.trust-page__article {
-  min-width: 0;
-  max-width: 760px;
-}
-
-.trust-page__article > h1 {
-  max-width: 24ch;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 36px;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-
-.trust-page__summary {
-  max-width: 70ch;
-  margin-top: 10px;
-  color: var(--cloudchef-home-muted);
-  font-size: 16px;
-  line-height: 24px;
-  text-wrap: pretty;
-}
-
-.trust-page__prose {
-  margin-top: 16px;
-}
-
-.trust-page__prose section {
-  padding: 16px 0;
-  scroll-margin-top: 16px;
-  overflow-wrap: anywhere;
-  border-top: 1px solid var(--trust-rule);
-}
-
-.trust-page__prose h2 {
-  margin-bottom: 8px;
-  color: var(--cloudchef-home-ink);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 28px;
-  letter-spacing: -0.015em;
-}
-
-.trust-page__prose p,
-.trust-page__prose li,
-.trust-page__prose dt,
-.trust-page__prose dd {
-  max-width: 70ch;
-  color: var(--cloudchef-home-muted);
-  font-size: 14px;
-  line-height: 20px;
-  text-wrap: pretty;
-}
-
-.trust-page__prose p + p,
-.trust-page__prose ul + p,
-.trust-page__prose dl + p {
-  margin-top: 10px;
-}
-
-.trust-page__prose ul {
-  display: grid;
-  gap: 5px;
-  margin-top: 8px;
-  padding-left: 18px;
-  list-style: square;
-}
-
-.trust-page__prose li::marker {
-  color: var(--cloudchef-home-soft);
-}
-
-/* Two columns so the term and its value line up down the page; a term that has to wrap still
-   keeps its own row. */
-.trust-page__pairs {
-  display: grid;
-  margin-top: 8px;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  column-gap: 20px;
-  row-gap: 4px;
-}
-
-.trust-page__pairs dt {
-  color: var(--cloudchef-home-ink);
-  font-weight: 700;
-}
-
-.trust-page__prose strong,
-.trust-page__prose a {
-  color: var(--cloudchef-home-ink);
-}
-
-.trust-page__prose a {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--cloudchef-home-accent) 58%, transparent);
-  text-underline-offset: 4px;
-}
-
-.trust-page__cta {
-  display: inline-flex;
-  min-height: 44px;
-  padding: 10px 16px;
-  align-items: center;
-  border-radius: var(--cc-radius);
-  background: var(--cc-accent);
-  color: var(--cc-accent-ink) !important;
-  font-weight: 600;
-  text-decoration: none !important;
-  box-shadow: var(--cc-shadow-raised);
-}
-
-@media (max-width: 720px) {
   .trust-page__header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
+    display: flex;
+    width: min(1120px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 18px 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    border-bottom: 1px solid var(--trust-rule);
   }
 
   .trust-page__layout {
-    grid-template-columns: 1fr;
-    gap: 20px;
+    width: min(100% - 40px, 900px);
+    margin: 0 auto;
+    padding-block: clamp(20px, 3vw, 36px);
+  }
+
+  .trust-page__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 10px;
+    color: var(--cc-content-tertiary);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 700;
+    letter-spacing: var(--cc-tracking-label);
+    text-transform: uppercase;
+  }
+
+  .trust-page__article {
+    min-width: 0;
+    max-width: 760px;
   }
 
   .trust-page__article > h1 {
-    font-size: 24px;
-    line-height: 32px;
+    max-width: 24ch;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 36px;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .trust-page__summary {
+    max-width: 70ch;
+    margin-top: 10px;
+    color: var(--cloudchef-home-muted);
+    font-size: 16px;
+    line-height: 24px;
+    text-wrap: pretty;
+  }
+
+  .trust-page__prose {
+    margin-top: 16px;
+  }
+
+  .trust-page__prose section {
+    padding: 16px 0;
+    scroll-margin-top: 16px;
+    overflow-wrap: anywhere;
+    border-top: 1px solid var(--trust-rule);
   }
 
   .trust-page__prose h2 {
-    font-size: 18px;
+    margin-bottom: 8px;
+    color: var(--cloudchef-home-ink);
+    font-size: 20px;
+    font-weight: 700;
     line-height: 28px;
+    letter-spacing: -0.015em;
   }
-}
 
-/* Below the single-column breakpoint a term column wide enough to hold its longest term would
-   leave the value nothing to sit in, so the rows stack instead. */
-@media (max-width: 600px) {
+  .trust-page__prose p,
+  .trust-page__prose li,
+  .trust-page__prose dt,
+  .trust-page__prose dd {
+    max-width: 70ch;
+    color: var(--cloudchef-home-muted);
+    font-size: 14px;
+    line-height: 20px;
+    text-wrap: pretty;
+  }
+
+  .trust-page__prose p + p,
+  .trust-page__prose ul + p,
+  .trust-page__prose dl + p {
+    margin-top: 10px;
+  }
+
+  .trust-page__prose ul {
+    display: grid;
+    gap: 5px;
+    margin-top: 8px;
+    padding-left: 18px;
+    list-style: square;
+  }
+
+  .trust-page__prose li::marker {
+    color: var(--cloudchef-home-soft);
+  }
+
+  /* Two columns so the term and its value line up down the page; a term that has to wrap still
+   keeps its own row. */
   .trust-page__pairs {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 2px;
+    display: grid;
+    margin-top: 8px;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    column-gap: 20px;
+    row-gap: 4px;
   }
 
-  .trust-page__pairs dt:not(:first-of-type) {
-    margin-top: 6px;
+  .trust-page__pairs dt {
+    color: var(--cloudchef-home-ink);
+    font-weight: 700;
   }
-}
 
-.trust-page__contents {
-  margin-top: 16px;
-  font-size: 12px;
-  line-height: 16px;
-}
+  .trust-page__prose strong,
+  .trust-page__prose a {
+    color: var(--cloudchef-home-ink);
+  }
 
-.trust-page__contents summary {
-  width: fit-content;
-  padding-block: 8px;
-  cursor: pointer;
-}
+  .trust-page__prose a {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--cloudchef-home-accent) 58%, transparent);
+    text-underline-offset: 4px;
+  }
 
-.trust-page__contents nav {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 4px 16px;
-}
+  .trust-page__cta {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 10px 16px;
+    align-items: center;
+    border-radius: var(--cc-radius);
+    background: var(--cc-accent);
+    color: var(--cc-accent-ink) !important;
+    font-weight: 600;
+    text-decoration: none !important;
+    box-shadow: var(--cc-shadow-raised);
+  }
 
-.trust-page__contents a {
-  padding-block: 6px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  @media (max-width: 720px) {
+    .trust-page__header {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .trust-page__layout {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+
+    .trust-page__article > h1 {
+      font-size: 24px;
+      line-height: 32px;
+    }
+
+    .trust-page__prose h2 {
+      font-size: 18px;
+      line-height: 28px;
+    }
+  }
+
+  /* Below the single-column breakpoint a term column wide enough to hold its longest term would
+   leave the value nothing to sit in, so the rows stack instead. */
+  @media (max-width: 600px) {
+    .trust-page__pairs {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 2px;
+    }
+
+    .trust-page__pairs dt:not(:first-of-type) {
+      margin-top: 6px;
+    }
+  }
+
+  .trust-page__contents {
+    margin-top: 16px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .trust-page__contents summary {
+    width: fit-content;
+    padding-block: 8px;
+    cursor: pointer;
+  }
+
+  .trust-page__contents nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 4px 16px;
+  }
+
+  .trust-page__contents a {
+    padding-block: 6px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }

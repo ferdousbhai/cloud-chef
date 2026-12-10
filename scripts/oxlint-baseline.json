@@ -1,5 +1,5 @@
 {
-  "total": 676,
+  "total": 673,
   "counts": {
     "app/agents/builder-request-policy.test.ts": {
       "anti-slop/no-chained-type-assertions": 1,
@@ -54,8 +54,8 @@
       "anti-slop/require-safety-comment-for-type-assertion": 1
     },
     "app/components/settings/AccountDataCard.client.test.tsx": {
-      "anti-slop/no-module-mocking": 4,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
+      "anti-slop/no-module-mocking": 3,
+      "anti-slop/require-safety-comment-for-type-assertion": 1
     },
     "app/components/ui/primitives/Modal.tsx": {
       "anti-slop/no-runtime-typeof": 1
@@ -245,9 +245,6 @@
     "app/routes/__root.tsx": {
       "anti-slop/no-runtime-typeof": 3,
       "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unsafe-dictionary-type": 1
-    },
-    "app/routes/settings.tsx": {
       "anti-slop/no-unsafe-dictionary-type": 1
     },
     "app/server-handlers/account-deletion.test.ts": {

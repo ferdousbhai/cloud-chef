@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { toast } from 'sonner';
+import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { lazyToast } from '~/lib/lazy-toast';
 import { setLiked, useViewer, type Viewer } from '~/lib/showcase-api';
 import { messageOf } from '~/lib/json-request';
-import { SignInOverlay } from './SignInOverlay';
+
+const SignInOverlay = lazy(() => import('./SignInOverlay').then((module) => ({ default: module.SignInOverlay })));
 
 /**
  * The person looking at a public showcase page, shared by everything on it: whether they're signed in, what they
@@ -67,7 +68,7 @@ export function ShowcaseViewerProvider({
             )
             .catch((error) => {
               setLikes((map) => new Map(map).set(postId, { liked: wasLiked, count }));
-              toast.error(messageOf(error, 'That didn’t go through. Try again.'));
+              lazyToast.error(messageOf(error, 'That didn’t go through. Try again.'));
             });
         }),
       manages: (postId) => (viewer?.signedIn ? viewer.managed.includes(postId) : false),
@@ -79,7 +80,9 @@ export function ShowcaseViewerProvider({
     <Context.Provider value={value}>
       {children}
       {signIn ? (
-        <SignInOverlay title={signIn.title} returnTo={signIn.returnTo} onClose={() => setSignIn(null)} />
+        <Suspense fallback={null}>
+          <SignInOverlay title={signIn.title} returnTo={signIn.returnTo} onClose={() => setSignIn(null)} />
+        </Suspense>
       ) : null}
     </Context.Provider>
   );

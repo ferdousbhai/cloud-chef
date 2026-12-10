@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { format } from 'date-fns';
+import { formatMediumDate } from '~/lib/dates';
 import { CheckIcon, CopyIcon } from '@radix-ui/react-icons';
 import { z } from 'zod';
 import { Button } from '@ui/Button';
@@ -167,9 +167,9 @@ export function CommandLineCard() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-content-primary">{token.label}</p>
                 <p className="text-xs text-content-tertiary">
-                  Made {format(token.createdAt, 'PP')} ·{' '}
-                  {token.lastUsedAt ? `last used ${format(token.lastUsedAt, 'PP')}` : 'not used yet'} · works until{' '}
-                  {format(token.expiresAt, 'PP')}
+                  Made {formatMediumDate(token.createdAt)} ·{' '}
+                  {token.lastUsedAt ? `last used ${formatMediumDate(token.lastUsedAt)}` : 'not used yet'} · works until{' '}
+                  {formatMediumDate(token.expiresAt)}
                 </p>
               </div>
               <Button size="xs" variant="neutral" disabled={busy} onClick={() => void revoke(token)}>

@@ -1,4 +1,7 @@
+import { createClientOnlyFn } from '@tanstack/react-start';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -8,10 +11,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { toast } from 'sonner';
 import { DotsHorizontalIcon, DrawingPinFilledIcon, LockClosedIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
+import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
 import {
   acceptOfferedChange,
@@ -31,9 +34,24 @@ import { COMMENT_MAX, timeAgo, type PostComment, type PostThread } from '~/lib/s
 import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
 import { PersonLink } from './ShowcaseLinks';
-import { CommentMarkdown } from './CommentMarkdown';
-import { ReportDialog } from './PostDialogs';
 import { useShowcaseViewer } from './ViewerContext';
+
+const ReportDialog = lazy(() => import('./PostDialogs').then((module) => ({ default: module.ReportDialog })));
+const LazyCommentMarkdown = lazy(() =>
+  import('./CommentMarkdown').then((module) => ({ default: module.CommentMarkdown })),
+);
+// Comments load in the browser after hydration, so the markdown renderer stays out of the Worker SSR bundle.
+const getCommentMarkdown = createClientOnlyFn(() => LazyCommentMarkdown);
+
+function CommentBody({ text, goTo }: { text: string; goTo: (number: number) => void }) {
+  const CommentMarkdown = getCommentMarkdown();
+  return (
+    <Suspense fallback={<p className="whitespace-pre-wrap wrap-anywhere">{text}</p>}>
+      {/* oxlint-disable-next-line react/static-components */}
+      <CommentMarkdown text={text} goTo={goTo} />
+    </Suspense>
+  );
+}
 
 /** While CloudChef answers in a thread, the list is read again this often to show its reply. */
 const WORKING_REFRESH_MS = 8_000;
@@ -97,13 +115,13 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
 
   const tellMention = (mention: MentionAnswer) => {
     if (mention?.status === 'no_space') {
-      toast.error(mention.message ?? 'Choose where to build first, so CloudChef can work in your own space.', {
+      lazyToast.error(mention.message ?? 'Choose where to build first, so CloudChef can work in your own space.', {
         action: { label: 'Choose', onClick: () => window.location.assign('/') },
       });
     } else if (mention?.status === 'failed') {
-      toast.error(mention.message ?? 'CloudChef couldn’t start. Try again.');
+      lazyToast.error(mention.message ?? 'CloudChef couldn’t start. Try again.');
     } else if (mention?.status === 'queued') {
-      toast(mention.message ?? 'CloudChef will answer this once it finishes what it’s working on now.');
+      lazyToast.message(mention.message ?? 'CloudChef will answer this once it finishes what it’s working on now.');
     }
   };
 
@@ -111,7 +129,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
   const add = (body: string, done: () => void) =>
     signedIn('Sign in to comment.', () => {
       if (viewer?.signedIn && !viewer.me.username) {
-        toast.error('Choose a username in Settings first, so people know who commented.');
+        lazyToast.error('Choose a username in Settings first, so people know who commented.');
         return;
       }
       setSending(true);
@@ -151,7 +169,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
           setReplyingTo(null);
           done();
         })
-        .catch((cause) => toast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
+        .catch((cause) => lazyToast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
         .finally(() => setSending(false));
     });
 
@@ -161,7 +179,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
         replace(changed);
         void refresh();
       })
-      .catch((cause) => toast.error(messageOf(cause, 'That didn’t work. Try again.')));
+      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t work. Try again.')));
 
   /** Accepts the change a thread offers: it goes into the project and is published. Whether it did. */
   const accept = (thread: PostThread) =>
@@ -169,11 +187,11 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
       (changed) => {
         replace(changed);
         setOpen((count) => Math.max(0, count - 1));
-        toast.success('Accepted. It’s being published now.');
+        lazyToast.success('Accepted. It’s being published now.');
         return true;
       },
       (cause) => {
-        toast.error(messageOf(cause, 'The change couldn’t be brought in. Try again.'));
+        lazyToast.error(messageOf(cause, 'The change couldn’t be brought in. Try again.'));
         return false;
       },
     );
@@ -188,14 +206,14 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
       replace(await changeThread(thread.id, { action: 'close', reason: 'not_planned' }));
       void refresh();
     } catch (cause) {
-      toast.error(messageOf(cause, 'That didn’t work. Try again.'));
+      lazyToast.error(messageOf(cause, 'That didn’t work. Try again.'));
     }
   };
 
   const follow = (thread: PostThread, following: boolean) =>
     setThreadFollowing(thread.id, following)
       .then(() => replace({ ...thread, viewer: thread.viewer ? { ...thread.viewer, following } : thread.viewer }))
-      .catch((cause) => toast.error(messageOf(cause, 'That didn’t work. Try again.')));
+      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t work. Try again.')));
 
   const remove = (comment: PostComment, thread: PostThread) =>
     deleteComment(comment.id)
@@ -222,12 +240,12 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
           onCount?.(-1);
         }
       })
-      .catch((cause) => toast.error(messageOf(cause, 'The comment couldn’t be deleted.')));
+      .catch((cause) => lazyToast.error(messageOf(cause, 'The comment couldn’t be deleted.')));
 
   const showAllReplies = (thread: PostThread) =>
     loadReplies(thread.id)
       .then((replies) => replace({ ...thread, replies }))
-      .catch(() => toast.error('The replies couldn’t be loaded.'));
+      .catch(() => lazyToast.error('The replies couldn’t be loaded.'));
 
   /** A thread started elsewhere on the page, such as a suggestion from a copy. */
   const prepend = (thread: PostThread) => {
@@ -352,7 +370,9 @@ export function ThreadList({ state, onReply }: { state: ThreadsState; onReply: (
         </ol>
       ) : null}
       {reporting ? (
-        <ReportDialog postId={state.postId} commentId={reporting} onClose={() => setReporting(null)} />
+        <Suspense fallback={null}>
+          <ReportDialog postId={state.postId} commentId={reporting} onClose={() => setReporting(null)} />
+        </Suspense>
       ) : null}
       {sameAsFor ? (
         <SameAsForm
@@ -543,7 +563,7 @@ function OfferedChangeDecision({ thread, state }: { thread: PostThread; state: T
         setStep('review');
       },
       (cause) => {
-        toast.error(messageOf(cause, 'The change couldn’t be read just now. Try again.'));
+        lazyToast.error(messageOf(cause, 'The change couldn’t be read just now. Try again.'));
         setStep('idle');
       },
     );
@@ -684,7 +704,7 @@ function Comment({
           )}
         </p>
         <div className="mt-0.5 text-content-primary">
-          <CommentMarkdown text={comment.body} goTo={goTo} />
+          <CommentBody text={comment.body} goTo={goTo} />
         </div>
         {extra}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-content-tertiary">

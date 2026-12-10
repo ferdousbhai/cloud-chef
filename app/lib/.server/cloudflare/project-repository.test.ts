@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { fakeArtifacts } from '~/test/fake-artifacts';
-import { crc32 } from './zip-archive';
+import { crc32 } from '~/lib/zip-archive';
 import { updateRemoteRef, ZERO_OID } from './repository-wire';
 import {
   filesMatchTree,

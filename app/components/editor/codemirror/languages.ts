@@ -2,13 +2,6 @@ import { LanguageDescription } from '@codemirror/language';
 
 const supportedLanguages = [
   LanguageDescription.of({
-    name: 'VUE',
-    extensions: ['vue'],
-    load() {
-      return import('@codemirror/lang-vue').then((module) => module.vue());
-    },
-  }),
-  LanguageDescription.of({
     name: 'TS',
     extensions: ['ts'],
     load() {
@@ -51,20 +44,6 @@ const supportedLanguages = [
     },
   }),
   LanguageDescription.of({
-    name: 'SASS',
-    extensions: ['sass'],
-    load() {
-      return import('@codemirror/lang-sass').then((module) => module.sass({ indented: true }));
-    },
-  }),
-  LanguageDescription.of({
-    name: 'SCSS',
-    extensions: ['scss'],
-    load() {
-      return import('@codemirror/lang-sass').then((module) => module.sass({ indented: false }));
-    },
-  }),
-  LanguageDescription.of({
     name: 'JSON',
     extensions: ['json'],
     load() {
@@ -76,27 +55,6 @@ const supportedLanguages = [
     extensions: ['md'],
     load() {
       return import('@codemirror/lang-markdown').then((module) => module.markdown());
-    },
-  }),
-  LanguageDescription.of({
-    name: 'Wasm',
-    extensions: ['wat'],
-    load() {
-      return import('@codemirror/lang-wast').then((module) => module.wast());
-    },
-  }),
-  LanguageDescription.of({
-    name: 'Python',
-    extensions: ['py'],
-    load() {
-      return import('@codemirror/lang-python').then((module) => module.python());
-    },
-  }),
-  LanguageDescription.of({
-    name: 'C++',
-    extensions: ['cpp'],
-    load() {
-      return import('@codemirror/lang-cpp').then((module) => module.cpp());
     },
   }),
 ];

@@ -21,7 +21,7 @@ import {
   type AccessibleProject,
 } from '~/lib/cloudflare/data/org-projects.server';
 import { findMembership } from '~/lib/cloudflare/data/organization-access.server';
-import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repository';
+import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repo-name';
 import { registerGitHubImport } from './projects';
 import { deploymentOfCommit, latestDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 import { answeringOrganizationErrors } from './signed-in';
@@ -73,18 +73,20 @@ export async function runtimeOpenProjectAction(args: {
     return opened;
   }
   const { project, identity, connection } = opened;
+  const [member, collaborator] = await Promise.all([
+    memberIdentity(args.env.DB, identity.userId),
+    publishesAsCollaborator(args.env.DB, project, connection.orgId, [identity.userId]),
+  ]);
   const answer = {
     orgProjectId: project.id,
     name: project.name,
     repo: project.repo,
     defaultBranch: project.defaultBranch,
     role: project.role,
-    member: await memberIdentity(args.env.DB, identity.userId),
+    member,
     createdFrom: project.createdFrom,
     // Added to someone else's project: what they publish is held to what it already has, and whose it is.
-    addedTo: (await publishesAsCollaborator(args.env.DB, project, connection.orgId, [identity.userId]))
-      ? ((await projectOwnerName(args.env.DB, project.id)) ?? '')
-      : null,
+    addedTo: collaborator ? ((await projectOwnerName(args.env.DB, project.id)) ?? '') : null,
   };
   if (project.repo !== null || project.role !== 'edit') {
     return json(answer, 200);

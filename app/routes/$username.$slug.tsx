@@ -3,6 +3,7 @@ import { MemberPost, PostNotShown, PostPage } from '~/components/showcase/PostPa
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
 import { loadPostPage } from '~/lib/showcase-loaders';
 import { createPublicPageHead } from '~/lib/social-meta';
+import showcaseStyles from '~/styles/showcase.css?url';
 
 /**
  * A project's post at its own address, `/<owner>/<slug>` (its clone address without `.git`). A public project's is
@@ -26,7 +27,7 @@ export const Route = createFileRoute('/$username/$slug')({
   },
   head: ({ loaderData, params }) => {
     if (!loaderData) {
-      return {};
+      return { links: [{ rel: 'stylesheet', href: showcaseStyles }] };
     }
     const { post, project } = loaderData;
     const path = `/${params.username}/${params.slug}`;

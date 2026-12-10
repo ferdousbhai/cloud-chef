@@ -9,6 +9,15 @@
  * from the package so the subset gate behaves identically.
  */
 @font-face {
+  font-family: 'Geist Mono Fallback';
+  src: local('SF Mono'), local('Menlo'), local('Consolas'), local('DejaVu Sans Mono'), local('Liberation Mono');
+  size-adjust: 100%;
+  ascent-override: 95%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
+@font-face {
   font-family: 'Geist Mono Variable';
   font-style: normal;
   font-display: swap;

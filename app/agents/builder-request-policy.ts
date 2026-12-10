@@ -1,6 +1,4 @@
 import { transcriptIdentitySchema, type TranscriptIdentity } from 'cloudchef-agent/transcript';
-import { MAX_USER_MESSAGE_CHARACTERS } from 'cloudchef-agent/context-limits';
-import type { UIMessage } from 'ai';
 import {
   builderModelIdSchema,
   builderReasoningLevelSchema,
@@ -174,19 +172,4 @@ export function requireBuilderTranscriptIdentity(
     throw new Response('Transcript identity does not match this agent', { status: 409 });
   }
   return result.data;
-}
-
-/** Keep direct Agent clients from persisting prompt text beyond the product's supported input size. */
-export function boundBuilderMessageForPersistence(message: UIMessage): UIMessage {
-  if (message.role !== 'user') {
-    return message;
-  }
-  return {
-    ...message,
-    parts: message.parts.map((part) =>
-      part.type === 'text' && part.text.length > MAX_USER_MESSAGE_CHARACTERS
-        ? { ...part, text: part.text.slice(0, MAX_USER_MESSAGE_CHARACTERS) }
-        : part,
-    ),
-  };
 }

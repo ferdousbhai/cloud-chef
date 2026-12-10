@@ -1,35 +1,36 @@
+import type { Options as ReactMarkdownOptions } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
-import type { PluggableList } from 'unified';
 import rehypeSanitize, { defaultSchema, type Options as RehypeSanitizeOptions } from 'rehype-sanitize';
-import { visit } from 'unist-util-visit';
-import type { Node as UnistNode } from 'unist';
 import { allowedHTMLElements } from 'cloudchef-agent/allowed-html-elements';
 
-type HtmlNode = UnistNode & {
-  type: 'html';
+type MarkdownNode = {
+  type: string;
   value?: string;
+  children?: MarkdownNode[];
 };
 
-function isHtmlNode(node: UnistNode): node is HtmlNode {
-  return node.type === 'html';
+function rewriteThinkTags(node: MarkdownNode): void {
+  if (node.type === 'html' && node.value !== undefined) {
+    if (node.value.startsWith('<think>')) {
+      node.value = `<div class="__cloudchefThought__">${node.value.slice(7)}`;
+      return;
+    }
+    if (node.value.startsWith('</think>')) {
+      node.value = `</div>${node.value.slice(8)}`;
+      return;
+    }
+  }
+  if (node.children) {
+    for (const child of node.children) {
+      rewriteThinkTags(child);
+    }
+  }
 }
 
 function remarkThinkRawContent() {
-  return (tree: UnistNode) => {
-    visit(tree, (node: UnistNode) => {
-      if (isHtmlNode(node) && node.value?.startsWith('<think>')) {
-        const cleanedContent = node.value.slice(7);
-        node.value = `<div class="__cloudchefThought__">${cleanedContent}`;
-
-        return;
-      }
-
-      if (isHtmlNode(node) && node.value?.startsWith('</think>')) {
-        const cleanedContent = node.value.slice(8);
-        node.value = `</div>${cleanedContent}`;
-      }
-    });
+  return (tree: MarkdownNode) => {
+    rewriteThinkTags(tree);
   };
 }
 
@@ -43,7 +44,13 @@ const rehypeSanitizeOptions: RehypeSanitizeOptions = {
   strip: [],
 };
 
-export const markdownRemarkPlugins: PluggableList = [remarkThinkRawContent, remarkGfm];
+export const markdownRemarkPlugins: NonNullable<ReactMarkdownOptions['remarkPlugins']> = [
+  remarkThinkRawContent,
+  remarkGfm,
+];
 
 // rehypeRaw parses untrusted model/user HTML, so sanitization must remain the final rehype transform.
-export const markdownRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, rehypeSanitizeOptions]];
+export const markdownRehypePlugins: NonNullable<ReactMarkdownOptions['rehypePlugins']> = [
+  rehypeRaw,
+  [rehypeSanitize, rehypeSanitizeOptions],
+];

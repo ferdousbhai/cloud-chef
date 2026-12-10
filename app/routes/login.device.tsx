@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { createFileRoute } from '@tanstack/react-router';
-import { z } from 'zod';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { BrandLink } from '~/components/BrandLink';
 import { SignInPrompt } from '~/components/SignInPrompt';
@@ -9,22 +9,20 @@ import { authClient } from '~/lib/auth-client';
 import { getJson, messageOf, postJson } from '~/lib/json-request';
 import { createPrivatePageHead } from '~/lib/social-meta';
 
-const searchSchema = z.object({ code: z.string().max(20).optional().catch(undefined) });
-const describedSchema = z.object({ label: z.string() });
-
 /**
  * Where `cloudchef auth login` sends the person: they check the code it shows and let it in, and it gets a
  * command-line token of theirs, which they can remove in Settings.
  */
 export const Route = createFileRoute('/login/device')({
-  validateSearch: searchSchema,
   head: () => createPrivatePageHead('Sign in the command line | CloudChef', 'Let the cloudchef command line in.'),
   component: DeviceLogin,
 });
 
 function DeviceLogin() {
   const { data: session, isPending } = authClient.useSession();
-  const { code } = Route.useSearch();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const rawCode = new URLSearchParams(searchStr).get('code');
+  const code = rawCode !== null && rawCode.length <= 20 ? rawCode : undefined;
   if (isPending) {
     return <Loading message="Checking your session…" />;
   }
@@ -50,7 +48,7 @@ function Approve({ initialCode }: { initialCode: string }) {
       return undefined;
     }
     let canceled = false;
-    getJson(`/api/command-line/login/describe?code=${encodeURIComponent(initialCode)}`, describedSchema)
+    getJson(`/api/command-line/login/describe?code=${encodeURIComponent(initialCode)}`, z.object({ label: z.string() }))
       .then((described) => {
         if (!canceled) {
           setLabel(described.label);

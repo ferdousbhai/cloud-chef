@@ -1,209 +1,170 @@
-/*
+@layer components {
+  /*
  * Showcase pages and the feed: a person's page, posts, Explore. The pictures carry the page, so the chrome around
  * them stays quiet: thin rules, soft surfaces, and the accent only on what was liked.
  */
 
-.showcase-page {
-  --showcase-surface: var(--cc-background-secondary);
-  --showcase-rule: var(--cc-border-transparent);
-  --showcase-liked: rgb(225, 48, 88);
-  background: var(--cc-background-primary);
-  color: var(--cc-content-primary);
-}
-
-html.dark .showcase-page {
-  --showcase-liked: rgb(255, 92, 128);
-}
-
-.showcase-avatar {
-  background: color-mix(in srgb, var(--cc-accent) 18%, var(--cc-background-secondary));
-  color: var(--cc-content-accent);
-  box-shadow: 0 0 0 1px var(--cc-border-transparent);
-}
-
-/* A post with no picture yet: its name on a soft field made from the accent, never an empty box. */
-.showcase-placeholder {
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--cc-accent) 26%, transparent), transparent 60%),
-    radial-gradient(
-      110% 90% at 100% 100%,
-      color-mix(in srgb, var(--cc-content-link) 22%, transparent),
-      transparent 60%
-    ),
-    var(--cc-background-tertiary);
-}
-
-.showcase-card {
-  background: var(--showcase-surface);
-  border: 1px solid var(--showcase-rule);
-  border-radius: var(--cc-radius-lg);
-}
-
-.showcase-tile {
-  border-radius: var(--cc-radius);
-  background: var(--cc-background-tertiary);
-}
-
-.showcase-tile__veil {
-  background: linear-gradient(to top, rgb(0 0 0 / 0.58), rgb(0 0 0 / 0.12) 34%, rgb(0 0 0 / 0) 50%);
-}
-
-.showcase-tile__counts {
-  background: rgb(0 0 0 / 0.36);
-  opacity: 0;
-  transition: opacity var(--cc-duration-fade, 150ms) var(--cc-ease, ease);
-}
-
-.showcase-tile:hover .showcase-tile__counts,
-.showcase-tile:focus-visible .showcase-tile__counts {
-  opacity: 1;
-}
-
-.showcase-icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  border-radius: 999px;
-  color: var(--cc-content-primary);
-  transition:
-    transform 120ms var(--cc-ease, ease),
-    background-color 120ms var(--cc-ease, ease);
-}
-
-.showcase-icon-button:hover {
-  background: color-mix(in srgb, var(--cc-content-primary) 8%, transparent);
-}
-
-.showcase-icon-button:active {
-  transform: scale(0.92);
-}
-
-.showcase-icon-button:focus-visible {
-  outline: 2px solid var(--cc-accent);
-  outline-offset: 1px;
-}
-
-.showcase-liked {
-  color: var(--showcase-liked);
-}
-
-@keyframes showcase-pop {
-  0% {
-    transform: scale(1);
+  .showcase-page {
+    --showcase-surface: var(--cc-background-secondary);
+    --showcase-rule: var(--cc-border-transparent);
+    --showcase-liked: rgb(225, 48, 88);
+    background: var(--cc-background-primary);
+    color: var(--cc-content-primary);
   }
-  40% {
-    transform: scale(1.28);
+
+  html.dark .showcase-page {
+    --showcase-liked: rgb(255, 92, 128);
   }
-  100% {
-    transform: scale(1);
+
+  .showcase-avatar {
+    background: color-mix(in srgb, var(--cc-accent) 18%, var(--cc-background-secondary));
+    color: var(--cc-content-accent);
+    box-shadow: 0 0 0 1px var(--cc-border-transparent);
   }
-}
 
-.showcase-liked svg {
-  animation: showcase-pop 260ms var(--cc-ease, ease);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .showcase-liked svg {
-    animation: none;
+  /* A post with no picture yet: its name on a soft field made from the accent, never an empty box. */
+  .showcase-placeholder {
+    background:
+      radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--cc-accent) 26%, transparent), transparent 60%),
+      radial-gradient(
+        110% 90% at 100% 100%,
+        color-mix(in srgb, var(--cc-content-link) 22%, transparent),
+        transparent 60%
+      ),
+      var(--cc-background-tertiary);
   }
-}
 
-.showcase-chip {
-  border: 1px solid var(--showcase-rule);
-  border-radius: 999px;
-  color: var(--cc-content-secondary);
-}
-
-/* A clip's tap mark (ReelPlayer): a ring where something was pressed, pulsing once as it appears. */
-.reel-tap {
-  width: 2.75rem;
-  height: 2.75rem;
-  margin: -1.375rem 0 0 -1.375rem;
-  border: 3px solid rgb(255 255 255 / 0.95);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.18);
-  box-shadow:
-    0 0 0 2px rgb(0 0 0 / 0.35),
-    0 4px 14px rgb(0 0 0 / 0.35);
-  opacity: 0;
-  transform: scale(0.6);
-  transition:
-    opacity 120ms ease-out,
-    transform 260ms ease-out;
-}
-
-.reel-tap[data-shown='true'] {
-  opacity: 1;
-  transform: scale(1);
-  animation: reel-tap-pulse 900ms ease-out;
-}
-
-@keyframes reel-tap-pulse {
-  0% {
-    box-shadow:
-      0 0 0 0 rgb(255 255 255 / 0.6),
-      0 4px 14px rgb(0 0 0 / 0.35);
+  .showcase-card {
+    background: var(--showcase-surface);
+    border: 1px solid var(--showcase-rule);
+    border-radius: var(--cc-radius-lg);
   }
-  100% {
-    box-shadow:
-      0 0 0 18px rgb(255 255 255 / 0),
-      0 4px 14px rgb(0 0 0 / 0.35);
+
+  .showcase-grid > li:nth-child(n + 7) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 240px;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .reel-tap,
-  .reel-tap[data-shown='true'] {
-    animation: none;
-    transition: none;
-    transform: none;
+  .showcase-tile {
+    border-radius: var(--cc-radius);
+    background: var(--cc-background-tertiary);
   }
-}
 
-/* CloudChef answering in a comment thread: three dots that rise and brighten in turn. */
-.showcase-working {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 1rem;
-}
-
-.showcase-working > span {
-  width: 5px;
-  height: 5px;
-  border-radius: 9999px;
-  background: var(--cc-content-link);
-  opacity: 0.35;
-  animation: showcase-working-dot 1.2s ease-in-out infinite;
-}
-
-.showcase-working > span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.showcase-working > span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-@keyframes showcase-working-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0);
+  .showcase-tile__veil {
+    background: linear-gradient(to top, rgb(0 0 0 / 0.58), rgb(0 0 0 / 0.12) 34%, rgb(0 0 0 / 0) 50%);
   }
-  30% {
+
+  .showcase-tile__counts {
+    background: rgb(0 0 0 / 0.36);
+    opacity: 0;
+    transition: opacity var(--cc-duration-fade, 150ms) var(--cc-ease, ease);
+  }
+
+  .showcase-tile:hover .showcase-tile__counts,
+  .showcase-tile:focus-visible .showcase-tile__counts {
     opacity: 1;
-    transform: translateY(-3px);
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
+  .showcase-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    border-radius: 999px;
+    color: var(--cc-content-primary);
+    transition:
+      transform 120ms var(--cc-ease, ease),
+      background-color 120ms var(--cc-ease, ease);
+  }
+
+  .showcase-icon-button:hover {
+    background: color-mix(in srgb, var(--cc-content-primary) 8%, transparent);
+  }
+
+  .showcase-icon-button:active {
+    transform: scale(0.92);
+  }
+
+  .showcase-icon-button:focus-visible {
+    outline: 2px solid var(--cc-accent);
+    outline-offset: 1px;
+  }
+
+  .showcase-liked {
+    color: var(--showcase-liked);
+  }
+
+  @keyframes showcase-pop {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.28);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  .showcase-liked svg {
+    animation: showcase-pop 260ms var(--cc-ease, ease);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .showcase-liked svg {
+      animation: none;
+    }
+  }
+
+  .showcase-chip {
+    border: 1px solid var(--showcase-rule);
+    border-radius: 999px;
+    color: var(--cc-content-secondary);
+  }
+
+  /* CloudChef answering in a comment thread: three dots that rise and brighten in turn. */
+  .showcase-working {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 1rem;
+  }
+
   .showcase-working > span {
-    animation: none;
-    opacity: 0.6;
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--cc-content-link);
+    opacity: 0.35;
+    animation: showcase-working-dot 1.2s ease-in-out infinite;
+  }
+
+  .showcase-working > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .showcase-working > span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  @keyframes showcase-working-dot {
+    0%,
+    60%,
+    100% {
+      opacity: 0.35;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-3px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .showcase-working > span {
+      animation: none;
+      opacity: 0.6;
+    }
   }
 }

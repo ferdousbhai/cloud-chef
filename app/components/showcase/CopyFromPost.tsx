@@ -1,11 +1,12 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@ui/Button';
-import { Modal } from '@ui/Modal';
 import { TextInput } from '@ui/TextInput';
 import { messageOf } from '~/lib/json-request';
 import { waitForCopy } from '~/lib/showcase-api';
 import { useShowcaseViewer } from './ViewerContext';
+
+const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
 
 const LazyCopyProjectDialog = lazy(() =>
   import('~/components/projects/CopyProjectDialog.client').then((module) => ({ default: module.CopyProjectDialog })),
@@ -97,50 +98,54 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
   };
   if (state === 'waiting') {
     return (
-      <Modal onClose={onClose} title="Your copy is waiting">
-        <div className="grid gap-2 text-sm text-content-secondary">
-          <p>
-            CloudChef makes <span className="font-medium text-content-primary">{name.trim() || project.name}</span> for
-            you as soon as you have an account to build in. Connect a Cloudflare account to get one; your copy is made
-            when you come back.
-          </p>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <Button variant="neutral" onClick={onClose}>
-            Later
-          </Button>
-          <Suspense fallback={null}>
-            <ConnectCloudflareButton />
-          </Suspense>
-        </div>
-      </Modal>
+      <Suspense fallback={null}>
+        <Modal onClose={onClose} title="Your copy is waiting">
+          <div className="grid gap-2 text-sm text-content-secondary">
+            <p>
+              CloudChef makes <span className="font-medium text-content-primary">{name.trim() || project.name}</span>{' '}
+              for you as soon as you have an account to build in. Connect a Cloudflare account to get one; your copy is
+              made when you come back.
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+            <Button variant="neutral" onClick={onClose}>
+              Later
+            </Button>
+            <Suspense fallback={null}>
+              <ConnectCloudflareButton />
+            </Suspense>
+          </div>
+        </Modal>
+      </Suspense>
     );
   }
   return (
-    <Modal onClose={onClose} title="Make a copy" description={project.name}>
-      <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
-        <p className="text-content-secondary">
-          You don’t have an account to build in yet. CloudChef can keep your copy waiting and make it, with all its
-          history, as soon as you have one.
-        </p>
-        <label className="grid gap-1">
-          <span className="font-medium text-content-primary">Name of your copy</span>
-          <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        {error ? (
-          <p role="alert" className="text-content-error wrap-anywhere">
-            {error}
+    <Suspense fallback={null}>
+      <Modal onClose={onClose} title="Make a copy" description={project.name}>
+        <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
+          <p className="text-content-secondary">
+            You don’t have an account to build in yet. CloudChef can keep your copy waiting and make it, with all its
+            history, as soon as you have one.
           </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="neutral" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={state === 'saving'} disabled={name.trim() === ''}>
-            Keep my copy waiting
-          </Button>
-        </div>
-      </form>
-    </Modal>
+          <label className="grid gap-1">
+            <span className="font-medium text-content-primary">Name of your copy</span>
+            <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          {error ? (
+            <p role="alert" className="text-content-error wrap-anywhere">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button variant="neutral" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={state === 'saving'} disabled={name.trim() === ''}>
+              Keep my copy waiting
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </Suspense>
   );
 }

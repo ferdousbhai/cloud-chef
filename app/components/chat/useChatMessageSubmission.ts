@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { formatDistanceStrict } from 'date-fns';
+import { formatDistanceStrict } from '~/lib/dates';
 import { toast } from 'sonner';
 import type { CloudChefMessage } from 'cloudchef-agent/ai-compat';
 import { createScopedLogger } from 'cloudchef-agent/utils/logger';

@@ -5,7 +5,8 @@ import {
   type RuntimeConnectionEnv,
   type RuntimeConnectionIdentity,
 } from './cloudflare-api-runtime-identity';
-import { importedProjectRepo, type ProjectRepositories, type RepositoryAuthor } from './project-repository';
+import { importedProjectRepo } from './project-repo-name';
+import type { ProjectRepositories, RepositoryAuthor } from './project-repository';
 import { postRuntimeRoute } from './user-workspace-cloudflare-credential';
 import type { ReelBundle } from '~/lib/reel';
 

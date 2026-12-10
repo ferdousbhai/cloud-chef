@@ -3,28 +3,15 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserRuntimeRequestError } from './client';
+import { UserRuntimeRequestError } from './runtime-error';
 import { useAllConversationsState } from './data-hooks';
 import { queryClient as collectionQueryClient } from '~/lib/stores/reactQueryClient';
 
 const executeDataOperation = vi.hoisted(() => vi.fn());
 
-vi.mock('./client', () => {
-  class UserRuntimeRequestError extends Error {
-    constructor(
-      message: string,
-      readonly status: number | undefined,
-      readonly retryable: boolean,
-    ) {
-      super(message);
-    }
-  }
-
-  return {
-    UserRuntimeRequestError,
-    executeDataOperation,
-  };
-});
+vi.mock('./client', () => ({
+  executeDataOperation,
+}));
 
 function useSubchatHistoryError() {
   return useAllConversationsState({ workspaceId: 'error-chat', sessionId: 'error-user' }).error;

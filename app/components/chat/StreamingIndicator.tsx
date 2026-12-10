@@ -1,5 +1,3 @@
-import { motion } from 'motion/react';
-import { cubicEasingFn } from '~/utils/easings';
 import { isStreamStatusActive, type StreamStatus } from '~/lib/common/types';
 import { useStore } from '@nanostores/react';
 import { chatStore } from '~/lib/stores/workspaceId';
@@ -84,13 +82,7 @@ export default function StreamingIndicator(props: StreamingIndicatorProps) {
     streamStatus === 'error' ? 'Resend' : aborted && streamStatus === 'ready' ? 'Try again' : undefined;
 
   return (
-    <motion.div
-      className="mb-2 mt-1 w-full max-w-chat"
-      initial={{ translateY: '100%' }}
-      animate={{ translateY: '0%' }}
-      exit={{ translateY: '100%' }}
-      transition={{ duration: 0.5, ease: cubicEasingFn }}
-    >
+    <div className="mb-2 mt-1 w-full max-w-chat">
       <div
         data-streaming-indicator-stream-status={streamStatus}
         className="z-prompt relative mx-auto w-full max-w-chat"
@@ -120,6 +112,6 @@ export default function StreamingIndicator(props: StreamingIndicatorProps) {
           )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

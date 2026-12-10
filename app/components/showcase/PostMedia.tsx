@@ -1,6 +1,6 @@
-import { PlayIcon } from '@radix-ui/react-icons';
+import { PlayIcon } from '~/components/ui/inline-icons';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { reelTimelineSchema, type PostReel, type ReelTimeline } from '~/lib/reel';
+import type { PostReel, ReelTimeline } from '~/lib/reel';
 import type { PostView } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 
@@ -39,6 +39,7 @@ export function PostMedia({
           width={picture.width}
           height={picture.height}
           loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : undefined}
           decoding="async"
           className="block size-full object-cover object-top"
         />
@@ -56,6 +57,7 @@ export function PostMedia({
         width={picture.width}
         height={picture.height}
         loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : undefined}
         decoding="async"
         className={classNames(
           'block size-full',
@@ -105,6 +107,7 @@ function PostReelView({
       width={reel.poster.width}
       height={reel.poster.height}
       loading={priority ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : undefined}
       decoding="async"
       className="block size-full object-contain"
     />
@@ -174,6 +177,7 @@ async function readTimeline(url: string): Promise<ReelTimeline | null> {
   if (!response.ok) {
     return null;
   }
+  const { reelTimelineSchema } = await import('~/lib/reel');
   const parsed = reelTimelineSchema.safeParse(await response.json());
   return parsed.success ? parsed.data : null;
 }

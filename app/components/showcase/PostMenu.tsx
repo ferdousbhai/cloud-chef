@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { toast } from 'sonner';
+import { lazy, Suspense, useState } from 'react';
 import {
   DotsHorizontalIcon,
   ExclamationTriangleIcon,
@@ -10,11 +9,15 @@ import {
   TrashIcon,
 } from '@radix-ui/react-icons';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
+import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
 import { removeReel, setPostShown } from '~/lib/showcase-api';
 import type { PostView } from '~/lib/showcase';
-import { CaptionDialog, DeletePostDialog, ReportDialog } from './PostDialogs';
 import { useShowcaseViewer } from './ViewerContext';
+
+const CaptionDialog = lazy(() => import('./PostDialogs').then((module) => ({ default: module.CaptionDialog })));
+const DeletePostDialog = lazy(() => import('./PostDialogs').then((module) => ({ default: module.DeletePostDialog })));
+const ReportDialog = lazy(() => import('./PostDialogs').then((module) => ({ default: module.ReportDialog })));
 
 type Dialog = 'caption' | 'delete' | 'report' | null;
 
@@ -45,25 +48,25 @@ export function PostMenu({
   const copyLink = () => {
     void navigator.clipboard
       .writeText(new URL(post.path, window.location.origin).toString())
-      .then(() => toast.success('Link copied.'))
-      .catch(() => toast.error('The link couldn’t be copied.'));
+      .then(() => lazyToast.success('Link copied.'))
+      .catch(() => lazyToast.error('The link couldn’t be copied.'));
   };
   const hide = () => {
     setPostShown(post.id, false)
       .then(() => {
-        toast.success(`${post.title} is hidden from your page. Show it again from your page.`);
+        lazyToast.success(`${post.title} is hidden from your page. Show it again from your page.`);
         onGone();
       })
-      .catch((error) => toast.error(messageOf(error, 'The post couldn’t be hidden. Try again.')));
+      .catch((error) => lazyToast.error(messageOf(error, 'The post couldn’t be hidden. Try again.')));
   };
 
   const takeOffClip = () => {
     removeReel(post.id)
       .then(() => {
-        toast.success('The clip is off your post. Its picture stays.');
+        lazyToast.success('The clip is off your post. Its picture stays.');
         onReelRemoved?.();
       })
-      .catch((error) => toast.error(messageOf(error, 'The clip couldn’t be removed. Try again.')));
+      .catch((error) => lazyToast.error(messageOf(error, 'The clip couldn’t be removed. Try again.')));
   };
 
   return (
@@ -115,29 +118,37 @@ export function PostMenu({
         )}
       </Menu>
       {dialog === 'caption' ? (
-        <CaptionDialog
-          postId={post.id}
-          caption={post.caption}
-          onSaved={(caption) => {
-            setDialog(null);
-            onCaption(caption);
-          }}
-          onClose={() => setDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <CaptionDialog
+            postId={post.id}
+            caption={post.caption}
+            onSaved={(caption) => {
+              setDialog(null);
+              onCaption(caption);
+            }}
+            onClose={() => setDialog(null)}
+          />
+        </Suspense>
       ) : null}
       {dialog === 'delete' ? (
-        <DeletePostDialog
-          postId={post.id}
-          title={post.title}
-          onDeleted={() => {
-            setDialog(null);
-            toast.success('The post is deleted.');
-            onGone();
-          }}
-          onClose={() => setDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <DeletePostDialog
+            postId={post.id}
+            title={post.title}
+            onDeleted={() => {
+              setDialog(null);
+              lazyToast.success('The post is deleted.');
+              onGone();
+            }}
+            onClose={() => setDialog(null)}
+          />
+        </Suspense>
       ) : null}
-      {dialog === 'report' ? <ReportDialog postId={post.id} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'report' ? (
+        <Suspense fallback={null}>
+          <ReportDialog postId={post.id} onClose={() => setDialog(null)} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

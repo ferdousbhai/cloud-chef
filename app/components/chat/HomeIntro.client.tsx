@@ -28,7 +28,7 @@ export function HomeIntro({
   homepage = false,
   children,
 }: HomeIntroProps) {
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session } = authClient.useSession();
   // Someone added to projects in another person's account starts no new app there.
   const projectsOnly = homepage && session?.context ? !session.context.draftsAllowed : false;
   return (
@@ -36,7 +36,7 @@ export function HomeIntro({
       <section className="cloudchef-home-copy min-w-0" aria-labelledby="intro">
         <div className="cloudchef-home-hero">
           <div className="min-w-0">
-            <HomeHeroCopy headingId="intro" pitch={homepage && !isPending && !session} />
+            <HomeHeroCopy headingId="intro" pitch={homepage && !session} />
 
             {projectsOnly ? (
               <div className="cloudchef-home-composer-stack" role="status">

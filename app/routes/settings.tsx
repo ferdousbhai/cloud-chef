@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { authClient } from '~/lib/auth-client';
 import { ClientSettingsContent } from '~/components/ClientRouteComponents';
 import { createPrivatePageHead } from '~/lib/social-meta';
@@ -11,16 +11,11 @@ import {
   CLOUDFLARE_CONNECT_MESSAGE_PARAM,
   cloudflareConnectMessageText,
 } from '~/lib/cloudflare/authorization-recovery';
-import { z } from 'zod';
-
-const settingsSearchSchema = z.object({
-  [CLOUDFLARE_AUTHORIZATION_ERROR_PARAM]: z.string().optional().catch(undefined),
-  [CLOUDFLARE_CONNECT_MESSAGE_PARAM]: z.string().optional().catch(undefined),
-});
+import settingsStyles from '~/styles/settings.css?url';
 
 export const Route = createFileRoute('/settings')({
-  validateSearch: (search: Record<string, unknown>) => settingsSearchSchema.parse(search),
-  head: () => createPrivatePageHead('Settings | CloudChef', 'Manage your CloudChef and Cloudflare connection.'),
+  head: () =>
+    createPrivatePageHead('Settings | CloudChef', 'Manage your CloudChef and Cloudflare connection.', [settingsStyles]),
   component: Settings,
 });
 
@@ -28,13 +23,14 @@ function Settings() {
   // Settings is where someone signed in without a Cloudflare account creates an organization or
   // connects one, so it opens for any session, not only one with an account to build in.
   const { data: session, isPending } = authClient.useSession();
-  const search = Route.useSearch();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const params = new URLSearchParams(searchStr);
+  const cloudflareMessage = params.get(CLOUDFLARE_CONNECT_MESSAGE_PARAM);
+  const cloudflareAuthorization = params.get(CLOUDFLARE_AUTHORIZATION_ERROR_PARAM);
   // The URL names a code; only CloudChef's own text for it is shown.
   const authorizationError =
-    (search.cloudflare_message ? cloudflareConnectMessageText(search.cloudflare_message) : null) ??
-    (search.cloudflare_authorization === CLOUDFLARE_AUTHORIZATION_ERROR_VALUE
-      ? CLOUDFLARE_AUTHORIZATION_ERROR_MESSAGE
-      : null);
+    (cloudflareMessage ? cloudflareConnectMessageText(cloudflareMessage) : null) ??
+    (cloudflareAuthorization === CLOUDFLARE_AUTHORIZATION_ERROR_VALUE ? CLOUDFLARE_AUTHORIZATION_ERROR_MESSAGE : null);
   return (
     <SettingsRouteView
       authKind={isPending ? 'loading' : session ? 'fullyLoggedIn' : 'unauthenticated'}
