@@ -11,12 +11,13 @@ export const CONTROL_PLANE_TOOLCHAIN = {
   nodeTypesMajor: 26,
 };
 /**
- * Generated apps build inside the user's workspace container, whose stock sandbox image ships
- * Node 22. 22.13 is the floor of the template's toolchain (ESLint). Node types track the same
- * major so scripts cannot compile against APIs the container lacks.
+ * Generated apps build inside the workspace container, whose base snapshot ships Node 26.14.0,
+ * and may also be checked out and built locally. 22.23.0 is the floor of the template's
+ * toolchain (cf 1.0.0 requires ^22.23.0 || ^24.22.0 || ^26.12.0). Node types stay on major 22
+ * so scripts remain compatible with any Node version satisfying the engine floor.
  */
 export const GENERATED_APP_TOOLCHAIN = {
-  nodeEngine: ">=22.13.0",
+  nodeEngine: ">=22.23.0",
   nodeTypesMajor: 22,
 };
 export const REQUIRED_PNPM_VERSION = "12.28.0";

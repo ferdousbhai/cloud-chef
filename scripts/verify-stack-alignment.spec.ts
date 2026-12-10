@@ -124,9 +124,9 @@ describe('stack alignment verification helpers', () => {
     ]);
   });
 
-  it("pins generated apps to the workspace container's Node 22", () => {
+  it('pins generated apps to the generated-app Node 22 floor', () => {
     const generatedApp = {
-      engines: { node: '>=22.13.0' },
+      engines: { node: '>=22.23.0' },
       packageManager: 'pnpm@12.28.0',
       devDependencies: { '@types/node': '^22.20.0' },
     };
@@ -139,7 +139,7 @@ describe('stack alignment verification helpers', () => {
         GENERATED_APP_TOOLCHAIN,
       ),
     ).toEqual([
-      'template/package.json must set engines.node to >=22.13.0.',
+      'template/package.json must set engines.node to >=22.23.0.',
       'template/package.json must use @types/node ^22.x for the Node 22 toolchain.',
     ]);
   });
