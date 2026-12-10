@@ -14,8 +14,8 @@ and anyone can ask the builder agent about it by mentioning `@cloudchef`.
 What exists today (`migrations/0056_showcase.sql`, `app/lib/cloudflare/data/posts.server.ts`,
 `app/components/showcase/Comments.tsx`):
 
-- `post_comments` is a flat list: body (up to 1,000 characters), `status` (`visible`, `held`, `removed`), time. No
-  replies, no state, no tie to the version of the app it was written about.
+- `post_comments` is a flat list with body (up to 1,000 characters), `status` (`visible`, `held`, `removed`), and time,
+  without replies, state, or a tie to the version of the app it was written about.
 - Commenting needs sign-in and a username, at most 200 a day per person, and comments go through the post report path.
 - `post_commented` notifies the post's author.
 - `posts.commit_sha` is main's commit that is live now. `org_projects.copied_from` records a copy's source, and
@@ -69,22 +69,22 @@ Anyone signed in can mention `@cloudchef` in a thread, in its first comment or i
 picker work on phones and publish it", or "@cloudchef how does this store my list?". The mention is the request; there
 is no button.
 
-- **Whose run it is.** The run is the asker's, always: their space, their model and their usage, in their own
-  Cloudflare account, as if they had typed the message in a chat. Nobody spends anyone else's account.
-- **What it can do.** Someone who can edit the project gets a full run: the agent can read, change and publish the
-  project, and close the thread. Anyone else gets a read-only run: the agent reads the project's code and the live
-  site and answers, but can't change the project, publish it, or close the thread. Threads exist only on public
-  posts, so the code is readable by anyone at its git address.
-- **What it is given.** The thread's first comment, plus the comment that mentioned it. It reads the rest with
+- The run is always the asker's: their space, their model, and their usage, in their own Cloudflare account, as if they
+  had typed the message in a chat. Nobody spends anyone else's account.
+- Someone who can edit the project gets a full run: the agent can read, change, and publish the project, and close the
+  thread. Anyone else gets a read-only run: the agent reads the project's code and the live site and answers, but can't
+  change the project, publish it, or close the thread. Threads exist only on public posts, so the code is readable by
+  anyone at its git address.
+- The run receives the thread's first comment plus the comment that mentioned it, and reads the rest with
   `cloudchef comments show`.
-- **While it works**, the thread shows "CloudChef is working on this", with a link to the chat for the asker.
-- **Its answer.** When the run ends, the agent's final message is posted in the thread as the reply to the comment
-  that mentioned it, shown as "CloudChef, asked by @ferdous", without review: the asker asked in public. A run that
-  fails posts "CloudChef couldn't finish this" with the reason; a run the asker stops posts nothing.
-- **Later mentions** by the same person in the same thread go to the same chat. Messages the asker types in that chat
+- While it works, the thread shows "CloudChef is working on this", with a link to the chat for the asker.
+- When the run ends, the agent's final message is posted in the thread as the reply to the comment that mentioned it,
+  shown as "CloudChef, asked by @ferdous", without review: the asker asked in public. A run that fails posts "CloudChef
+  couldn't finish this" with the reason; a run the asker stops posts nothing.
+- Later mentions by the same person in the same thread go to the same chat. Messages the asker types in that chat
   themselves stay in the chat, as in any chat; only a turn a mention started posts to the thread.
-- **No space yet.** Someone with nowhere to build gets a reply under their mention: "Choose where to build first",
-  linking to it, and nothing runs.
+- Someone with nowhere to build gets a reply under their mention ("Choose where to build first", linking to it) and
+  nothing runs.
 
 ### Where the run happens
 
@@ -93,10 +93,10 @@ may do with the project: edit (the project's members and shares with Can edit, t
 project's roles) or not. It then starts a conversation without the browser, through the same path the browser uses to
 open a chat and send a first message:
 
-- **Can edit**: a chat in the project itself, as when they open it (for a shared project, from the collaborator's own
+- Can edit: a chat in the project itself, as when they open it (for a shared project, from the collaborator's own
   account, as `handleSharedProjectRequest` already does). The chat appears in the project's chat list, named after
   the thread.
-- **Read-only**: a chat in a workspace in the asker's space seeded from the post's public git address at its live
+- Read-only: a chat in a workspace in the asker's space seeded from the post's public git address at its live
   commit, with no remote to push to. No project is created in their list; the chat appears under "Questions", named
   after the thread. The agent can run the code in its own container, as anyone who clones it can.
 
@@ -190,8 +190,8 @@ Following "trust the model": no forced flow, just a command and a few lines of e
 
 ## Data model (control-plane D1)
 
-One migration. `ALTER TABLE … ADD COLUMN` covers `post_comments`, and one new table holds follows of threads.
-`notifications` is rebuilt for its new kinds and a `comment_id` column, copying every row in order, as
+One migration covers the schema: `ALTER TABLE … ADD COLUMN` extends `post_comments`, and a new table holds thread
+follows. `notifications` is rebuilt for its new kinds and a `comment_id` column, copying every row in order, as
 `0059_project_shares.sql` did; nothing references it.
 
 ```sql
@@ -274,20 +274,20 @@ a read-only run.
 Plain words throughout (see the language rule for user text): "open", "on its way", "closed", "Changed in the update
 of Nov 20", "Not planned", "Same as #3". No "issue", "commit" or "merge".
 
-- **Post page, comments**: pinned threads, then open ones by newest activity, then on-its-way ones, then closed ones
+- Post page, comments: pinned threads, then open ones by newest activity, then on-its-way ones, then closed ones
   collapsed to one line each. Each thread shows its number, state, replies (the latest three, plus "Show N more")
   and a reply box. A thread written on an earlier version says "On an earlier version". `#3` and `@username` are
   links.
-- **Thread menu**: Close as changed / not planned / the same as… and Open again (editors, starter); Lock, Pin
+- Thread menu: Close as changed / not planned / the same as… and Open again (editors, starter); Lock, Pin
   (editors); Follow / Mute (anyone signed in); Delete (author, editors); Report (others).
-- **Comment box**: typing `@` offers `@cloudchef` first, then the thread's people. Typing `#` offers the post's
+- Comment box: typing `@` offers `@cloudchef` first, then the thread's people. Typing `#` offers the post's
   threads.
-- **"N copies"** beside the like count opens a list of public copies. On the original's post, the maker of a public
+- "N copies" beside the like count opens a list of public copies. On the original's post, the maker of a public
   copy sees **Suggest a change** under the comment box.
-- **Live app on the post page**: when `site_frameable`, the post shows the live site in a frame, with the screenshot
+- Live app on the post page: when `site_frameable`, the post shows the live site in a frame, with the screenshot
   as its poster until it loads. This is listed as not built in HANDOFF.md, and it belongs here: the app is the post.
-- **Projects home**: a project card shows "N open" when its post has open threads, linking to them.
-- **Chats**: mention-started chats are named after their thread and link back to it; read-only ones are listed under
+- Projects home: a project card shows "N open" when its post has open threads, linking to them.
+- Chats: mention-started chats are named after their thread and link back to it; read-only ones are listed under
   "Questions".
 
 ## Moderation and limits
@@ -341,15 +341,15 @@ close on the first publish after the upgrade.
 
 ## Risks
 
-- **Public pressure on makers**: a busy post's open count can feel like a bug list. Closed threads collapse, "not
+- Public pressure on makers: a busy post's open count can feel like a bug list. Closed threads collapse, "not
   planned" says no plainly, and the starter can close their own thread.
-- **The agent speaks in public for the asker**: its final message goes out without review. It is labelled as
+- The agent speaks in public for the asker: its final message goes out without review. It is labelled as
   CloudChef's, names who asked, and is reported and removed like any comment. The environment tells the agent the
   message is public.
-- **A read-only run on someone else's app**: it runs in the asker's account, on code anyone can already clone, and
+- A read-only run on someone else's app runs in the asker's account, on code anyone can already clone, and
   can't change the project. What it says about the app is public, labelled with who asked.
-- **A mention spends the asker's usage**, sometimes without them watching. The chat is in their list to follow or
+- A mention spends the asker's usage, sometimes without them watching. The chat is in their list to follow or
   Stop.
-- **Suggestions bring in code from a stranger's project**: the original's agent reads and adapts it in the original's
+- Suggestions bring in code from a stranger's project: the original's agent reads and adapts it in the original's
   own workspace and account. It never runs on CloudChef, and the maker sees the result before it goes live, as with
   any chat change.

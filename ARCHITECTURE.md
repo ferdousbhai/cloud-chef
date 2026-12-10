@@ -13,7 +13,7 @@ route or view
 ```
 
 Views render state and forward events. Orchestrators coordinate use cases. Domain policies remain independent of React
-and platform bindings. Repositories and adapters own D1, R2, Durable Object, Workers AI, Sandbox, and HTTP details.
+and platform bindings. Repositories and adapters own D1, R2, Durable Object, Workers AI, Container, and HTTP details.
 Lower layers receive narrow capabilities instead of importing application-wide stores.
 
 ## Account Boundary
@@ -31,7 +31,7 @@ origin-bound capability and communicates directly with that Worker for chat, pro
 operations. Generated-application D1 and R2 resources are created later only when the validated deployment plan
 requires them. Cloudflare meters those resources to the user's account.
 
-Exception, showcase media only: a screenshot of a public project's live site, taken when it is posted or published
+Exception, public-post media only: a screenshot of a public project's live site, taken when it is posted or published
 again, is stored in CloudChef's own R2 and served by CloudChef, and it is taken by Browser Rendering in CloudChef's
 own account, which loads the site's public address as any visitor would. So is a post's clip once its author approved
 it in the chat: pictures of the live site the agent took in the author's own workspace, its timeline, and lines
@@ -44,10 +44,11 @@ deletes its media.
 Each person with a username has a public page at `/<username>`, and each public project one post at its own address,
 `/<owner>/<slug>` (its clone address without `.git`); both and `/explore` are rendered on the server for anyone,
 signed in or not, from `app/lib/showcase-loaders.ts`, and read only what anyone may see (no email, no private
-project, no team name). Following, likes, comments, the feed (`/feed`) and notifications need sign-in
-(`app/server-handlers/showcase.ts`). A post is made or updated only from `recordProductionPublish`'s first record of
-a commit of main going live (`projectPublished` in `app/lib/.server/showcase/jobs.ts`), for a public project; later
-publishes update the one post, moving it up feeds at most once a day, and never undo its author hiding it. Making a
+project, no team name). A private project's post (without pictures) is fetched by the browser only for people who may
+view it (`MemberPost`). Following (including Explore's Following filter), likes, comments, and notifications need
+sign-in (`app/server-handlers/showcase.ts`). A post is made or updated only from `recordProductionPublish`'s first
+record of a commit of main going live (`projectPublished` in `app/lib/.server/showcase/jobs.ts`), for a public project;
+later publishes update the one post, moving it up Explore at most once a day, and never undo its author hiding it. Making a
 project private hides its post and deletes its media. The screenshot is taken from the `cloudchef-showcase` queue by
 Browser Rendering (`BROWSER`), and each posted site is sent to Cloudflare's URL Scanner when
 `URL_SCANNER_ACCOUNT_ID` and `URL_SCANNER_API_TOKEN` are set. Media is `SHOWCASE_MEDIA` (R2), served at
@@ -69,7 +70,7 @@ Approve and Not now (`app/components/chat/ChatReels.tsx`). Approve sends it to
 `/api/cloudflare/runtime-projects/reel` (`app/server-handlers/runtime-reels.ts`), which checks who may change the post
 (its author, or a team project's admin) and every file again before keeping it as `post_media` rows of kinds `reel`,
 `reel_still` and `reel_audio` (`migrations/0058_post_reels.sql`); a new clip replaces the one before and moves the
-post up feeds at most once a day. Remove clip on the post's menu takes it off.
+post up Explore at most once a day. Remove clip on the post's menu takes it off.
 
 ## Runtime Upgrades
 
@@ -96,7 +97,7 @@ runtime of the same generation is not capped, since its member keeps a session m
 The runtime is the source of truth for whether it is busy, since a turn keeps running with no tab open. Every
 `ConversationAgent` records in the runtime's D1 (`runtime_activity`) whether it is working, and for two minutes after it
 stops. Its turn (and the validation it runs) counts from its state; a production publication, an
-approved Cloudflare request, a GitHub build watch, and seeding a new workspace count while their work actually runs
+approved Cloudflare request, a build watch, and seeding a new workspace count while their work actually runs
 (`BuilderRuntimeActivity.run` in `app/agents/builder-runtime-activity.ts`), never from the deployment
 record in state, which an editor save rewrites while that work continues. Before redeploying,
 the Workflow asks the runtime, with its secret, for the upgrade window (`POST /v1/upgrade-window`): one statement
@@ -151,35 +152,28 @@ migrations, applied before the deferred redeploy, must be additive.
 Every place a person builds is a space: an organization (`organizations`) with the people in it and one connection
 to the Cloudflare account it builds in, an account its admins connected and Cloudflare bills. A space has one
 person in it, or also the people its projects are shared with. There is no
-separate kind for a person's own account or for a team: a person's own Cloudflare account is a space with one
-person in it (`organizations.personal_user_id` names the person it was made for, and it is made the first time
-they sign in with Cloudflare). No other space is made: the ones made beside a person's own before 2026-11-25 carry
-on. Someone comes into a space by having one of its projects shared with them (Sharing a project, below), and an
-admin may make one of them an admin too. Every access rule reads
-membership of the space (`canUseConnection`, `isActiveAdmin` in `organization-access.server.ts`); the
-one thing `personal_user_id` still decides is that person's workspace there, which keeps the name and secret it had
-before spaces had people (`workspaceBindingConnectionId`), and that they stay its admin. Migration 0074 made each
-connection that was one person's own into such a space, keeping its id, and its rollout triggers make any written
-the old way by the release before into one as it lands. Sign-in is separate from connecting: Google or an emailed one-time link signs anyone in,
-making an account for an address CloudChef hasn't seen (an account first made with a Cloudflare login still signs in
-with it), and the person then chooses a username (`/<username>`) before anything else. A session works in one
-context, a connection the person may use, which nobody chooses by hand: the projects home works in the person's own
-account (it returns the session there, `ProjectsHome`), and opening a project shared with them moves the session to
-its owner's. A tab names the context it opened in on each runtime-session request and reloads if another tab
-switched the session. Migration 0081 folded each space made beside a person's own, in the same Cloudflare account,
-into their own. A project's card shows who is on it as faces, whoever runs it first
-(`listProjectPeople`, `ProjectPeople`), once someone else is. Signed in with no context, the
-person is asked where their apps should live (`ChooseSpace` in `app/components/SignInPrompt.tsx`): their own
-Cloudflare account, connected there after a short list of what happens on Cloudflare's site; or someone else's
-account, reached by a project its owner shares with them. It's asked when they try to build, and the account menu offers it
-until they have a space. A space with one person in it is to that person their own account: a session's context says so
-(`solo`), every place that names a space calls it Personal (`workspaceName` in `app/lib/workspace-name.ts`; alone
-in more than one, each goes by its name, so no two are Personal), and Settings, Spaces lists it like any other,
-with how to add someone in place of a list of people; once someone else has joined it goes by its name,
-which the people in it see. CloudChef runs no space itself and takes no payment: for a few days in November 2026 it
-sold subscriptions to spaces in the operator's own Cloudflare account, which let other people's applications
-into that account, and migration 0075 closed the ones made then (their connections revoked, their people
-paused), and 0076 dropped what they stored.
+separate kind for a person's own account or for a team: a person's own Cloudflare account is a space whose
+`organizations.personal_user_id` names that person (created the first time they sign in with Cloudflare). No new
+non-personal spaces are created; legacy ones carry on until emptied, when scheduled maintenance retires them along with
+their workspaces (`app/lib/.server/cloudflare/retire-spaces.ts`). Someone comes into a space by having one of its
+projects shared with them (Sharing a project, below), and an admin may make one of them an admin too. Every access rule
+reads membership of the space (`canUseConnection`, `isActiveAdmin` in `organization-access.server.ts`);
+`personal_user_id` keeps that person's workspace binding (`workspaceBindingConnectionId`) and ensures they remain its
+admin. Sign-in is separate from connecting: Google or an emailed one-time link signs anyone in, making an account for an
+address CloudChef hasn't seen (an account first made with a Cloudflare login still signs in with it), and the person
+then chooses a username (`/<username>`) before anything else. A session works in one context, a connection the person
+may use, which nobody chooses by hand: the projects home works in the person's own account (it returns the session
+there, `ProjectsHome`), and opening a project shared with them moves the session to its owner's. A tab names the context
+it opened in on each runtime-session request and reloads if another tab switched the session. A project's card shows who
+is on it as faces, whoever runs it first (`listProjectPeople`, `ProjectPeople`), once someone else is. Signed in with no
+context, the person is asked where their apps should live (`ChooseSpace` in `app/components/SignInPrompt.tsx`): their
+own Cloudflare account, connected there after a short list of what happens on Cloudflare's site, or someone else's
+account, reached by a project its owner shares with them. It's asked when they try to build, and the account menu offers
+it until they have a space. To the owner, their own account is called Personal (`workspaceName` in
+`app/lib/workspace-name.ts`), whoever else is on its projects; to collaborators added to its projects, it goes by
+`<first name>’s account` (`spaceNameFor`). Settings, People lists who works on the person's projects and whose projects
+they were added to, and a session's context sets `solo` while only one person is in the space. CloudChef hosts no space
+in its operator's account and takes no payment (`docs/DECISIONS.md`).
 
 Each person gets their own workspace runtime per connection, named from `sha256(accountId:userId)` for their own
 account and `sha256(accountId:userId:connectionId)` for an organization's (with the runtime secret bound the same
@@ -237,8 +231,7 @@ A gateway model's request runs Pi's implementation of the provider's API in the 
 AI binding as a universal request to `env.AI.gateway('default')`, at the provider's slug and the endpoint the SDK
 asked for, which the gateway authenticates as the account itself: no gateway token exists and no provider credential
 leaves the Worker, so the gateway adds the stored key, the one `cf-aig-byok-alias` names when it is not the
-provider's default (honoured on the binding's universal requests; checked 2026-11-25, after a period in which it was
-ignored). When the provider refuses a key, or says it is spent or rate-limited, the same request goes again with the
+provider's default (honoured on the binding's universal requests). When the provider refuses a key, or says it is spent or rate-limited, the same request goes again with the
 account's next key (`createGatewayFetch` in `pi-ai-models.ts`). When none gets an answer, or the provider itself is
 failing, and nothing of the response was written yet, the request is answered by CloudChef's pinned Workers AI
 model instead, if the account allows it (`answeredOrElse`), so the turn goes on. A chat remembers a refused or
@@ -319,8 +312,7 @@ theirs again if they are added back. What they publish is held to what the proje
 (docs/DECISIONS.md, "A collaborator works with what the project already has"). The projects home lists the projects
 of the account the session works in, and under "Shared with you" those the person was added to in other accounts;
 opening one of those moves the session, and the tab, to its account first (`workInAccount`), as taking an invitation
-does. Migration 0078 moved the shares made before this (`project_shares`, whose people worked from accounts of
-their own) into their projects' accounts.
+does.
 
 A workspace still reads some projects it has no repository binding for: a public one in another account (a
 read-only `@cloudchef` chat, or a public copy a change is offered from), or one of its own account its person may
@@ -369,8 +361,7 @@ files from old commits) is the project owner's, or a team admin's, `cloudchef re
 branch's commit only from the commit the owner read, never with a secret file in any commit the new history brings or
 in its last commit (even one main already held), is recorded in `project_main_rewrites`, and publishes as a push to
 main does. A branch that only adds to main is no rewrite: main moves to it checked as a push is, and it is recorded as
-that person's push. A push to a project's main goes from the person's runtime straight to the repository, and Workers
-Builds reads main from there, so the control plane never sees it go by: the runtime's git proxy tells it once main has
+that person's push. A push to a project's main goes from the person's runtime straight to Artifacts, so the control plane never sees it go by: the runtime's git proxy tells it once main has
 moved (`runtime-projects/main-pushed`), and it keeps who pushed, when, and main's commit before and after in
 `project_main_pushes`, for a member who may edit the project. `listMainChanges` (and `GET /api/projects/<id>/main-changes`)
 reads a project's pushes and rewrites back, newest first. The projects home shows the newest push or rewrite on the
@@ -401,22 +392,22 @@ history, a clone command and a ZIP of any commit through the runtime (`projects.
 
 ## State Ownership
 
-| State                                                                                        | Authoritative owner                                  |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Identity, OAuth credentials, sessions, connection metadata, runtime locators                 | CloudChef control-plane D1                           |
-| Organizations, memberships, invitations, per-member daily usage counts                       | CloudChef control-plane D1                           |
-| Projects, members' roles, GitHub installations, publishes of projects CloudChef deploys      | CloudChef control-plane D1                           |
-| Showcase posts, follows, likes, comments, notifications, reports, copies waiting for a space | CloudChef control-plane D1                           |
-| Showcase screenshots of public projects' live sites, and the clips their authors approved    | CloudChef's own R2 (`SHOWCASE_MEDIA`)                |
-| A project card's picture of its live site                                                    | User workspace D1 (`project_thumbnails`)             |
-| A clip the agent made, until its author approves it or puts it aside                         | User-owned `ConversationAgent` DO SQLite             |
-| Chat catalog, transcript identity, Agent garbage-collection queue                            | User workspace D1                                    |
-| Conversation transcript, runs, tool calls, inbox, usage, and their recovery (pi-durable)     | User-owned `ConversationAgent` DO SQLite (`pi_*`)    |
-| Project bytes, numeric revision, change index, and tool journal                              | User-owned `ProjectWorkspace` Computer VFS/DO SQLite |
-| Dependency installation and validation                                                       | User-owned `ProjectWorkspace` Container backend      |
-| Building and deploying a project CloudChef publishes                                         | User-owned `ProjectBuilder`, user's Cloudflare APIs  |
-| Query collections and editor files                                                           | Rebuildable in-memory browser presentation cache     |
-| Generated application's Worker, D1, R2, Agent, and related resources                         | User's Cloudflare account                            |
+| State                                                                                      | Authoritative owner                                  |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Identity, OAuth credentials, sessions, connection metadata, runtime locators               | CloudChef control-plane D1                           |
+| Organizations, memberships, invitations, per-member daily usage counts                     | CloudChef control-plane D1                           |
+| Projects, members' roles, GitHub installations, publishes of projects CloudChef deploys    | CloudChef control-plane D1                           |
+| Public posts, follows, likes, comments, notifications, reports, copies waiting for a space | CloudChef control-plane D1                           |
+| Screenshots of public projects' live sites, and the clips their authors approved           | CloudChef's own R2 (`SHOWCASE_MEDIA`)                |
+| A project card's picture of its live site                                                  | User workspace D1 (`project_thumbnails`)             |
+| A clip the agent made, until its author approves it or puts it aside                       | User-owned `ConversationAgent` DO SQLite             |
+| Chat catalog, transcript identity, Agent garbage-collection queue                          | User workspace D1                                    |
+| Conversation transcript, runs, tool calls, inbox, usage, and their recovery (pi-durable)   | User-owned `ConversationAgent` DO SQLite (`pi_*`)    |
+| Project bytes, numeric revision, change index, and tool journal                            | User-owned `ProjectWorkspace` Computer VFS/DO SQLite |
+| Dependency installation and validation                                                     | User-owned `ProjectWorkspace` Container backend      |
+| Building and deploying a project CloudChef publishes                                       | User-owned `ProjectBuilder`, user's Cloudflare APIs  |
+| Query collections and editor files                                                         | Rebuildable in-memory browser presentation cache     |
+| Generated application's Worker, D1, R2, Agent, and related resources                       | User's Cloudflare account                            |
 
 Do not create a second authoritative store for the same state. Browser and process-local materializations must be
 rebuildable from their owner. Cloudflare Computer's SQLite VFS in `ProjectWorkspace` is the sole authority for project
@@ -443,7 +434,7 @@ messages are a rebuildable view of that.
 - A message is placed as a `cloudchef.user` entry: the model sees its text with the turn's workspace context, which is
   what the transcript keeps; the chat shows the text.
 - Display-only entries change nothing the model sees: `cloudchef.handoff` (a handoff note), `cloudchef.tool-output` (a
-  finished command's output as it is now: a team build's result, or an admin's decision), and `cloudchef.legacy` (a
+  finished command's output as it is now: a build's result, or an admin's decision), and `cloudchef.legacy` (a
   message of a chat from before pi-durable).
 - The agent keeps only the turn's own bookkeeping in its state: which pi operation the turn waits for, so a restarted
   agent waits for it again.
@@ -495,10 +486,10 @@ Reference guidance is mostly retrieved rather than mirrored. Cloudflare's docume
 `curl -H 'Accept: text/markdown'`.
 Framework references are read from the packages the project itself installed, so they always match the version it
 builds against. The builder's skills (`app/lib/.server/llm/builder-skills.ts`) are bundled into the Worker: CloudChef's
-own `project-stack`, which covers only what is specific to its starter app, and Cloudflare's official skills, vendored
-from github.com/cloudflare/skills at a pinned commit into `app/lib/.server/llm/skills/cloudflare-skills.vendored.ts`
-by `pnpm run skills:sync` (optionally `-- <commit>`; never edited by hand), so they stay Cloudflare's current guidance
-rather than a hand-written copy. They are exposed
+own `project-stack` (specific to its starter app) and `post-clip` (for any project's post), plus Cloudflare's official
+skills, vendored from github.com/cloudflare/skills at a pinned commit into
+`app/lib/.server/llm/skills/cloudflare-skills.vendored.ts` by `pnpm run skills:sync` (optionally `-- <commit>`; never
+edited by hand), so they stay Cloudflare's current guidance rather than a hand-written copy. They are exposed
 through the existing `read` tool under `/__skills__/<skill>/`; no activation or separate resource-reader tool is
 added. That namespace is a read-only control-plane overlay: it never enters the project VFS or revision, project files cannot shadow it, and it is not in the container, so no command sees it. The system prompt (`cloudchef-agent/prompts/system.ts`) describes only the environment — the workspace and
 its tools, the kind of project (made from CloudChef's starter, or kept in its own repository, whose catalog omits project-stack), and
@@ -546,7 +537,7 @@ proxy sends it at once with the account's credential, with the same account and 
 header stripping as any request, answers with Cloudflare's answer, and logs it to the workspace runtime's log
 (`cloudflare_change_from_terminal`: who, which account, method, path, status and ray id), since no approval records
 it. A team member's terminal change is filed for the team's admins as the agent's are, recorded with `source`
-'terminal' and no conversation (`approval_requests`, migration 0051, which only adds columns); the Approvals page says the member typed it,
+'terminal' and no conversation (`approval_requests`); the Approvals page says the member typed it,
 and its result is shown there rather than in a chat. The proxy tells the terminal from the agent only by whether an
 agent command is running at that moment: a process the agent starts in the background and leaves running after its
 command ends has no command any more, so a change it asks for later is treated as typed in the terminal and is sent
@@ -693,15 +684,14 @@ or 1 MiB per read and 2 MiB per write or edit (the Durable Object SQLite value l
 with `output: false`: Computer's own 2,000-line, 64 KiB cut would save every long output as a file inside the durable
 VFS.
 
-Computer 0.3 removed the durable post-command sync retry contract the workspace's correctness rests on, so it is
-CloudChef's code (`user-workspace-runtime/src/workspace-sync-retry.ts`): one intent per backend in the Durable Object's
-SQLite (the table predates the move, so intents written under 0.2 carry over), naming the container runtime that ran
-the command; backoff from 1 second doubling to 60, five attempts, then exhaustion and recovery through a fresh
-connection. Every retry checks the runtime before and after its pull, because Computer reconnects a dropped backend
-inside a pull: a pull from any other runtime is `lost`, which fails the command instead of reporting changes that never
-reached the VFS as saved. A non-streamed command uses Computer's own post-command pull, which refuses another runtime
-and reports itself pending; a streamed one cannot report it, so the runtime confirms it with a pull of its own.
-`Workspace.pull()` and `push()` are async iterables of blocks since 0.3, drained to completion.
+The durable post-command sync retry contract the workspace's correctness rests on lives in CloudChef's code
+(`user-workspace-runtime/src/workspace-sync-retry.ts`): one intent per backend in the Durable Object's SQLite naming the
+container runtime that ran the command, with backoff from 1 second doubling to 60 across five attempts before exhaustion
+and recovery through a fresh connection. Every retry checks the runtime before and after its pull, because Computer
+reconnects a dropped backend inside a pull: a pull from any other runtime is `lost`, which fails the command instead of
+reporting changes that never reached the VFS as saved. A non-streamed command uses Computer's own post-command pull,
+which refuses another runtime and reports itself pending; a streamed one cannot report it, so the runtime confirms it
+with a pull of its own. `Workspace.pull()` and `push()` are async iterables of blocks drained to completion.
 
 CloudChef no longer depends on `@cloudflare/sandbox`: Sandbox 1.0 had removed the `Sandbox` class, its process API,
 its scheduler and its terminal, and what it left, file reads and writes through its `sandbox-shim` binary, is a few
@@ -790,8 +780,8 @@ as the container goes idle and restored at its next start, with its own 30-day l
 
 #### Moving a runtime from the default policy
 
-Runtimes provisioned before this release have platform-scheduled applications (`scheduling_policy: "default"`, the
-image in the application). Cloudflare fixes an application's policy when it creates it, so the upgrade replaces each
+Runtimes still on platform-scheduled applications (`scheduling_policy: "default"`, the image in the application) cannot
+switch policies in place. Because Cloudflare fixes an application's policy when it creates it, the upgrade replaces each
 one: `ensureWorkspaceRuntimeContainer` lists the account's applications, refuses one of the same name that serves
 another Durable Object namespace, leaves one already on `durable_object` alone, and otherwise deletes the
 application and creates it again with `scheduling_policy: "durable_object"` and the same name and namespace. The
@@ -799,7 +789,7 @@ Durable Object namespaces belong to the Worker, not the application, so their st
 (Computer's VFS), the change index, the tool journal, validation receipts and pending-sync intents are in each
 Durable Object's SQLite, and computerd only syncs the container's `/home` with it. The upgrade runs in this order,
 each step inside the runtime's upgrade window, which is granted only while no turn, validation, publish, approved
-Cloudflare request, GitHub build watch or seeding runs, nor has for two minutes:
+Cloudflare request, build watch or seeding runs, nor has for two minutes:
 
 1. The Workflow claims the window and redeploys the Worker with this release's runtime. From here the new code starts
    containers only under `durable_object`, so a container start in this gap fails until step 3 (nothing should start
@@ -826,7 +816,7 @@ directly.
 
 #### Rolling back
 
-A release from before this one cannot start containers under `durable_object`: its Worker names no image at
+An earlier platform-scheduled release cannot start containers under `durable_object`: its Worker names no image at
 `start()`, and its provisioning, finding an application of the right name and namespace, sends it a configuration with
 an image and `scheduling_policy: "default"`, which Cloudflare is expected to refuse, the policy being immutable.
 Rolling back a moved runtime is therefore two things: deploy the earlier release, and delete the runtime's two

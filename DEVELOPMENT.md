@@ -77,16 +77,17 @@ there is no Wrangler config and no Wrangler in the dependency tree. It contains 
   are imported from, the Worker they are published as, members' roles, their publishes, and GitHub
   App installations;
 - per-person settings such as AI Gateway content logging;
+- public posts, comment threads, reports, notifications, and move requests;
 - user workspace runtime discovery and upgrade state.
 
 It declares these secrets, which are configured in Cloudflare and never stored in source or local environment files:
 
-- `CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY` — encrypts stored Cloudflare credentials; required.
-- `CLOUDFLARE_OAUTH_CLIENT_SECRET` — the Cloudflare OAuth client's secret; required. Its client ID,
+- `CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY`: encrypts stored Cloudflare credentials; required.
+- `CLOUDFLARE_OAUTH_CLIENT_SECRET`: the Cloudflare OAuth client's secret; required. Its client ID,
   `CLOUDFLARE_OAUTH_CLIENT_ID`, is a deploy-time variable, as is `COMMIT_SHA`.
-- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` — Sign in with Google; unset, that option reports itself
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`: Sign in with Google; unset, that option reports itself
   unavailable.
-- `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` (PKCS#8), `GITHUB_APP_SLUG` — CloudChef's
+- `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` (PKCS#8), `GITHUB_APP_SLUG`: CloudChef's
   GitHub App, for importing private repositories as projects; unset, importing those reports itself unavailable
   (public repositories import without it).
 

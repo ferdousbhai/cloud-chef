@@ -23,11 +23,11 @@ must not say or imply that.
 The owner's rule (2026-11-11): fill a gap, do not compete with Shopify. From one web search on 2026-11-11, mostly
 agency and vendor write-ups rather than Shopify's own pages, so confirm on shopify.dev before the page quotes any of it:
 
-- **Hydrogen and Oxygen.** Shopify's own framework for a custom storefront over the Storefront API, and Shopify's own
+- Hydrogen and Oxygen are Shopify's own framework for a custom storefront over the Storefront API and its own
   hosting for it. Building a custom storefront on the Storefront API is therefore something Shopify supports and
-  encourages. It is a developer product: a merchant hires a developer or an agency to use it.
-- **Agent skills for Hydrogen** were reported in a mid-2026 developer preview: coding agents scaffold a storefront. Still
-  a developer's workflow, and reported as not production-ready.
+  encourages, though it is a developer product where a merchant hires a developer or an agency.
+- Agent skills for Hydrogen were reported in a mid-2026 developer preview where coding agents scaffold a storefront,
+  still as a developer workflow and reported as not production-ready.
 - Nothing found that lets a merchant with no developer turn their existing theme into a custom storefront. Sidekick and
   Shopify Magic were not found doing this.
 
@@ -48,7 +48,7 @@ confirmed on 2026-11-11 that they may be named and shown as case studies.
 | The Forbidden Feminine | Sanity for content     | Custom web app: own content store and editor, subscribers, magic-link sign-in, Stripe                   | Live                                                         |
 | Bohemian Goddess       | Shopify theme          | Own storefront on Workers over the Storefront API, no third-party JavaScript                            | On its workers.dev link; the domain moves when Sara approves |
 
-Bohemian Goddess is the case study the shop pitch needs, and it is the one that is not finished. A first measurement
+Bohemian Goddess is the case study the shop pitch needs, and it is still unfinished. A first measurement
 is below. Still to gather: the monthly app fees the new storefront makes unnecessary, and a sentence from Sara we may
 quote.
 
@@ -102,7 +102,7 @@ the agent as files in the workspace, so the first build starts from the person's
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shopify       | `/products.json`, `/collections.json`, pages, the sitemap                                                  | Checked on bohemiangoddess.com on 2026-11-11: `/products.json` answers with titles, descriptions, images, options, variants and prices. A store can turn this off. Used for the first build and the demo only; the published storefront reads the Storefront API with the owner's token. |
 | WordPress     | `/wp-json/wp/v2/posts`, `pages`, `media`, `categories`; the sitemap; an export file the owner can download | The REST API is on by default but some hosts and plugins close it. Fall back to the sitemap and the pages themselves.                                                                                                                                                                    |
-| Anything else | The sitemap and the pages                                                                                  | Read each page's text and images; take screenshots for the look. CloudChef already takes screenshots for the showcase.                                                                                                                                                                   |
+| Anything else | The sitemap and the pages                                                                                  | Read each page's text and images; take screenshots for the look. CloudChef already takes screenshots for public posts.                                                                                                                                                                   |
 
 Rules for the step:
 
@@ -140,12 +140,12 @@ box at the top, the measured before and after, and what stays and what moves in 
 
 ## What stands in the way
 
-- **A Cloudflare account.** A shop owner or a blogger mostly has none, and CloudChef hosts nobody in an account of
-  its own (`docs/DECISIONS.md`). So this is sold as a service: the owner does the move with CloudChef, in an account
-  the client owns.
-- **One client.** All three proofs are Sara's. A second client, found through the page and done as a service, matters
+- A shop owner or blogger mostly has no Cloudflare account, and CloudChef hosts nobody in an account of its own
+  (`docs/DECISIONS.md`). So this is sold as a service: the owner does the move with CloudChef, in an account the client
+  owns.
+- All three proofs are from one client (Sara). A second client, found through the page and done as a service, matters
   more than any of the build items above.
-- **The showcase image check** (issue #154) is already required before sign-up is promoted. This promotes sign-up.
+- The post image check (issue #154) is already required before sign-up is promoted, and this promotes sign-up.
 
 ## Order
 

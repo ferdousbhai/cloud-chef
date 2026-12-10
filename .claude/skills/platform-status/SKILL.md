@@ -1,6 +1,6 @@
 ---
 name: platform-status
-description: Report the operational state of the CloudChef platform - whether the control-plane Worker is serving without throwing, whether the pinned default builder model is still current, connected Cloudflare accounts, workspace runtime staleness, running containers, users, sign-in sessions, projects, showcase reports, and move requests. Use whenever asked for a platform update, a production status report, whether anything is broken or needs attention, or how CloudChef is doing.
+description: Report the operational state of the CloudChef platform - whether the control-plane Worker is serving without throwing, whether the pinned default builder model is still current, connected Cloudflare accounts, workspace runtime staleness, running containers, users, sign-in sessions, projects, post reports, and move requests. Use whenever asked for a platform update, a production status report, whether anything is broken or needs attention, or how CloudChef is doing.
 ---
 
 # Platform status

@@ -1,4 +1,4 @@
-# Proposal: showcase pages and the feed
+# Proposal: public project pages and the feed
 
 Status: built (401b28e3, 2026-10-30); the feed page was later folded into Explore's Following (8e73b79c). Kept as
 the design record.
@@ -24,26 +24,26 @@ What exists to build on:
 
 ## Settled by the owner
 
-1. Showcase pages and posts are public on the web: no sign-in to view. Following and liking need sign-in. There is
+1. Public pages and posts are public on the web: no sign-in to view. Following and liking need sign-in. There is
    no separate feed page (owner, 2026-11-26): Explore is the one place to look, someone who follows people can
    narrow it to them, and following tells you when that person posts something new. Once there are enough posts,
    Explore's order can favour the people a person follows.
    Reporting and takedown therefore ship in the first release.
 2. Screenshots and videos are stored in CloudChef's own storage (an R2 bucket bound to the control plane), with the
-   account-boundary invariant amended for showcase media only (wording below).
+   account-boundary invariant amended for post media only (wording below).
 3. Publishing a public project posts it to the author's page automatically. Private projects never post.
 
 ## Dependency
 
 Posts reference `org_projects` only. CloudChef apps made in a chat are still in their own `apps` table
 (`migrations/0046_apps.sql`) until wave 2, item 1 makes every project an `org_projects` row with one publish path.
-Showcase builds after that item, so it has one kind of project and one "publish succeeded" event.
+Public pages build after that item, so they have one kind of project and one "publish succeeded" event.
 
 ## The amended invariant
 
 Add:
 
-> Exception, showcase media only: a screenshot or short video of a public project's live site, taken or uploaded when
+> Exception, public-post media only: a screenshot or short video of a public project's live site, taken or uploaded when
 > it is posted, is stored in CloudChef's own R2 and served by CloudChef, and the screenshot is taken by Browser
 > Rendering in CloudChef's own account, which loads the site's public address as any visitor would. No project code,
 > data, chat or build output is stored or run there. Removing a post, making its project private, or erasing the
@@ -148,7 +148,9 @@ CREATE INDEX idx_post_reports_open ON post_reports(state, created_at);
 page and posts are hidden). `org_projects.copied_from` already records copies; `copy_count` is kept in step when a copy
 is made.
 
-**Feed query.** At current scale, read at request time with keyset pagination on (`shown_at`, `id`):
+### Feed query
+
+At current scale, read at request time with keyset pagination on (`shown_at`, `id`):
 
 ```sql
 SELECT posts.* FROM posts
@@ -186,7 +188,9 @@ project makes a new one, which the confirmation says). Making the project privat
 
 ## Media
 
-**Automatic screenshot.** Browser Rendering in CloudChef's own account (a `BROWSER` binding on the control plane),
+### Automatic screenshot
+
+Browser Rendering in CloudChef's own account (a `BROWSER` binding on the control plane),
 from a queue consumer, loads the site's public `site_url` at 1280x800, waits for network idle (10 s cap), captures a
 WebP, and writes it to the `SHOWCASE_MEDIA` R2 bucket at `posts/<post id>/<media id>.webp`. Recommended over the
 author's account: it works the same for every kind of space, needs no runtime change or upgrade, and keeps media and
@@ -194,7 +198,9 @@ the code that makes it in one place. Alternative: Browser Rendering in the autho
 which keeps the site's scripts out of CloudChef's account but needs a new binding in every runtime and fails when the
 author's space is suspended or disconnected.
 
-**Short video.** Recorded by the person in their browser and uploaded. On the post's menu, "Record a video" opens the
+### Short video
+
+Recorded by the person in their browser and uploaded. On the post's menu, "Record a video" opens the
 site in a frame on cloudchef.build and records that tab with `getDisplayMedia` and `MediaRecorder` (WebM/VP9, at most
 30 seconds, at most 25 MB), or "Upload a video" takes an MP4/WebM file under the same limits. The browser uploads to
 the control plane, which streams it to R2 and takes a poster frame from the client. Recommended over generated video
@@ -202,18 +208,24 @@ the control plane, which streams it to R2 and takes a poster frame from the clie
 maintain. Alternative: Cloudflare Stream for transcoding and adaptive playback, which is worth it once videos are
 long or many.
 
-**Storage.** CloudChef's R2, settled by the owner. Consequences: posts survive the author disconnecting their
+### Storage
+
+CloudChef's R2, settled by the owner. Consequences: posts survive the author disconnecting their
 Cloudflare account (the live-site link may stop working, and the post says
 "This site is offline" after a failed check); deletion follows the post, the project going private, and account
 erasure (`app/server-handlers/account-deletion.ts`), and media is included in the account export
 (`app/server-handlers/account-export.ts`). Media is served from `media.cloudchef.build` (an R2 custom domain) with
 long cache lifetimes, keyed by media id so a replaced screenshot is a new URL.
 
-**Checks before a media item is `ready`.** Content type and size from the bytes, not the header; image dimensions;
+### Checks before a media item is `ready`
+
+Content type and size from the bytes, not the header; image dimensions;
 Workers AI image classification on screenshots and video poster frames for sexual or violent content, which holds
 the item `pending` for operator review instead of showing it.
 
-**Live view.** The post page can also show the live site in `SiteThumbnail`, as Explore does today, when
+### Live view
+
+The post page can also show the live site in `SiteThumbnail`, as Explore does today, when
 `site_frameable` is true; the image is shown first, the frame on request ("Try it here").
 
 ## Visibility
@@ -256,20 +268,20 @@ Email for anything else: none at first; a weekly email summary later, off by def
 
 ## Moderation and abuse
 
-- **Reporting**: "Report" on every post's menu, for visitors too (rate limited per IP hash, 5 a day). Three open
+- Reporting: "Report" on every post's menu, for visitors too (rate limited per IP hash, 5 a day). Three open
   reports from different people, or one `scam_or_phishing` report confirmed by Cloudflare's URL Scanner, hide the post
   automatically pending review.
-- **Takedown**: an operator page `/reports` (operator user ids in an environment variable, not a role in D1) lists open
+- Takedown: an operator page `/reports` (operator user ids in an environment variable, not a role in D1) lists open
   reports with the post, screenshot and site; actions: dismiss; remove post (`status = 'removed'`, media deleted,
-  author notified); pause the person's showcase (`showcase_paused_at`). `scripts/ops-report.mjs` counts open reports.
-- **Phishing sites in the feed**: on each automatic post and each screenshot refresh, the site URL is submitted to
+  author notified); pause the person's public page (`showcase_paused_at`). `scripts/ops-report.mjs` counts open reports.
+- Phishing sites in the feed: on each automatic post and each screenshot refresh, the site URL is submitted to
   Cloudflare's URL Scanner from CloudChef's account; a malicious verdict holds the post. A post's site link goes
   through an interstitial only when the post has open reports.
-- **NSFW**: image classification on media (above); captions checked against a word list; the author's page is held
+- NSFW: image classification on media (above); captions checked against a word list; the author's page is held
   for review after two removals.
-- **Spam and fake accounts**: following is rate limited (100 a day); new accounts' posts are shown on their own page
+- Spam and fake accounts: following is rate limited (100 a day); new accounts' posts are shown on their own page
   but enter followers' feeds only after the account is 24 hours old.
-- **Terms**: `app/routes/terms.tsx` gains what may be posted and how takedown works.
+- Terms: `app/routes/terms.tsx` gains what may be posted and how takedown works.
 
 ## Privacy
 
@@ -301,14 +313,14 @@ without `.git`, so a shared link and a clone address match.
 
 Surfaces:
 
-- **Projects sidebar**: "Feed" and "Explore" beside the space switcher, and "Your page".
-- **Project card menu** (projects home): "Make public" already lives there; when public, "View post".
-- **Post menu** (on the post, author only): Edit caption, Record a video, Upload a video, Hide from my page, Delete
+- Projects sidebar: "Feed" and "Explore" beside the space switcher, and "Your page".
+- Project card menu (projects home): "Make public" already lives there; when public, "View post".
+- Post menu (on the post, author only): Edit caption, Record a video, Upload a video, Hide from my page, Delete
   post. For others: Report.
-- **Account menu**: Notifications, Your page, Settings, Log out.
+- Account menu: Notifications, Your page, Settings, Log out.
 - Guidance is a closable tip, never a banner or a line in the terminal.
 
-## How this helps people work together
+## Discovery, link sharing, and copies
 
 - Discovery: a feed of people you follow and Explore show what others built, with the live site one click away.
 - Sharing a link: `cloudchef.build/<username>/<slug>` works for anyone, signed in or not, with a preview image
@@ -339,9 +351,9 @@ No workspace runtime change, so no runtime upgrade.
 
 ## Release order
 
-1. **Release A**: migration with all tables and `"user"` columns; bindings; reserved usernames; posts made by
+1. Release A: migration with all tables and `"user"` columns; bindings; reserved usernames; posts made by
    `recordPublication`, pages and post routes public, reports and `/reports`; no feed yet. Control plane only.
-2. **Release B**: follows, likes, feed, notifications, video upload and recording; Explore switches to posts.
+2. Release B: follows, likes, feed, notifications, video upload and recording; Explore switches to posts.
 3. If Explore's old `listPublicProjects` query or columns are no longer used, removing them is a code-only change;
    nothing is dropped from D1.
 
@@ -362,14 +374,14 @@ No workspace runtime change, so no runtime upgrade.
 
 ## Risks
 
-- **CloudChef hosts public user content**: media, captions and links to sites are on cloudchef.build, so reports,
+- CloudChef hosts public user content: media, captions and links to sites are on cloudchef.build, so reports,
   takedown requests and legal notices come to CloudChef, from the first release.
-- **Screenshots run sites' scripts in CloudChef's account** (Browser Rendering): bounded by the 10-second cap, no
+- Screenshots run sites' scripts in CloudChef's account (Browser Rendering): bounded by the 10-second cap, no
   cookies, and no CloudChef credentials in that browser.
-- **Screenshot staleness**: a site that changes data without a publish shows an old screenshot; refreshed on each
+- Screenshot staleness: a site that changes data without a publish shows an old screenshot; refreshed on each
   publish only.
-- **Routes at `/<username>`** can collide with future CloudChef pages; every new top-level route must be reserved
+- Routes at `/<username>` can collide with future CloudChef pages; every new top-level route must be reserved
   first.
-- **Automatic posting surprises**: a person may make a project public to share code without wanting it on their page;
+- Automatic posting surprises: a person may make a project public to share code without wanting it on their page;
   the one-time tip and "Hide from my page" cover that, and the "Make public" confirmation says it will appear on their
   page.
