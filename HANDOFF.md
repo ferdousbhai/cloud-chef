@@ -9,85 +9,61 @@ Goal: making your own software and sharing it is easy. Several people build one 
 a shared document, and each person has a public page of what they made. Each person keeps their own workspace; the
 project's repository in Artifacts is what they share.
 
-Release: branches merge into `next`, `pnpm run validate`, push to `main` (deploys), confirm `/api/version`; runtimes then
-upgrade by themselves within about 15 minutes. `pnpm run ops` compares runtimes with this checkout, so it reads "0 of N"
-whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime versions then.
+Release: `pnpm run validate`, push to `main` (deploys), confirm `/api/version`; runtimes then upgrade by themselves
+within about 15 minutes (or use `WORKSPACE_RUNTIME_UPGRADE_CANARY` first, per `DEVELOPMENT.md`). `pnpm run ops`
+compares production runtimes with this checkout's generated runtime bundle, so any unreleased runtime change flags them
+as outdated: read `ops:json`'s per-runtime versions then.
 
 ## Next
 
-1. **Try with a second account**, since none of this has run for anyone but the owner:
-   - A viewer's workspace (Can view on a team project, and on one shared from another account): Open, a question
-     answered, a commit kept after the container sleeps, a branch push refused, `cloudchef suggest`, the preview built
-     at once and Try it on the thread, Accept (main moved forward, and a merge commit after main changed), Decline with
-     a reason, an offer brought up to date, the role raised to Can edit mid-chat.
+1. Try with a second account, since none of this has run for anyone but the owner:
+   - A viewer's workspace (`Can view` on a shared project): Open, a question answered, a commit kept after the container
+     sleeps, a branch push refused, `cloudchef suggest`, the preview built at once and Try it on the thread, Accept
+     (main moved forward, and a merge commit after main changed), Decline with a reason, an offer brought up to date,
+     and the role raised to Can edit mid-chat.
+   - Collaborator publish restrictions (`publishesAsCollaborator`, checked against `/workers/scripts/<name>/settings`):
+     a collaborator (neither the project's creator nor an account admin) publishing a version with a new binding
+     (expect the failed publish to name it), then the creator's Try again.
    - A read-only `@cloudchef` run (a mention by someone who can't edit).
-   - A private project's post as a teammate on a team project: it loads for them and is a 404 for everyone else.
-   - Sharing between two accounts: seed, push, publish the owner's site, a viewer's History and Download, a copy.
-2. **Managed spaces are withdrawn** (owner, 2026-11-25; `docs/DECISIONS.md`). Removed in `0e342983`, their tables
-   dropped in `9d335327`, their payment setup taken down. Left:
-   - an emptied space that probably hosted managed spaces still has a runtime: ask the owner whether to delete it in
-     Settings;
-   - `organizations.managed_host_org_id` stays, fenced by 0075's triggers; 0074's two rollout triggers stay because
-     test fixtures still insert the old way (dropping them broke 89 tests).
-3. **A collaborator works with what the project already has** (owner, 2026-11-25; `docs/DECISIONS.md`). Shipped in
-   `9ddcf51a`: a publish for anyone but the project's creator or an admin of its space uses only what the live
-   Worker already uses and makes nothing new; the creator publishes a version that adds something by trying the
-   failed publish again. An invite gives no apps of their own unless its box is ticked (`aa7566e2`). Left:
-   - not tried live: needs a second account that is a member, or someone a project is shared with, publishing a
-     version with a new binding (expect the failed publish to name it), then the creator's Try again. The live
-     Worker's settings are read from `/workers/scripts/<name>/settings`, the endpoint and fields Wrangler's own
-     provisioning compares (checked in its source); still watch the first real publish by a collaborator;
-   - the public side stays (owner, 2026-11-25): anyone signs up and can look, follow, like and comment; without a
-     Cloudflare account or a project they were added to they have no workspace, container or model.
-
-   3a. **One way onto someone else's project** (owner, 2026-11-25; `docs/DECISIONS.md`). Share adds the person to the
-   project inside the owner's Cloudflare account (`61759be5`, migration 0078). The owner then decided: no "New
-   space", no space invites or `/join`, no "may start apps of their own" (only admins start projects and get the
-   account's token), "Make admin" stays as the one higher level. Not tried live. Left to do:
-   `organization_members.drafts_allowed` is unread but stays (0074's rollout trigger writes it). The agent is told
-   when its person was added to someone else's project (`addedTo`).
-
-   3b. **Spaces are out of sight** (owner, 2026-11-26). No switcher, home is the person's own account, Settings says
-   People, cards show who is on a project as faces, and 0081 folded a second space of the owner's into their own.
-   Waiting on the owner: deleting the emptied spaces in Settings, People, which removes their workspaces and old chats
-   for good. Terms and Privacy still say "space" (their own defined term; a rewrite, not a search and replace). A
-   provider's keys are tried named-first then `default`, then Workers AI, remembered per chat for an hour
-   (`ef8d9cce`). Not tried: a real refusal of a named key.
-
-4. **Every project publishes with CloudChef** (owner, 2026-11-27). Done: the builder publishes `cf` projects; the two
-   projects Workers Builds published were moved over (each onto its existing Worker, a preview first, then production,
-   both checked live), and their Workers Builds triggers deleted; a new GitHub import is made with
-   `deploys_with = 'cloudchef'`. No project has `deploys_with = 'workers_builds'` any more. CloudChef itself and its
-   starter are on `cf` 1.0.0 with no Wrangler anywhere in the repository's own tooling, and the builder reads
-   Build Output `v1` as well as `v0`. Every app and `cf` project publishes with CloudChef's `cf` (owner, 2026-11-28:
-   cf alone): the runtime stopped asking in `88ad8243`, which removed their Wrangler path and the `@cloudflare/config`
-   converter, and the release after it removed `PROJECT_BUILDER_DEPLOYS_WITH_CF`. Left:
-   - **Wrangler stays in the builder** only for a project with a Wrangler config of its own. To remove it: move each
-     such project to `cloudflare.config.ts` with a build that leaves Build Output (the Cloudflare Vite plugin 2.0), or
-     have the builder do so; then delete the rest of the Wrangler path (`WRANGLER_VERSION`, `runWrangler`, the
-     Wrangler-config seal, `deployedUrl`). `builder_jobs.deploy_with` is unread and unwritten since `88ad8243`; its
-     column and ALTER go in a runtime release once a rollback past `88ad8243` is no longer wanted;
-   - Workers Builds is removed from the code and the schema (0084 drops `org_projects.deploys_with` and
-     `workers_builds_script_tag`). The `workers-ci` scopes are no longer requested or required; they are only
-     accepted when an older grant reports them (`LEGACY_TOLERATED_OAUTH_SCOPES`);
-   - not tried: a GitHub import from start to finish on CloudChef's builder. It publishes to a Worker named by its
-     config, or to a suffixed name when that Worker exists, with the card's "use that Worker" to take it over;
-   - a `cf` project whose build output is newer than `v0`, or that builds several Workers or a container, is refused
-     with a reason; previews of a project with `previewUrls: false` upload a version but have no address.
-
-5. **Image check for showcase pictures**, deferred by the owner as issue #154; needed before sign-up is promoted, and
-   reports cover it for now. Goes in `classifyMedia`: CloudChef's own Workers AI, a per-person daily cap.
-
-6. **Container cost.** Most of a month's Cloudflare bill was containers held awake at under 1% CPU use; the idle
-   stops of `da524030` and `22dcccac` should fix that. Check the billable usage page again after a week of real use.
-   Open choice: a custom size with 4 vCPU and less than `standard-4`'s 12 GiB, which would cut what awake time costs;
-   not tried, and whether Cloudflare accepts that ratio is unverified. Measured on a laptop, a starter app's checks
-   take about 9 s (build 5 s, typecheck 3 s of which `cf-typegen` is 2 s, lint under 1 s since `0977aeb3`), so a
-   smaller tier is not justified by faster tools, and running the checks side by side was left out: typecheck
-   rewrites the configuration the build reads.
+   - A private project's post for someone added to the project: it loads for them and is a 404 for everyone else.
+   - Sharing between two accounts (and with an invited account that has no Cloudflare account of its own): accepting an
+     invitation, seeding, pushing, publishing the owner's site, a viewer's History and Download, "Let them do
+     everything" in Settings (`People`), and making a copy.
+2. Check whether any emptied legacy space still needs deleting by hand. Scheduled maintenance (`retire-spaces.ts`)
+   removes emptied non-personal spaces whose workspaces are reachable, so an emptied space that hosted managed spaces
+   with a revoked connection from migration 0075 would still be skipped; ask the owner whether to delete any remaining
+   one in Settings.
+3. Add image classification for public post pictures, deferred by the owner as issue #154; needed before sign-up is
+   promoted, and reports cover it for now. Goes in `classifyMedia` (`app/lib/.server/showcase/screenshot.ts`):
+   CloudChef's own Workers AI, with a per-person daily cap.
+4. Finish removing Wrangler from the project builder. CloudChef apps and `cf` projects publish with CloudChef's own `cf`
+   alone (`cf-deploy.ts`), reading Build Output `v1` and `v0` (`CF_BUILD_OUTPUT_VERSIONS`). What remains:
+   - Wrangler stays in `user-workspace-runtime/src/project-builder.ts` only for projects carrying a `wrangler.*` config
+     of their own. To remove it: move each such project to `cloudflare.config.ts` with a build that leaves Build Output
+     (the Cloudflare Vite plugin 2.0), or have the builder do so; then delete the remaining Wrangler path
+     (`WRANGLER_VERSION`, `runWrangler`, the Wrangler-config seal, `deployedUrl`).
+   - `builder_jobs.deploy_with` in `project-builder.ts` is unread and unwritten since `88ad8243`; drop its column
+     definition and `ALTER TABLE` once a rollback past `88ad8243` is no longer wanted.
+   - `LEGACY_TOLERATED_OAUTH_SCOPES` (`workers-ci.read`, `workers-ci.write` in
+     `app/lib/.server/cloudflare/cloudflare-oauth-scope-manifest.ts`) is no longer requested or required and is only
+     accepted on older grants; drop it once existing grants have renewed without them.
+   - Current limits of `cf` project builds: a build that leaves output outside `v1` or `v0` (such as anything newer than
+     `v1`), leaves both `v1` and `v0` side by side, or builds more than one Worker or a container is refused with a
+     reason; previews of a project with `previewUrls: false` (or Durable Objects, where Cloudflare reports `has_preview`
+     false) upload a version with no address.
+5. Recheck container cost on Cloudflare's billable usage page after a week of real use to verify that the five-minute
+   idle stops (`da524030`, `22dcccac`) cut idle spend. Open choice: a custom size with 4 vCPU and less than
+   `standard-4`'s 12 GiB would cut warm-idle memory cost, but whether Cloudflare accepts that ratio is unverified.
+   Measured on a laptop, a starter app's checks take about 9 s (build 5 s, typecheck 3 s of which `cf-typegen` is 2 s,
+   lint under 1 s with Oxlint), so a smaller vCPU tier is not justified by faster tools, and running the checks side by
+   side was left out because typecheck rewrites the configuration the build reads.
 
 ## Not yet tried live
 
+- A GitHub import from start to finish on CloudChef's builder (publishing to its config's Worker name, or a suffixed
+  name when that Worker exists, plus the card's "use that Worker" takeover).
+- A real refusal of a named AI Gateway provider key falling back to `default` and then Workers AI (remembered per chat
+  for an hour).
 - A clip in a real workspace; the first chat-made app's publish.
 - A post page's redirect from an old name: check it the first time a public project is renamed.
 - `cf` read and change through the proxy with the real CLI; WebMCP in a real browser.
@@ -99,34 +75,48 @@ whenever `next` has an unreleased runtime change: use `ops:json`'s per-runtime v
 
 ## Known gaps
 
-- **Offered changes:** a preview is built when the change is offered, from the branch `suggested-<n>`, and uses
-  the project's live data, which the owner is fine with (2026-11-19). The offer shows its message, not the prompts
-  behind it (chats stay in their person's account). The branch is removed on Accept and when the thread is closed on
-  the post's page, not when the builder closes it from a chat. The merge is by whole files, so a file both sides
-  changed goes back to the person who offered it. A suggestion from a copy has no Accept (its commit is in another
-  repository), and only public copies suggest (the owner agreed a private copy may too; not built, since viewers no
-  longer need a copy). A project never published has no post, so it can't be offered a change.
-- **Browser bundle:** close to the brotli budget in `bundle:check`; the next UI addition may need room made or the
-  budget raised (owner's call).
-- **Showcase:** not built: "…is now on your page" tip, a warning page before a reported site.
-- **Site pictures:** a cookie banner not marked as a dialog still shows.
-- **Clips:** the agent isn't told whether the person approved; undecided drafts never expire; `/reports` shows only a
-  post's screenshot; the caption box blends into very dark sites; two play buttons on the phone chat card.
-- **Sharing:** shared projects missing from the command-line project list.
-- **Presence, open choices:** faces on project cards (needs a cheap `GET /api/projects/presence`); "working with
-  CloudChef" only while that person's browser is open; "Live" is inferred from the newest successful main build, so a
-  dashboard rollback isn't noticed.
-- **Workspace:** programs people install don't survive sleeps. Rolling back from `durable_object` needs deleting each
-  runtime's two applications after deploying the previous release.
-- **Waiting on others** (both checked 2026-11-19): picomatch's advisory GHSA-fc5q-39xc-vjpf is in `audit.ignore` in
-  both workspaces until a patched release (none yet; 4.0.7 is the latest): drop it then. Pi upstream issue
-  earendil-works/pi#11557 (hand off and keep the run going) is open: switch to it when shipped.
+- Offered changes build a preview from `suggested-<n>` using the project's live data (owner agreed, 2026-11-19). The
+  offer shows its message, not the prompts behind it (chats stay in their person's account). The branch is removed on
+  Accept and when the thread is closed on the post's page, not when the builder closes it from a chat. Merges work by
+  whole files, so a file both sides changed goes back to the person who offered it. A suggestion from a copy has no
+  Accept (its commit is in another repository), and only public copies suggest (the owner agreed a private copy may
+  too; not built, since viewers no longer need a copy). A project never published has no post, so it can't be offered a
+  change.
+- The browser bundle is close to the 1,110 KB brotli budget in `bundle:check` (about 1,103 KB brotli); the next UI
+  addition may need room made or the budget raised (owner's call).
+- Public pages still lack the "…is now on your page" tip and a warning page before opening a reported site.
+- Site pictures still show cookie banners that are not marked as dialogs (`dialog`, `[role=dialog]`,
+  `[role=alertdialog]`, `[aria-modal=true]`).
+- For clips, the agent isn't told whether the person approved, undecided drafts never expire, `/reports` shows only a
+  post's screenshot, the caption box blends into very dark sites, and the phone chat card shows two play buttons.
+- Presence open choices: live-visitor faces on project cards (cards already show who is on a project, while live
+  visitors would need a cheap `GET /api/projects/presence`), "working with CloudChef" only while that person's browser
+  is open, and "Live" in History inferred from the newest successful main publish so a dashboard rollback isn't
+  noticed.
+- Workspace programs people install don't survive container sleeps. Rolling back from `durable_object` scheduling needs
+  deleting each runtime's two container applications after deploying the previous release
+  (`pnpm run rollback:workspace-containers`).
+- Waiting on upstream fixes:
+  - `picomatch` advisory `GHSA-fc5q-39xc-vjpf` is in `audit.ignore` in both `pnpm-workspace.yaml` and
+    `template/pnpm-workspace.yaml` (`picomatch@4.0.7`); drop it once a patched release ships.
+  - `sprintf-js` advisory `GHSA-hp3w-g68c-fv3c` is in `audit.ignore` in `pnpm-workspace.yaml` (`sprintf-js@1.1.3`,
+    reaching only `just-bash`'s `printf` builtin which CloudChef doesn't import); drop it once patched.
+  - `@cloudflare/computer@0.11.5` carries a local patch (`patches/@cloudflare__computer@0.11.5.patch`, lowering
+    `PROBE_BATCH` from 100 to 64 for Durable Object SQLite's bind-variable limit); drop it once upstream fixes it.
+  - Pi upstream issue `earendil-works/pi#11557` (hand off and keep the run going) is open; switch to it when shipped.
 
 ## Watch out
 
-- Shares, invitations, `project_shared` notifications, posts, pending copies and `project_slug_redirects` all REFERENCE
-  `org_projects`: any rebuild of that table must step them all aside. `'draft'` stays in its `created_from` CHECK until
-  then.
+- `org_projects` is referenced by eleven other tables (`org_project_access`, `project_deployments`,
+  `project_main_pushes`, `project_main_rewrites`, `project_visits`, `project_invitations`, `project_slug_redirects`,
+  `posts`, `post_comments`, `pending_copies`, `notifications`) and by itself (`copied_from`): any rebuild of
+  `org_projects` must step them all aside. `'draft'` stays in its `created_from` CHECK until then.
+- `organizations.managed_host_org_id` stays (SQLite cannot drop a foreign-key column in place), fenced by 0075's
+  triggers (`organizations_no_managed_space_insert`, `organizations_no_managed_space_update`).
+- Migration 0074's two rollout triggers (`cloudflare_connections_personal_space_during_rollout`,
+  `org_projects_space_during_rollout`) stay because test fixtures still insert `cloudflare_connections` with `user_id`
+  or `org_projects` without `org_id` (dropping them broke 89 tests), and `organization_members.drafts_allowed` stays
+  unread because 0074's trigger writes it.
 
 ## Later
 
@@ -135,5 +125,5 @@ Explore's order favours the people a person follows once there are enough posts 
 
 Video beyond clips: a page recording (rrweb, replayed in a locked-down frame) may follow.
 
-Not planned now: templates and a TanStack Start blank project, GitHub mirror, team sign-in for generated apps, app inbox,
-health digests, one shared workspace per project.
+Not planned now: templates and a TanStack Start blank project, GitHub mirror, team sign-in for generated apps, app
+inbox, health digests, one shared workspace per project.
