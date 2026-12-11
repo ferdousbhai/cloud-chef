@@ -175,6 +175,7 @@ export const viewerAction: Handler = ({ request, env }) =>
       },
       liked: posts.liked,
       managed: posts.managed,
+      editable: posts.editable,
       following,
       followsAnyone: followsSomeone,
       unread,
@@ -267,21 +268,25 @@ export const postByAddressAction: Handler = ({ request, env }) =>
     if (!found?.project) {
       return json({ error: 'Not found.' }, 404);
     }
-    const canManage = session
-      ? await requireManagedProject(env.DB, session.user.id, found.project.id).then(
-          () => true,
-          () => false,
-        )
-      : false;
+    const [canManage, accessible] = session
+      ? await Promise.all([
+          requireManagedProject(env.DB, session.user.id, found.project.id).then(
+            () => true,
+            () => false,
+          ),
+          findAccessibleProject(env.DB, found.project.id, session.user.id),
+        ])
+      : [false, null];
+    const canEdit = canManage || accessible?.role === 'edit';
     // A private project's post has no picture to fall back on, and its site is checked only at a publish: one recorded
     // as refusing is asked again here, so a fix made since shows the working app at once.
     if (found.post && !found.post.siteFrameable && !found.project.isPublic && recheckDue(found.post.id)) {
       await recordRunsInPost(env.DB, { postId: found.post.id, siteUrl: found.post.siteUrl });
       const again = await findPostByAddress(env.DB, owner.data, slug.data, session!.user.id);
       const chosen = again.project ? again : found;
-      return json({ post: chosen.post, project: { ...chosen.project!, canManage } });
+      return json({ post: chosen.post, project: { ...chosen.project!, canManage, canEdit } });
     }
-    return json({ post: found.post, project: { ...found.project, canManage } });
+    return json({ post: found.post, project: { ...found.project, canManage, canEdit } });
   });
 
 /** `GET /api/showcase/threads/replies?threadId=`: every reply in a thread. */

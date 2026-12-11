@@ -119,6 +119,23 @@ const projectHealthResponseSchema = z.object({
 });
 export type ProjectHealthResponse = z.infer<typeof projectHealthResponseSchema>;
 
+const aiEditSchema = z.object({
+  editId: z.string(),
+  orgProjectId: z.string(),
+  userId: z.string(),
+  branch: z.string(),
+  commit: z.string().nullable(),
+  state: z.enum(['running', 'building_preview', 'ready', 'published', 'failed', 'discarded']),
+  stepLabel: z.string(),
+  summary: z.string().nullable(),
+  changedFiles: z.array(z.string()),
+  error: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  previewUrl: z.string().nullable().optional(),
+});
+export type ProjectAiEdit = z.infer<typeof aiEditSchema>;
+
 const createdProjectSchema = z.object({
   projectId: z.string(),
   initialId: z.string().optional(),
@@ -264,6 +281,60 @@ export async function restoreProjectVersion(
     { commit },
     z.object({ oldCommit: z.string(), newCommit: z.string(), sourceCommit: z.string() }),
     'That version could not be restored. Try again.',
+  );
+}
+
+/** Starts a Gemini 4 Neon preview edit using the caller's browser-local key (never persisted on CloudChef). */
+export async function startProjectAiEdit(
+  projectId: string,
+  input: { prompt: string; provider: 'openrouter' | 'google'; apiKey: string; branch?: string },
+): Promise<ProjectAiEdit> {
+  return (
+    await postJson(
+      projectApi(projectId, 'ai-edit/start'),
+      input,
+      z.object({ edit: aiEditSchema }),
+      'Could not start Gemini.',
+    )
+  ).edit;
+}
+
+/** Polls the active or latest Gemini 4 Neon edit run for a project (enriched with live preview URL). */
+export async function loadProjectAiEdit(
+  projectId: string,
+  editId?: string | null,
+  signal?: AbortSignal,
+): Promise<ProjectAiEdit | null> {
+  const query = editId ? `?editId=${encodeURIComponent(editId)}` : '';
+  return (
+    await getJson(
+      `${projectApi(projectId, 'ai-edit')}${query}`,
+      z.object({ edit: aiEditSchema.nullable() }),
+      'Could not check Gemini progress.',
+      signal,
+    )
+  ).edit;
+}
+
+/** Merges an approved Gemini preview into `main` and publishes live. */
+export async function publishProjectAiEdit(projectId: string, editId: string): Promise<ProjectAiEdit | null> {
+  return (
+    await postJson(
+      projectApi(projectId, 'ai-edit/publish'),
+      { editId },
+      z.object({ edit: aiEditSchema.nullable() }),
+      'The preview could not be published. Try again.',
+    )
+  ).edit;
+}
+
+/** Discards an unwanted Gemini preview branch without touching live `main`. */
+export async function discardProjectAiEdit(projectId: string, editId: string): Promise<void> {
+  await postJson(
+    projectApi(projectId, 'ai-edit/discard'),
+    { editId },
+    z.object({ edit: aiEditSchema.nullable() }),
+    'The preview could not be discarded.',
   );
 }
 

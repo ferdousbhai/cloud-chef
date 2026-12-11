@@ -71,6 +71,16 @@ import {
 } from './server-handlers/project-operations';
 import { moveRequestsAction, saveMoveRequestAction, withdrawMoveRequestAction } from './server-handlers/move-requests';
 import {
+  PROJECT_AI_EDIT_DISCARD_ROUTE,
+  PROJECT_AI_EDIT_PUBLISH_ROUTE,
+  PROJECT_AI_EDIT_START_ROUTE,
+  PROJECT_AI_EDIT_STATUS_ROUTE,
+  projectAiEditDiscardAction,
+  projectAiEditPublishAction,
+  projectAiEditStartAction,
+  projectAiEditStatusAction,
+} from './server-handlers/ai-edits';
+import {
   commandLineRewriteMainAction,
   runtimeMainRewriteAction,
   runtimeMainRewrittenAction,
@@ -179,7 +189,8 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob:",
         "font-src 'self' data:",
-        "connect-src 'self'",
+        // OpenRouter OAuth PKCE exchanges the auth code directly from the user's browser so CloudChef never holds AI keys.
+        "connect-src 'self' https://openrouter.ai",
         // Public posts can embed each project's live site at its own address: workers.dev or any custom domain.
         'frame-src https:',
         "worker-src 'self' blob:",
@@ -255,6 +266,10 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [PROJECT_DOMAINS_DELETE_ROUTE]: ['POST', projectDomainsDeleteAction],
     [PROJECT_LOGS_ROUTE]: ['GET', projectLogsAction],
     [PROJECT_HEALTH_ROUTE]: ['GET', projectHealthAction],
+    [PROJECT_AI_EDIT_STATUS_ROUTE]: ['GET', projectAiEditStatusAction],
+    [PROJECT_AI_EDIT_START_ROUTE]: ['POST', projectAiEditStartAction],
+    [PROJECT_AI_EDIT_PUBLISH_ROUTE]: ['POST', projectAiEditPublishAction],
+    [PROJECT_AI_EDIT_DISCARD_ROUTE]: ['POST', projectAiEditDiscardAction],
     '/api/projects/shared': ['GET', sharedWithMeAction],
     '/api/projects/import': ['POST', importProjectAction],
     '/api/projects/upload': ['POST', uploadProjectAction],

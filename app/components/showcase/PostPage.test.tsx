@@ -82,8 +82,30 @@ describe('unified creator-first project page', () => {
     expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
     expect(markup).toContain('Settings');
+    expect(markup).toContain('Ask Gemini');
     expect(markup).not.toContain('>Comments<');
     expect(markup).toContain('Copy prompt for AI');
     expect(markup).toContain('ferdous/draft-app');
+  });
+
+  it('shows Ask Gemini (without Settings) for a shared collaborator with edit access like Sara', async () => {
+    const markup = await renderInRouter(
+      <PostPage
+        post={SAMPLE_POST}
+        project={{
+          id: SAMPLE_POST.projectId,
+          name: 'Sara Site',
+          slug: 'sara-site',
+          owner: 'ferdous',
+          isPublic: false,
+          siteUrl: SAMPLE_POST.siteUrl,
+          canManage: false,
+          canEdit: true,
+        }}
+        isPrivate
+      />,
+    );
+    expect(markup).toContain('Ask Gemini');
+    expect(markup).not.toContain('>Settings<');
   });
 });

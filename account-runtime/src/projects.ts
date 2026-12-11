@@ -909,6 +909,205 @@ export async function accountProjectRestoreAction(args: {
   }
 }
 
+const aiEditStartSchema = z.object({
+  orgProjectId: z.string().uuid(),
+  prompt: z.string().trim().min(1).max(4_000),
+  provider: z.enum(['openrouter', 'google']),
+  apiKey: z.string().trim().min(8).max(512),
+  branch: z
+    .string()
+    .regex(/^edit\/[a-z0-9-]{4,40}$/)
+    .optional(),
+});
+
+const aiEditActionSchema = z.object({
+  orgProjectId: z.string().uuid(),
+  editId: z.string().uuid(),
+});
+
+/** `POST /v1/projects/ai-edit`: starts a Gemini 4 Neon preview edit using the caller's ephemeral browser-supplied key. */
+export async function accountProjectAiEditStartAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const parsed = aiEditStartSchema.safeParse(await args.request.json().catch(() => null));
+  if (!parsed.success) {
+    return jsonError('Provide a project, change request, AI provider, and key.', 400);
+  }
+  const { orgProjectId, prompt, provider, apiKey, branch } = parsed.data;
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('You can view this app but not edit it.', 403);
+    }
+    if (!project.repo) {
+      return jsonError('This app has no code yet. Ship an initial version first.', 409);
+    }
+    const author = project.member ?? (await commitAuthorFor(args.env, identity));
+    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
+    const edit = await builder.startAiEdit({
+      orgProjectId,
+      userId: args.userId,
+      repo: project.repo,
+      projectName: project.name,
+      author,
+      prompt,
+      provider,
+      apiKey,
+      branch,
+    });
+    return Response.json({ edit }, { status: 202, headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, error.message || 'Could not start Gemini edit.')
+      : jsonError('Could not start Gemini edit.', 500);
+  }
+}
+
+/** `GET /v1/projects/ai-edit?project=<id>[&editId=<id>]`: reads current Gemini edit status (never contains keys). */
+export async function accountProjectAiEditStatusAction(args: {
+  url: URL;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const orgProjectId = args.url.searchParams.get('project') ?? '';
+  const editId = args.url.searchParams.get('editId');
+  if (!z.string().uuid().safeParse(orgProjectId).success) {
+    return jsonError('Name one project.', 400);
+  }
+  if (editId && !z.string().uuid().safeParse(editId).success) {
+    return jsonError('Invalid edit id.', 400);
+  }
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('Forbidden', 403);
+    }
+    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
+    const edit = editId ? await builder.getAiEdit(editId) : await builder.latestAiEdit(orgProjectId);
+    return Response.json({ edit }, { headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Could not read edit status.')
+      : jsonError('Could not read edit status.', 500);
+  }
+}
+
+/** `POST /v1/projects/ai-edit/publish`: merges an approved preview branch into `main` and triggers a live deploy. */
+export async function accountProjectAiEditPublishAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const parsed = aiEditActionSchema.safeParse(await args.request.json().catch(() => null));
+  if (!parsed.success) {
+    return jsonError('Name one project and preview edit to publish.', 400);
+  }
+  const { orgProjectId, editId } = parsed.data;
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('You can view this app but not publish it.', 403);
+    }
+    if (!project.repo) {
+      return jsonError('This app has no code yet.', 409);
+    }
+    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
+    const edit = await builder.getAiEdit(editId);
+    if (!edit || edit.orgProjectId !== orgProjectId || !edit.commit) {
+      return jsonError('That preview edit is no longer available.', 404);
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    const author = project.member ?? (await commitAuthorFor(args.env, identity));
+    const merged = await store.mergeIntoMain({
+      repo: project.repo,
+      commit: edit.commit,
+      author,
+      message: edit.summary?.slice(0, 72) || `Publish Gemini edit (${edit.branch})`,
+    });
+    if ('conflict' in merged) {
+      return jsonError(
+        'Another update landed on main while you were previewing. Ask Gemini to reapply your change on the latest version.',
+        409,
+      );
+    }
+    if ('moved' in merged) {
+      return jsonError('Another update landed at the same time. Click Publish live again.', 409);
+    }
+    if ('secrets' in merged) {
+      return jsonError('Stopped before publishing because a secret file was found in the preview.', 422);
+    }
+    if (!('merged' in merged)) {
+      return jsonError('That preview could not be merged into main.', 409);
+    }
+    await reportMainPushed(args.env, identity, {
+      orgProjectId,
+      oldCommit: merged.merged.from,
+      newCommit: merged.merged.to,
+    }).catch((error: Error) =>
+      console.warn({ event: 'ai_publish_not_recorded', orgProjectId, message: error.message }),
+    );
+    await builder
+      .enqueue({ orgProjectId, userId: args.userId, branch: MAIN_BRANCH, commit: merged.merged.to })
+      .catch((error: Error) => console.warn({ event: 'ai_publish_deploy_not_started', message: error.message }));
+    await store.setBranch(project.repo, edit.branch, null).catch(() => undefined);
+    const updated = await builder.markAiEditState(editId, 'published', 'Publishing live…');
+    return Response.json({ edit: updated, commit: merged.merged.to }, { status: 202, headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'The preview could not be published. Try again.')
+      : jsonError('The preview could not be published. Try again.', 500);
+  }
+}
+
+/** `POST /v1/projects/ai-edit/discard`: removes an unwanted preview branch without touching live `main`. */
+export async function accountProjectAiEditDiscardAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const parsed = aiEditActionSchema.safeParse(await args.request.json().catch(() => null));
+  if (!parsed.success) {
+    return jsonError('Name one project and preview edit to discard.', 400);
+  }
+  const { orgProjectId, editId } = parsed.data;
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('Forbidden', 403);
+    }
+    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
+    const edit = await builder.getAiEdit(editId);
+    if (edit && edit.orgProjectId === orgProjectId && project.repo) {
+      const store = new ProjectRepositories(args.env.ARTIFACTS);
+      await store.setBranch(project.repo, edit.branch, null).catch(() => undefined);
+    }
+    const updated = await builder.markAiEditState(editId, 'discarded', 'Discarded');
+    return Response.json({ edit: updated }, { headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Could not discard preview.')
+      : jsonError('Could not discard preview.', 500);
+  }
+}
+
 function folderName(name: string): string {
   return (
     name

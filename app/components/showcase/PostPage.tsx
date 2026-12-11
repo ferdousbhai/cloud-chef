@@ -9,6 +9,7 @@ import {
   EyeOpenIcon,
   GearIcon,
   LockClosedIcon,
+  MagicWandIcon,
   RocketIcon,
   Share2Icon,
 } from '@radix-ui/react-icons';
@@ -45,10 +46,14 @@ const LazyProjectDeploysTab = lazy(() =>
 const LazyProjectSettingsTab = lazy(() =>
   import('./ProjectSettingsTab.client').then((module) => ({ default: module.ProjectSettingsTab })),
 );
+const LazyAskGeminiPanel = lazy(() =>
+  import('./AskGeminiPanel.client').then((module) => ({ default: module.AskGeminiPanel })),
+);
 const getCloneDialog = createClientOnlyFn(() => LazyCloneDialog);
 const getProjectCodeTab = createClientOnlyFn(() => LazyProjectCodeTab);
 const getProjectDeploysTab = createClientOnlyFn(() => LazyProjectDeploysTab);
 const getProjectSettingsTab = createClientOnlyFn(() => LazyProjectSettingsTab);
+const getAskGeminiPanel = createClientOnlyFn(() => LazyAskGeminiPanel);
 
 type ProjectTab = 'app' | 'code' | 'versions' | 'comments' | 'settings';
 
@@ -60,6 +65,7 @@ type ProjectPageMeta = {
   isPublic: boolean;
   siteUrl?: string | null;
   canManage?: boolean;
+  canEdit?: boolean;
 };
 
 /**
@@ -118,12 +124,16 @@ function ProjectPageContent({
   initialPost: PostView | null;
   initialProject: ProjectPageMeta;
 }) {
-  const { viewer, manages } = useShowcaseViewer();
+  const { viewer, manages, edits } = useShowcaseViewer();
   const [post, setPost] = useState<PostView | null>(initialPost);
   const [isPublic, setIsPublic] = useState(initialProject.isPublic);
   const [canManageFromAddress, setCanManageFromAddress] = useState(initialProject.canManage === true);
+  const [canEditFromAddress, setCanEditFromAddress] = useState(initialProject.canEdit === true);
   const [gone, setGone] = useState(false);
   const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(initialPost !== null));
+  const [showAskGemini, setShowAskGemini] = useState(() =>
+    'window' in globalThis ? new URLSearchParams(window.location.search).get('ai_callback') === 'openrouter' : false,
+  );
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [sharedLink, setSharedLink] = useState(false);
@@ -135,21 +145,27 @@ function ProjectPageContent({
   const path = post?.path ?? (fullName ? `/${fullName}` : '/');
   const siteUrl = post?.siteUrl ?? initialProject.siteUrl ?? null;
 
-  // When a public project has no post yet, ask /api/showcase/post once signed in to learn if the viewer manages it.
+  // When a public project has no post yet, ask /api/showcase/post once signed in to learn if the viewer can manage/edit it.
   useEffect(() => {
     if (post !== null || initialProject.canManage !== undefined || !viewer?.signedIn) {
       return undefined;
     }
     const controller = new AbortController();
     void loadPostAtAddress(owner, initialProject.slug, controller.signal).then((answer) => {
-      if (!controller.signal.aborted && answer?.project.canManage) {
-        setCanManageFromAddress(true);
+      if (!controller.signal.aborted && answer?.project) {
+        if (answer.project.canManage) {
+          setCanManageFromAddress(true);
+        }
+        if (answer.project.canEdit) {
+          setCanEditFromAddress(true);
+        }
       }
     });
     return () => controller.abort();
   }, [post, initialProject.canManage, initialProject.slug, owner, viewer?.signedIn]);
 
   const canManage = (post ? manages(post.id) : false) || canManageFromAddress;
+  const canEdit = canManage || (post ? edits(post.id) : false) || canEditFromAddress;
   const effectiveTab: ProjectTab = tab === 'settings' && !canManage ? 'app' : tab === 'comments' && !post ? 'app' : tab;
 
   const selectTab = (next: ProjectTab) => {
@@ -180,6 +196,7 @@ function ProjectPageContent({
 
   const copy = useCopyFromPost({ id: initialProject.id, name: projectName, path });
   const CloneDialog = showOpenAi ? getCloneDialog() : undefined;
+  const AskGeminiPanel = showAskGemini && canEdit ? getAskGeminiPanel() : undefined;
   const ProjectCodeTab = effectiveTab === 'code' ? getProjectCodeTab() : undefined;
   const ProjectDeploysTab = effectiveTab === 'versions' ? getProjectDeploysTab() : undefined;
   const ProjectSettingsTab = effectiveTab === 'settings' && canManage ? getProjectSettingsTab() : undefined;
@@ -236,6 +253,16 @@ function ProjectPageContent({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canEdit ? (
+            <Button
+              size="xs"
+              variant="primary"
+              icon={<MagicWandIcon />}
+              onClick={() => setShowAskGemini((open) => !open)}
+            >
+              Ask Gemini
+            </Button>
+          ) : null}
           {siteUrl ? (
             <a
               href={siteUrl}
@@ -251,7 +278,7 @@ function ProjectPageContent({
             Open in AI
           </Button>
           {isPublic || canManage ? (
-            <Button size="xs" variant="primary" icon={<CopyIcon />} onClick={copy.start}>
+            <Button size="xs" variant={canEdit ? 'neutral' : 'primary'} icon={<CopyIcon />} onClick={copy.start}>
               Remix
             </Button>
           ) : null}
@@ -316,6 +343,18 @@ function ProjectPageContent({
           />
         ) : null}
       </nav>
+
+      {AskGeminiPanel ? (
+        <Suspense fallback={<TabLoading label="Loading Gemini…" />}>
+          {/* oxlint-disable-next-line react/static-components */}
+          <AskGeminiPanel
+            projectId={initialProject.id}
+            projectName={projectName}
+            onClose={() => setShowAskGemini(false)}
+            onPublished={() => selectTab('versions')}
+          />
+        </Suspense>
+      ) : null}
 
       {post && (effectiveTab === 'app' || effectiveTab === 'comments') ? (
         <PostSocialTabs
@@ -803,6 +842,7 @@ export function MemberPost({ owner, slug }: { owner: string; slug: string }) {
         isPublic: found.project.isPublic,
         siteUrl: found.project.siteUrl ?? null,
         canManage: found.project.canManage === true,
+        canEdit: found.project.canEdit === true,
       }}
       isPrivate={!found.project.isPublic}
     />

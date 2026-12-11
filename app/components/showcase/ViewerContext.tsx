@@ -17,6 +17,7 @@ type ShowcaseViewer = {
   likeCount: (postId: string, initial: number) => number;
   toggleLike: (postId: string, initial: number) => void;
   manages: (postId: string) => boolean;
+  edits: (postId: string) => boolean;
   /** Runs `action` for someone signed in; asks anyone else to sign in, returning to `returnTo`. */
   signedIn: (title: string, action: () => void, returnTo?: string) => void;
 };
@@ -72,6 +73,8 @@ export function ShowcaseViewerProvider({
             });
         }),
       manages: (postId) => (viewer?.signedIn ? viewer.managed.includes(postId) : false),
+      edits: (postId) =>
+        viewer?.signedIn ? viewer.managed.includes(postId) || (viewer.editable?.includes(postId) ?? false) : false,
       signedIn,
     };
   }, [viewer, refresh, likes, signedIn]);

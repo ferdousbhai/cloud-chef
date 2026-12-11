@@ -27,9 +27,15 @@ import {
   unpublishedPreviewRefusal,
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
-import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
-import { formatSecretBlockReason, scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
+import { ProjectRepositories, type RepositoryAuthor } from '../../app/lib/.server/cloudflare/project-repository';
+import {
+  formatSecretBlockReason,
+  isSecretFilePath,
+  scanRepositoryCommit,
+  scanTextForSecrets,
+} from '../../app/lib/.server/cloudflare/secret-scanner';
 import { formatSecretFindingsSummary } from '../../app/lib/safety';
+import { runGeminiEditor, type AiProvider, type EditorWorkspace } from './gemini-editor';
 import {
   ACCOUNT_COORDINATOR_SINGLETON_NAME,
   coordinatorSnapshotStore,
@@ -221,6 +227,38 @@ const planSchema = z.looseObject({
 /** What a step leads to: the next step, a wait before this one is tried again, or the end of the job. */
 type StepOutcome = { next: Step } | { waitSeconds: number } | 'done';
 
+export type AiEditState = 'running' | 'building_preview' | 'ready' | 'published' | 'failed' | 'discarded';
+
+export type AiEditSnapshot = {
+  editId: string;
+  orgProjectId: string;
+  userId: string;
+  branch: string;
+  commit: string | null;
+  state: AiEditState;
+  stepLabel: string;
+  summary: string | null;
+  changedFiles: string[];
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+type AiEditRow = {
+  edit_id: string;
+  org_project_id: string;
+  user_id: string;
+  branch: string;
+  commit_sha: string | null;
+  state: AiEditState;
+  step_label: string;
+  summary: string | null;
+  changed_files: string;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
 /** A step that failed, with where it failed and what to tell the person. */
 class StepFailure extends Error {
   constructor(
@@ -255,6 +293,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   #requests: RequestTally = emptyRequestTally();
   /** When the scheduled call the next step runs in started, if a step just ended in it. */
   #callStartedAt: number | null = null;
+  /** Repo being edited by an active Gemini 4 Neon run (in-memory only; guards container access). */
+  #activeEditRepo: string | null = null;
 
   constructor(ctx: DurableObjectState<{}>, env: BuilderEnv) {
     super(ctx, env);
@@ -309,6 +349,20 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS builder_proxy_key (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       key TEXT NOT NULL
+    )`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS builder_ai_edits (
+      edit_id TEXT PRIMARY KEY,
+      org_project_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      branch TEXT NOT NULL,
+      commit_sha TEXT,
+      state TEXT NOT NULL,
+      step_label TEXT NOT NULL,
+      summary TEXT,
+      changed_files TEXT NOT NULL DEFAULT '[]',
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
     )`);
     // A fresh instance runs no step yet, so a gate the last one left open is closed.
     ctx.storage.sql.exec('DELETE FROM builder_gate');
@@ -472,6 +526,395 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     );
   }
 
+  /**
+   * Starts a Gemini 4 Neon edit run in the background against this project's existing container and commits the
+   * verified change onto a preview branch (`edit/<shortId>`). The user's `apiKey` is held ONLY as a local JS variable
+   * during the active run — never written to SQLite, D1, logs, or container environment.
+   */
+  async startAiEdit(input: {
+    orgProjectId: string;
+    userId: string;
+    repo: string;
+    projectName: string;
+    author: RepositoryAuthor;
+    prompt: string;
+    provider: AiProvider;
+    apiKey: string;
+    branch?: string;
+  }): Promise<AiEditSnapshot> {
+    if (this.#activeEditRepo !== null) {
+      throw new Error('Gemini is already working on an edit for this app. Wait a moment for it to finish.');
+    }
+    const busyDeploy = first(
+      this.ctx.storage.sql.exec<{ found: number }>(
+        "SELECT 1 AS found FROM builder_jobs WHERE status IN ('pending', 'running') LIMIT 1",
+      ),
+    );
+    if (busyDeploy) {
+      throw new Error('A publish is currently running for this app. Wait a moment and try again.');
+    }
+    const editId = crypto.randomUUID();
+    const branch = input.branch?.trim() || `edit/${editId.slice(0, 8)}`;
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO builder_ai_edits
+         (edit_id, org_project_id, user_id, branch, commit_sha, state, step_label, summary, changed_files, error, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, 'running', 'Preparing your app…', NULL, '[]', NULL, ?, ?)`,
+      editId,
+      input.orgProjectId,
+      input.userId,
+      branch,
+      now,
+      now,
+    );
+    this.ctx.storage.sql.exec(
+      `DELETE FROM builder_ai_edits WHERE edit_id NOT IN (
+         SELECT edit_id FROM builder_ai_edits ORDER BY created_at DESC LIMIT 20)`,
+    );
+    const snapshot = this.getAiEdit(editId)!;
+    this.#activeEditRepo = input.repo;
+    this.ctx.waitUntil(
+      this.executeAiEdit({
+        editId,
+        orgProjectId: input.orgProjectId,
+        userId: input.userId,
+        repo: input.repo,
+        projectName: input.projectName,
+        author: input.author,
+        prompt: input.prompt,
+        provider: input.provider,
+        apiKey: input.apiKey,
+        branch,
+        continueFromBranch: Boolean(input.branch?.trim()),
+      }),
+    );
+    return snapshot;
+  }
+
+  /** Reads one AI edit run's status snapshot (contains no credentials). */
+  getAiEdit(editId: string): AiEditSnapshot | null {
+    const row = first(this.ctx.storage.sql.exec<AiEditRow>('SELECT * FROM builder_ai_edits WHERE edit_id = ?', editId));
+    return row ? toAiEditSnapshot(row) : null;
+  }
+
+  /** Reads the newest AI edit run for this project, if any. */
+  latestAiEdit(orgProjectId: string): AiEditSnapshot | null {
+    const row = first(
+      this.ctx.storage.sql.exec<AiEditRow>(
+        'SELECT * FROM builder_ai_edits WHERE org_project_id = ? ORDER BY created_at DESC LIMIT 1',
+        orgProjectId,
+      ),
+    );
+    return row ? toAiEditSnapshot(row) : null;
+  }
+
+  /** Updates an AI edit record's terminal state (`published` or `discarded`). */
+  markAiEditState(editId: string, state: 'published' | 'discarded', stepLabel: string): AiEditSnapshot | null {
+    this.ctx.storage.sql.exec(
+      'UPDATE builder_ai_edits SET state = ?, step_label = ?, updated_at = ? WHERE edit_id = ?',
+      state,
+      stepLabel,
+      Date.now(),
+      editId,
+    );
+    return this.getAiEdit(editId);
+  }
+
+  private updateAiEdit(
+    editId: string,
+    patch: Partial<{
+      state: AiEditState;
+      stepLabel: string;
+      commit: string | null;
+      summary: string | null;
+      changedFiles: string[];
+      error: string | null;
+    }>,
+  ): void {
+    const current = this.getAiEdit(editId);
+    if (!current) {
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      `UPDATE builder_ai_edits
+       SET state = ?, step_label = ?, commit_sha = ?, summary = ?, changed_files = ?, error = ?, updated_at = ?
+       WHERE edit_id = ?`,
+      patch.state ?? current.state,
+      patch.stepLabel ?? current.stepLabel,
+      patch.commit !== undefined ? patch.commit : current.commit,
+      patch.summary !== undefined ? patch.summary : current.summary,
+      JSON.stringify(patch.changedFiles ?? current.changedFiles),
+      patch.error !== undefined ? patch.error : current.error,
+      Date.now(),
+      editId,
+    );
+  }
+
+  private async executeAiEdit(args: {
+    editId: string;
+    orgProjectId: string;
+    userId: string;
+    repo: string;
+    projectName: string;
+    author: RepositoryAuthor;
+    prompt: string;
+    provider: AiProvider;
+    apiKey: string;
+    branch: string;
+    continueFromBranch: boolean;
+  }): Promise<void> {
+    try {
+      await this.markBusy(true);
+      const repositories = new ProjectRepositories(this.env.ARTIFACTS);
+      const requestedBranch = args.continueFromBranch ? args.branch : 'main';
+      const resolvedBranchCommit = await repositories.resolve(args.repo, requestedBranch);
+      const baseBranch = resolvedBranchCommit ? requestedBranch : 'main';
+      const baseCommit = resolvedBranchCommit ?? (await repositories.resolve(args.repo, 'main'));
+      if (!baseCommit) {
+        throw new Error('This app has no code yet. Ship an initial version first.');
+      }
+      const plan = await this.planForCommit(args.repo, baseCommit.hash);
+      this.updateAiEdit(args.editId, { stepLabel: 'Starting workspace…' });
+      await this.prepareContainer();
+      await this.command(
+        asBuildUserCommand(fetchCommand({ commit: baseCommit.hash, branch: baseBranch })),
+        SHORT_TIMEOUT_MS,
+      );
+      if (plan.deployable) {
+        this.updateAiEdit(args.editId, { stepLabel: 'Installing app packages…' });
+        await this.command(asBuildUserCommand(plan.install), INSTALL_TIMEOUT_MS);
+      }
+
+      const workspace = this.makeContainerEditorWorkspace(plan.deployable ? plan.build : null);
+      const result = await runGeminiEditor({
+        provider: args.provider,
+        apiKey: args.apiKey,
+        prompt: args.prompt,
+        projectName: args.projectName,
+        workspace,
+        onStep: (stepLabel) => this.updateAiEdit(args.editId, { stepLabel }),
+      });
+
+      this.updateAiEdit(args.editId, { stepLabel: 'Checking for secrets and saving preview…' });
+      const changes = await this.readContainerWorkspaceChanges();
+      if (changes.length === 0) {
+        this.updateAiEdit(args.editId, {
+          state: 'ready',
+          stepLabel: 'Done',
+          summary: result.summary,
+          changedFiles: [],
+        });
+        return;
+      }
+
+      const decoder = new TextDecoder('utf-8', { fatal: false });
+      for (const change of changes) {
+        if (change.bytes === null) {
+          continue;
+        }
+        if (isSecretFilePath(change.path)) {
+          throw new Error(`Stopped before saving: secret file "${change.path}" cannot be committed.`);
+        }
+        const findings = scanTextForSecrets(change.path, decoder.decode(change.bytes));
+        if (findings.length > 0) {
+          throw new Error(formatSecretBlockReason(findings));
+        }
+      }
+
+      const commitMessage =
+        result.summary.replace(/\s+/g, ' ').trim().slice(0, 72) || `Gemini edit: ${args.prompt.slice(0, 56)}`;
+      const committed = await repositories.commitFilesToBranch({
+        repo: args.repo,
+        baseRef: baseCommit.hash,
+        targetBranch: args.branch,
+        changes,
+        author: args.author,
+        message: commitMessage,
+      });
+
+      this.#activeEditRepo = null;
+      this.updateAiEdit(args.editId, {
+        state: 'building_preview',
+        stepLabel: 'Building your live preview…',
+        commit: committed.commit,
+        summary: result.summary,
+        changedFiles: committed.changedPaths,
+      });
+      await this.enqueue({
+        orgProjectId: args.orgProjectId,
+        userId: args.userId,
+        branch: args.branch,
+        commit: committed.commit,
+      });
+    } catch (error) {
+      this.updateAiEdit(args.editId, {
+        state: 'failed',
+        stepLabel: 'Could not finish edit',
+        error: error instanceof Error ? error.message : 'Something went wrong while making that change.',
+      });
+    } finally {
+      this.#activeEditRepo = null;
+      await this.markBusy(false).catch(() => undefined);
+    }
+  }
+
+  private async planForCommit(repo: string, commit: string): Promise<BuildPlan> {
+    const repositories = new ProjectRepositories(this.env.ARTIFACTS);
+    const { files } = await repositories.readTreeAt(repo, commit);
+    const contents: Partial<Record<(typeof BUILD_PLAN_FILES)[number], string>> = {};
+    for (const file of files) {
+      const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
+      if (name) {
+        contents[name] = /lock|yarnrc|cloudflare\.config/.test(name)
+          ? ''
+          : new TextDecoder().decode(await repositories.readBlob(repo, file.oid));
+      }
+    }
+    return buildPlan(contents);
+  }
+
+  /** Executes a tiny Node helper inside the build container as the unprivileged `build` user using base64-encoded JSON. */
+  private async runWorkspaceNode<T>(script: string, payloadJson: string, schema: z.ZodType<T>): Promise<T> {
+    const encoded = toBase64Utf8(payloadJson);
+    const cmd = `node -e ${shellQuote(script)} ${shellQuote(encoded)}`;
+    const out = await this.command(asBuildUserCommand(cmd), SHORT_TIMEOUT_MS);
+    const parsed = schema.safeParse(JSON.parse(out.stdout.trim() || 'null'));
+    if (!parsed.success) {
+      throw new Error('Could not read workspace response.');
+    }
+    return parsed.data;
+  }
+
+  private makeContainerEditorWorkspace(buildCommand: string | null): EditorWorkspace {
+    return {
+      listFiles: async (dir) => {
+        const script = [
+          'const fs = require("node:fs"), path = require("node:path");',
+          'const args = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"));',
+          'const root = process.cwd();',
+          'const start = args.dir ? path.join(root, args.dir) : root;',
+          'const skip = new Set([".git", "node_modules", ".cloudflare", "dist", "build", ".next"]);',
+          'const out = [];',
+          'function walk(cur, rel) {',
+          '  if (out.length >= 400 || !fs.existsSync(cur)) return;',
+          '  for (const e of fs.readdirSync(cur, { withFileTypes: true })) {',
+          '    if (skip.has(e.name)) continue;',
+          '    const nextRel = rel ? `${rel}/${e.name}` : e.name;',
+          '    if (e.isDirectory()) walk(path.join(cur, e.name), nextRel);',
+          '    else if (e.isFile()) out.push(nextRel);',
+          '  }',
+          '}',
+          'walk(start, args.dir || "");',
+          'process.stdout.write(JSON.stringify(out.sort()));',
+        ].join(' ');
+        const files = await this.runWorkspaceNode(script, JSON.stringify({ dir: dir ?? '' }), z.array(z.string()));
+        return files.filter((file) => !isSecretFilePath(file));
+      },
+      readFile: async (path, startLine, endLine) => {
+        const script = [
+          'const fs = require("node:fs");',
+          'const args = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"));',
+          'const raw = fs.readFileSync(args.path, "utf8");',
+          'const lines = raw.split(/\\r?\\n/);',
+          'const from = Math.max(1, args.startLine || 1);',
+          'const to = Math.min(lines.length, args.endLine || Math.min(lines.length, from + 399));',
+          'const slice = lines.slice(from - 1, to).map((line, i) => `${from + i}: ${line}`).join("\\n");',
+          'process.stdout.write(JSON.stringify({ total: lines.length, slice }));',
+        ].join(' ');
+        const result = await this.runWorkspaceNode(
+          script,
+          JSON.stringify({ path, startLine, endLine }),
+          z.object({ total: z.number(), slice: z.string() }),
+        );
+        return `(${result.total} lines total)\n${result.slice}`;
+      },
+      editFile: async (path, oldText, newText) => {
+        const script = [
+          'const fs = require("node:fs");',
+          'const args = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"));',
+          'const current = fs.readFileSync(args.path, "utf8");',
+          'const parts = current.split(args.oldText);',
+          'if (parts.length === 1) { process.stdout.write(JSON.stringify({ ok: false, error: "oldText was not found in file." })); process.exit(0); }',
+          'if (parts.length > 2) { process.stdout.write(JSON.stringify({ ok: false, error: "oldText matched multiple places; include more surrounding context." })); process.exit(0); }',
+          'fs.writeFileSync(args.path, parts.join(args.newText), "utf8");',
+          'process.stdout.write(JSON.stringify({ ok: true }));',
+        ].join(' ');
+        const result = await this.runWorkspaceNode(
+          script,
+          JSON.stringify({ path, oldText, newText }),
+          z.object({ ok: z.boolean(), error: z.string().optional() }),
+        );
+        if (!result.ok) {
+          throw new Error(result.error ?? 'Could not apply edit.');
+        }
+        return `Updated ${path}.`;
+      },
+      writeFile: async (path, content) => {
+        const script = [
+          'const fs = require("node:fs"), path = require("node:path");',
+          'const args = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"));',
+          'fs.mkdirSync(path.dirname(args.path), { recursive: true });',
+          'fs.writeFileSync(args.path, args.content, "utf8");',
+          'process.stdout.write(JSON.stringify({ ok: true }));',
+        ].join(' ');
+        await this.runWorkspaceNode(script, JSON.stringify({ path, content }), z.object({ ok: z.literal(true) }));
+        return `Saved ${path}.`;
+      },
+      deleteFile: async (path) => {
+        const script = [
+          'const fs = require("node:fs");',
+          'const args = JSON.parse(Buffer.from(process.argv[1], "base64").toString("utf8"));',
+          'if (fs.existsSync(args.path)) fs.unlinkSync(args.path);',
+          'process.stdout.write(JSON.stringify({ ok: true }));',
+        ].join(' ');
+        await this.runWorkspaceNode(script, JSON.stringify({ path }), z.object({ ok: z.literal(true) }));
+        return `Deleted ${path}.`;
+      },
+      runBuild: async () => {
+        if (!buildCommand) {
+          return { ok: true, output: 'No build command configured.' };
+        }
+        try {
+          const out = await this.command(asBuildUserCommand(buildCommand), BUILD_TIMEOUT_MS);
+          return { ok: true, output: `${out.stdout}${out.stderr}`.slice(-8_000) };
+        } catch (error) {
+          return {
+            ok: false,
+            output: failedCommandLog(error instanceof Error ? error : new Error(String(error))).slice(-8_000),
+          };
+        }
+      },
+    };
+  }
+
+  /** Reads added, modified, and deleted workspace files via `git status --porcelain` (never touches `.git/`). */
+  private async readContainerWorkspaceChanges(): Promise<{ path: string; bytes: Uint8Array | null }[]> {
+    const script = [
+      'const cp = require("node:child_process"), fs = require("node:fs");',
+      'const raw = cp.execFileSync("git", ["status", "--porcelain", "-uall", "-z"], { encoding: "utf8" });',
+      'const tokens = raw.split("\\0").filter(Boolean);',
+      'const out = [];',
+      'for (let i = 0; i < tokens.length; i += 1) {',
+      '  const entry = tokens[i];',
+      '  const code = entry.slice(0, 2);',
+      '  const file = entry.slice(3);',
+      '  if (!file || file.startsWith(".git/") || file.startsWith("node_modules/") || file.startsWith(".cloudflare/")) continue;',
+      '  if (code.includes("D") || !fs.existsSync(file)) out.push({ path: file, base64: null });',
+      '  else if (fs.statSync(file).isFile()) out.push({ path: file, base64: fs.readFileSync(file).toString("base64") });',
+      '}',
+      'process.stdout.write(JSON.stringify(out));',
+    ].join(' ');
+    const rows = await this.runWorkspaceNode(
+      script,
+      '{}',
+      z.array(z.object({ path: z.string(), base64: z.string().nullable() })),
+    );
+    return rows.map((row) => ({
+      path: row.path,
+      bytes: row.base64 === null ? null : fromBase64(row.base64),
+    }));
+  }
+
   /** A job from its first step, replacing any earlier run of the same deployment. */
   private async addJob(
     job: Pick<
@@ -523,6 +966,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (chained === null && Date.now() - this.#lastStepEndedAt < 900) {
       // Another call already ran a step in this scheduled run; the next goes in a run of its own.
       await this.schedule(1, 'runNext', {});
+      return;
+    }
+    if (this.#activeEditRepo !== null) {
+      await this.schedule(15, 'runNext', {});
       return;
     }
     const row = first(
@@ -944,20 +1391,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /** How the commit builds, from its own files, read in the Worker before anything runs. */
-  private async plan(job: Job): Promise<BuildPlan> {
-    const repositories = new ProjectRepositories(this.env.ARTIFACTS);
-    const { files } = await repositories.readTreeAt(job.repo, job.commit);
-    const contents: Partial<Record<(typeof BUILD_PLAN_FILES)[number], string>> = {};
-    for (const file of files) {
-      const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
-      if (name) {
-        // Lockfiles and cloudflare.config.* only need to be there; package.json is read.
-        contents[name] = /lock|yarnrc|cloudflare\.config/.test(name)
-          ? ''
-          : new TextDecoder().decode(await repositories.readBlob(job.repo, file.oid));
-      }
-    }
-    return buildPlan(contents);
+  private plan(job: Job): Promise<BuildPlan> {
+    return this.planForCommit(job.repo, job.commit);
   }
 
   /**
@@ -1514,6 +1949,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!this.isProxyKey(proxyKey)) {
       return null;
     }
+    if (this.#activeEditRepo) {
+      return { repo: this.#activeEditRepo };
+    }
     const row = first(
       this.ctx.storage.sql.exec<{ repo: string }>(
         "SELECT repo FROM builder_jobs WHERE status = 'running' AND step = 'prepare' LIMIT 1",
@@ -1536,6 +1974,42 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     return identity;
   }
+}
+
+function toAiEditSnapshot(row: AiEditRow): AiEditSnapshot {
+  const files = z.array(z.string()).safeParse(JSON.parse(row.changed_files || '[]'));
+  return {
+    editId: row.edit_id,
+    orgProjectId: row.org_project_id,
+    userId: row.user_id,
+    branch: row.branch,
+    commit: row.commit_sha,
+    state: row.state,
+    stepLabel: row.step_label,
+    summary: row.summary,
+    changedFiles: files.success ? files.data : [],
+    error: row.error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toBase64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function fromBase64(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 function toJob(row: JobRow): Job {

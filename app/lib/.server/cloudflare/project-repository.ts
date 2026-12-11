@@ -828,6 +828,83 @@ export class ProjectRepositories {
   }
 
   /**
+   * Commits a set of file additions, updates, and deletions onto `targetBranch` branched from `baseRef` (for example
+   * `main` on a fresh AI edit, or the preview branch itself on a follow-up tweak). Refuses any secret file path.
+   */
+  async commitFilesToBranch(args: {
+    repo: string;
+    baseRef: string;
+    targetBranch: string;
+    changes: readonly { path: string; bytes: Uint8Array | null }[];
+    author: RepositoryAuthor;
+    message: string;
+  }): Promise<{ commit: string; changedPaths: string[] }> {
+    const normalizedBranch = args.targetBranch.replace(/^refs\/heads\//, '');
+    if (
+      !/^[A-Za-z0-9._/-]{1,120}$/.test(normalizedBranch) ||
+      normalizedBranch.includes('..') ||
+      normalizedBranch === MAIN_BRANCH
+    ) {
+      throw new ProjectRepositoryError('Invalid preview branch name.', 'refused');
+    }
+    const base = await this.resolve(args.repo, args.baseRef);
+    if (!base) {
+      throw new ProjectRepositoryError('That project has no commits yet.', 'not_found');
+    }
+    for (const change of args.changes) {
+      if (change.bytes !== null && isSecretFilePath(change.path)) {
+        throw new ProjectRepositoryError(`Refused to commit secret file ${change.path}.`, 'refused');
+      }
+    }
+    const flat = await this.#withRepo(args.repo, (handle) => flattenTree(handle, base.treeHash));
+    const files = new Map<string, { mode: string; oid: string }>();
+    for (const [path, file] of flat.files) {
+      files.set(path, { mode: file.mode, oid: file.oid });
+    }
+    const store = await objectStore();
+    const writtenOids: string[] = [];
+    const changedPaths: string[] = [];
+    for (const change of args.changes) {
+      if (change.bytes === null) {
+        if (files.delete(change.path)) {
+          changedPaths.push(change.path);
+        }
+      } else {
+        const oid = await isogit.writeBlob({ ...store, blob: change.bytes });
+        const existing = files.get(change.path);
+        if (!existing || existing.oid !== oid) {
+          writtenOids.push(oid);
+          files.set(change.path, { mode: existing?.mode ?? '100644', oid });
+          changedPaths.push(change.path);
+        }
+      }
+    }
+    if (changedPaths.length === 0) {
+      return { commit: base.hash, changedPaths: [] };
+    }
+    const trees = await writeTrees(store, files, flat.trees);
+    const commit = await writeCommit(store, {
+      tree: trees.root,
+      parents: [base.hash],
+      message: args.message,
+      author: args.author,
+    });
+    const pack = await packObjects(store, [...writtenOids, ...trees.written, commit]);
+    const ref = `refs/heads/${normalizedBranch}`;
+    const remote = await this.#pushRemote(args.repo);
+    try {
+      const currentOid = (await readRemoteRefs(this.#fetch, remote)).get(ref) ?? ZERO_OID;
+      const result = await updateRemoteRef(this.#fetch, remote, { ref, oldOid: currentOid, newOid: commit }, pack);
+      if (!result.ok) {
+        throw new ProjectRepositoryError(`The preview branch could not be updated (${result.reason}).`, 'refused');
+      }
+      return { commit, changedPaths: changedPaths.sort() };
+    } finally {
+      await this.#revokePushToken(args.repo, remote);
+    }
+  }
+
+  /**
    * Points the branch at `commit`, which the repository already holds (an offered change, for its preview), or
    * deletes the branch with `commit` null. False when the repository doesn't hold the commit.
    */

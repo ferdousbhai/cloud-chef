@@ -33,6 +33,7 @@ const viewerSchema = z.union([
     }),
     liked: z.array(z.string()),
     managed: z.array(z.string()),
+    editable: z.optional(z.array(z.string())),
     following: z.nullable(z.boolean()),
     followsAnyone: z.boolean(),
     unread: z.number(),
@@ -334,6 +335,7 @@ const postAtAddressSchema = z.object({
     isPublic: z.boolean(),
     siteUrl: z.optional(z.nullable(z.string())),
     canManage: z.optional(z.boolean()),
+    canEdit: z.optional(z.boolean()),
   }),
 });
 

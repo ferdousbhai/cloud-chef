@@ -7,6 +7,10 @@ import { ACCOUNT_COORDINATOR_SINGLETON_NAME, AccountCoordinator } from './accoun
 import { handleAccountGit, handleSharedProjectRequest } from './git-proxy';
 import {
   accountDeleteProjectRepositoryAction,
+  accountProjectAiEditDiscardAction,
+  accountProjectAiEditPublishAction,
+  accountProjectAiEditStartAction,
+  accountProjectAiEditStatusAction,
   accountProjectArchiveAction,
   accountProjectBlobAction,
   accountProjectCommitsAction,
@@ -219,6 +223,18 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/v1/projects/restore') {
       return accountProjectRestoreAction({ request, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit') {
+      return accountProjectAiEditStartAction({ request, env, userId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/ai-edit') {
+      return accountProjectAiEditStatusAction({ url, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit/publish') {
+      return accountProjectAiEditPublishAction({ request, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit/discard') {
+      return accountProjectAiEditDiscardAction({ request, env, userId });
     }
     return Response.json({ error: 'Not found' }, { status: 404, headers: NO_STORE });
   },

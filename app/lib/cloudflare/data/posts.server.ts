@@ -418,6 +418,14 @@ const MANAGES = `(posts.author_id = ?2
     WHERE members.org_id = projects.org_id AND members.user_id = ?2 AND members.role = 'admin'
       AND members.paused_at IS NULL))`;
 
+/** May `userId` edit the post's project (space admin or shared collaborator with `edit` role, e.g. Sara). */
+const EDITS = `EXISTS (
+  SELECT 1 FROM organization_members AS members
+  LEFT JOIN org_project_access AS access
+    ON access.project_id = projects.id AND access.user_id = ?2
+  WHERE members.org_id = projects.org_id AND members.user_id = ?2 AND members.paused_at IS NULL
+    AND (members.role = 'admin' OR access.role = 'edit'))`;
+
 /** A post as one of the people who manage it sees it: whatever its status, and why it is hidden. */
 export type ManagedPost = PostView & {
   status: 'visible' | 'hidden' | 'removed';
@@ -465,12 +473,12 @@ export async function viewerStateOfPosts(
   db: D1Database,
   userId: string,
   postIds: readonly string[],
-): Promise<{ liked: string[]; managed: string[] }> {
+): Promise<{ liked: string[]; managed: string[]; editable: string[] }> {
   if (postIds.length === 0) {
-    return { liked: [], managed: [] };
+    return { liked: [], managed: [], editable: [] };
   }
   const ids = JSON.stringify(postIds);
-  const [liked, managed] = await Promise.all([
+  const [liked, managed, editable] = await Promise.all([
     db
       .prepare('SELECT post_id FROM post_likes WHERE user_id = ?1 AND post_id IN (SELECT value FROM json_each(?2))')
       .bind(userId, ids)
@@ -482,8 +490,19 @@ export async function viewerStateOfPosts(
       )
       .bind(ids, userId)
       .all<{ id: string }>(),
+    db
+      .prepare(
+        `SELECT posts.id FROM posts JOIN org_projects AS projects ON projects.id = posts.project_id
+         WHERE posts.id IN (SELECT value FROM json_each(?1)) AND ${EDITS}`,
+      )
+      .bind(ids, userId)
+      .all<{ id: string }>(),
   ]);
-  return { liked: liked.results.map((row) => row.post_id), managed: managed.results.map((row) => row.id) };
+  return {
+    liked: liked.results.map((row) => row.post_id),
+    managed: managed.results.map((row) => row.id),
+    editable: editable.results.map((row) => row.id),
+  };
 }
 
 /** Whether `userId` follows anyone with a public page: Explore offers "Following" only then. */
