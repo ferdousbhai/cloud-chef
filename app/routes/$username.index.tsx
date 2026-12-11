@@ -24,8 +24,7 @@ export const Route = createFileRoute('/$username/')({
     return createPublicPageHead({
       title: `${person.name} (@${person.username}) | CloudChef`,
       description:
-        person.bio ??
-        `${person.name} has ${person.posts === 1 ? '1 project' : `${person.posts} projects`} on CloudChef. See what they made.`,
+        person.bio ?? `${person.name} has ${person.posts === 1 ? '1 app' : `${person.posts} apps`} on CloudChef.`,
       path: `/${person.username}`,
       image: cover
         ? {

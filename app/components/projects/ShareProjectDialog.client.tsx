@@ -261,8 +261,8 @@ export function ShareProjectDialog({
       </div>
       <p className="mt-4 text-xs text-content-tertiary">
         {sharing?.team
-          ? 'They work in this project’s Cloudflare account, which pays for what they use, with what the project already has there.'
-          : 'They work in your Cloudflare account, which pays for what they use, with what the project already has there.'}
+          ? 'Their builds and deploys run in this project’s Cloudflare account and can’t add new Cloudflare resources.'
+          : 'Their builds and deploys run in your Cloudflare account and can’t add new Cloudflare resources.'}
       </p>
     </Modal>
   );

@@ -183,7 +183,7 @@ export function ProjectCodeTab({
               )}
             >
               <CounterClockwiseClockIcon className="size-3.5" aria-hidden />
-              Commits
+              History
             </button>
           </div>
           {tree?.commit ? (
@@ -198,7 +198,7 @@ export function ProjectCodeTab({
         </div>
         <div className="flex items-center gap-2">
           <Button size="xs" variant="neutral" icon={<CodeIcon />} onClick={onClone}>
-            Open in AI / Git
+            Clone locally
           </Button>
           {tree?.commit ? (
             <Button
@@ -226,17 +226,16 @@ export function ProjectCodeTab({
         </div>
       ) : tree.files.length === 0 ? (
         <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
-          <p className="font-medium text-content-primary">No files pushed yet.</p>
+          <p className="font-medium text-content-primary">No files yet.</p>
           <p>
-            Clone this repository with{' '}
-            <code className="font-mono text-xs">cloudchef repo clone {fullName ?? projectId}</code>, add your code, and
-            push to <code className="font-mono text-xs">main</code>.
+            Clone with <code className="font-mono text-xs">cloudchef repo clone {fullName ?? projectId}</code>, add your
+            code, and push to <code className="font-mono text-xs">main</code>.
           </p>
         </div>
       ) : (
         <div className="showcase-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">
           <nav
-            aria-label="Repository files"
+            aria-label="Files"
             className="max-h-[65dvh] overflow-y-auto border-b border-bolt-elements-borderColor p-2 md:border-r md:border-b-0"
           >
             <TreeBranch
@@ -438,7 +437,7 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
           : current,
       );
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Could not load older commits.'));
+      lazyToast.error(messageOf(cause, 'Could not load older history.'));
     } finally {
       setLoadingMore(false);
     }
@@ -465,12 +464,12 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
   if (commits === null) {
     return (
       <div className="showcase-card flex items-center gap-2 p-6 text-sm text-content-secondary" role="status">
-        <Spinner /> Loading commits…
+        <Spinner /> Loading history…
       </div>
     );
   }
   if (commits.length === 0) {
-    return <div className="showcase-card p-6 text-sm text-content-secondary">No commits yet.</div>;
+    return <div className="showcase-card p-6 text-sm text-content-secondary">No history yet.</div>;
   }
 
   const carried = carriedVersions(
@@ -529,7 +528,7 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
       {hasMore ? (
         <div className="p-3 text-center">
           <Button size="xs" variant="neutral" loading={loadingMore} onClick={() => void loadMore()}>
-            Load older commits
+            Load older history
           </Button>
         </div>
       ) : null}

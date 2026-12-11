@@ -98,12 +98,12 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
   if (state === 'waiting') {
     return (
       <Suspense fallback={null}>
-        <Modal onClose={onClose} title="Your copy is waiting">
+        <Modal onClose={onClose} title="Your remix is waiting">
           <div className="grid gap-2 text-sm text-content-secondary">
             <p>
-              CloudChef makes <span className="font-medium text-content-primary">{name.trim() || project.name}</span>{' '}
-              for you as soon as you have an account to build in. Connect a Cloudflare account to get one; your copy is
-              made when you come back.
+              Connect Cloudflare and{' '}
+              <span className="font-medium text-content-primary">{name.trim() || project.name}</span> will be created
+              automatically when you return.
             </p>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
@@ -123,11 +123,10 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
       <Modal onClose={onClose} title="Remix" description={project.name}>
         <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
           <p className="text-content-secondary">
-            You don’t have a Cloudflare account connected yet. CloudChef can keep your remix waiting and make it as soon
-            as you connect one.
+            No Cloudflare account connected yet. Save this remix and it’ll be created once you connect one.
           </p>
           <label className="grid gap-1">
-            <span className="font-medium text-content-primary">Name of your remix</span>
+            <span className="font-medium text-content-primary">Remix name</span>
             <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
           </label>
           {error ? (
@@ -140,7 +139,7 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
               Cancel
             </Button>
             <Button type="submit" loading={state === 'saving'} disabled={name.trim() === ''}>
-              Keep my remix waiting
+              Save remix
             </Button>
           </div>
         </form>

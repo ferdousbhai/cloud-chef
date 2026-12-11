@@ -90,7 +90,7 @@ export function CommandLineCard() {
       await navigator.clipboard.writeText(created);
       setCopied(true);
     } catch {
-      setFeedback(errorFeedback('The token could not be copied. Select it and copy it instead.'));
+      setFeedback(errorFeedback('Could not copy token.'));
     }
   };
 
@@ -98,7 +98,7 @@ export function CommandLineCard() {
     <SettingsCard
       id="command-line"
       title="Command line"
-      description="Work on your projects from your own computer, with your own tools such as Claude Code. Pushing main publishes, just like from the workspace."
+      description="Push and manage projects from your terminal or coding agent."
     >
       <ol className="mt-3 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
         <li>

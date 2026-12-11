@@ -74,7 +74,7 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
           <MethodTab
             active={method === 'ai'}
             icon={<RocketIcon className="size-3.5" />}
-            label="Tell your AI"
+            label="Coding agent"
             onClick={() => setMethod('ai')}
           />
           <MethodTab
@@ -106,7 +106,7 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
                 icon={copiedPrompt ? <CheckIcon /> : <CopyIcon />}
                 onClick={() => void copyText(prompt, setCopiedPrompt)}
               >
-                {copiedPrompt ? 'Copied prompt' : 'Copy prompt for AI'}
+                {copiedPrompt ? 'Copied' : 'Copy prompt'}
               </Button>
               {!session ? (
                 <LinkButton to="/sign-in" variant="subtle" size="xs" onClick={onClose}>
@@ -118,11 +118,8 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
                 </LinkButton>
               ) : null}
             </div>
-            <p className="text-xs text-content-tertiary">
-              Runs in your own Cloudflare account with HTTPS, automatic secret checks, and 1-click version rollback.
-            </p>
             <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs">
-              <summary className="cursor-pointer font-medium text-content-secondary">Prefer the terminal?</summary>
+              <summary className="cursor-pointer font-medium text-content-secondary">Terminal</summary>
               <div className="mt-2 grid gap-2">
                 <pre className="overflow-x-auto rounded bg-bolt-elements-background-depth-2 p-2 font-mono text-[11px] leading-relaxed text-content-primary select-all">
                   <code>{terminal}</code>

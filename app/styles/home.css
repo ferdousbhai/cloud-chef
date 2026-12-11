@@ -55,39 +55,10 @@ html.light {
   color: var(--cloudchef-home-ink);
 }
 
-.cloudchef-home-copy {
-  width: 100%;
-  max-width: 760px;
-  margin: 0;
-}
-
-.cloudchef-home-title {
-  max-width: 780px;
-  color: var(--cloudchef-home-ink);
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 36px;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
-}
-
-.cloudchef-home-pitch {
-  margin: 8px 0 0;
-  color: var(--cc-content-secondary);
-  font-size: 16px;
-  line-height: 24px;
-  text-wrap: pretty;
-}
-
 @media (max-width: 720px) {
   .cloudchef-home-shell {
     padding-right: 18px;
     padding-left: 18px;
-  }
-
-  .cloudchef-home-title {
-    font-size: 24px;
-    line-height: 32px;
   }
 }
 
@@ -95,11 +66,6 @@ html.light {
   .cloudchef-home-shell {
     padding-right: 14px;
     padding-left: 14px;
-  }
-
-  .cloudchef-home-title {
-    font-size: 20px;
-    line-height: 28px;
   }
 }
 

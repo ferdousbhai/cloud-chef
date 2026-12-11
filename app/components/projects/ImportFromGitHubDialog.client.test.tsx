@@ -111,7 +111,7 @@ describe('ImportFromGitHubDialog', () => {
     await render(null);
 
     expect(document.body.textContent).toContain(
-      "The App is already on your GitHub account (ferdousbhai). CloudChef will ask GitHub to confirm it's you, then you can import from it here too.",
+      'CloudChef Import is already on ferdousbhai. Confirm on GitHub to use it here.',
     );
     expect(buttonWithText('Install CloudChef Import on GitHub')).toBeUndefined();
     await act(async () => buttonWithText('Use my GitHub account here')?.click());

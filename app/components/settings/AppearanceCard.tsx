@@ -12,7 +12,7 @@ const CHOICES: { value: ThemePreference; label: string }[] = [
 export function AppearanceCard() {
   const preference = useThemePreference();
   return (
-    <SettingsCard id="appearance" title="Appearance" description="System follows your device's light or dark setting.">
+    <SettingsCard id="appearance" title="Appearance">
       <div
         role="radiogroup"
         aria-label="Theme"

@@ -98,7 +98,7 @@ export function ChooseUsernamePrompt() {
   }
   // No close button: the session reloads with the saved username, and this goes away.
   return (
-    <Modal title="Choose your username" description="It's your name on CloudChef. You can change it later in Settings.">
+    <Modal title="Choose your username" description="You can change it later in Settings.">
       <UsernameForm initial={suggestedUsername(user.email || user.name)} suggested />
     </Modal>
   );

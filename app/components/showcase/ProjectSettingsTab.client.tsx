@@ -85,7 +85,7 @@ export function ProjectSettingsTab({
       lazyToast.success(`Renamed to ${renamed.fullName}.`);
       window.location.assign(`/${renamed.fullName}?tab=settings`);
     } catch (cause) {
-      setRenameError(messageOf(cause, 'The project could not be renamed.'));
+      setRenameError(messageOf(cause, 'The app could not be renamed.'));
       setRenaming(false);
     }
   };
@@ -139,7 +139,7 @@ export function ProjectSettingsTab({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs text-content-secondary">{owner}/</span>
             <TextInput
-              aria-label="Project slug"
+              aria-label="App address"
               value={nextSlug}
               disabled={renaming}
               spellCheck={false}
@@ -201,8 +201,7 @@ export function ProjectSettingsTab({
             <ul className="list-disc pl-4 text-content-secondary">
               {visibilityBlock.findings.slice(0, 5).map((item) => (
                 <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
-                  <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code> —{' '}
-                  {item.label}
+                  <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code>: {item.label}
                 </li>
               ))}
             </ul>
@@ -213,7 +212,7 @@ export function ProjectSettingsTab({
                 icon={copiedSecretFix ? <CheckIcon /> : <CopyIcon />}
                 onClick={() => void copySecretFixPrompt()}
               >
-                {copiedSecretFix ? 'Copied prompt' : 'Copy fix prompt for AI'}
+                {copiedSecretFix ? 'Copied' : 'Copy fix prompt'}
               </Button>
             </div>
           </div>
@@ -225,10 +224,7 @@ export function ProjectSettingsTab({
       <CustomDomainsSection projectId={projectId} />
 
       <section className="showcase-card flex flex-wrap items-center justify-between gap-3 p-5">
-        <div className="grid gap-0.5">
-          <h2 className="text-sm font-semibold text-content-primary">Sharing</h2>
-          <p className="text-xs text-content-secondary">Give collaborators view or edit access to this project.</p>
-        </div>
+        <h2 className="text-sm font-semibold text-content-primary">Sharing</h2>
         <Button size="xs" variant="neutral" icon={<PersonIcon />} onClick={() => setShowShare(true)}>
           Manage access
         </Button>
@@ -236,10 +232,8 @@ export function ProjectSettingsTab({
 
       <section className="showcase-card flex flex-wrap items-center justify-between gap-3 border-red-500/30 p-5">
         <div className="grid gap-0.5">
-          <h2 className="text-sm font-semibold text-content-error">Delete project</h2>
-          <p className="text-xs text-content-secondary">
-            Removes its repository, Worker, and exclusive resources from the Cloudflare account.
-          </p>
+          <h2 className="text-sm font-semibold text-content-error">Delete app</h2>
+          <p className="text-xs text-content-secondary">Removes this app, its code, and its Cloudflare resources.</p>
         </div>
         <Button size="xs" variant="danger" icon={<TrashIcon />} onClick={() => setShowDelete(true)}>
           Delete
@@ -335,7 +329,7 @@ function WorkerSecretsSection({ projectId }: { projectId: string }) {
   return (
     <section className="showcase-card grid gap-3 p-5">
       <div className="grid gap-0.5">
-        <h2 className="text-sm font-semibold text-content-primary">Worker secrets</h2>
+        <h2 className="text-sm font-semibold text-content-primary">Secrets</h2>
         <p className="text-xs text-content-secondary">Values are not shown again after saving.</p>
       </div>
       {error ? (
@@ -347,7 +341,7 @@ function WorkerSecretsSection({ projectId }: { projectId: string }) {
           <Spinner /> Loading secrets…
         </p>
       ) : !data.workerName ? (
-        <p className="text-xs text-content-secondary">Publish this project once before adding Worker secrets.</p>
+        <p className="text-xs text-content-secondary">Publish this app once before adding secrets.</p>
       ) : (
         <>
           {data.secrets.length > 0 ? (
@@ -453,10 +447,10 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     try {
       await addProjectDomain(projectId, cleaned);
       setHostname('');
-      lazyToast.success(`Attached ${cleaned}.`);
+      lazyToast.success(`Added ${cleaned}.`);
       await load();
     } catch (cause) {
-      setFormError(messageOf(cause, 'The custom domain could not be attached.'));
+      setFormError(messageOf(cause, 'The custom domain could not be added.'));
     } finally {
       setAdding(false);
     }
@@ -479,9 +473,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     <section className="showcase-card grid gap-3 p-5">
       <div className="grid gap-0.5">
         <h2 className="text-sm font-semibold text-content-primary">Custom domains</h2>
-        <p className="text-xs text-content-secondary">
-          Attach any hostname from an active zone in your Cloudflare account.
-        </p>
+        <p className="text-xs text-content-secondary">Connect a domain from your Cloudflare account.</p>
       </div>
       {error ? (
         <p role="alert" className="text-xs text-bolt-elements-icon-error">
@@ -492,7 +484,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
           <Spinner /> Loading domains…
         </p>
       ) : !data.workerName ? (
-        <p className="text-xs text-content-secondary">Publish this project once before attaching a custom domain.</p>
+        <p className="text-xs text-content-secondary">Publish this app once before adding a custom domain.</p>
       ) : (
         <>
           {data.domains.length > 0 ? (
@@ -524,7 +516,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
           )}
           <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void submit(e)}>
             <TextInput
-              aria-label="Custom domain hostname"
+              aria-label="Custom domain"
               placeholder={data.zones[0] ? `app.${data.zones[0].name}` : 'app.example.com'}
               value={hostname}
               disabled={adding}
@@ -534,12 +526,12 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
               onChange={(event) => setHostname(event.target.value)}
             />
             <Button type="submit" size="xs" variant="neutral" disabled={adding || !hostname.trim()} loading={adding}>
-              Attach
+              Add
             </Button>
           </form>
           {data.zones.length > 0 ? (
             <p className="text-xs text-content-tertiary">
-              Active zones: {data.zones.map((zone) => zone.name).join(', ')}
+              Available domains: {data.zones.map((zone) => zone.name).join(', ')}
             </p>
           ) : null}
           {formError ? (

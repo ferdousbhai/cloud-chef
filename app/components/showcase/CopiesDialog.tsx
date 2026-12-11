@@ -35,7 +35,7 @@ export function CopiesDialog({
         setOwn(answer.own);
         setFrom(answer.own[0]?.id ?? '');
       })
-      .catch(() => setError('The copies couldn’t be loaded.'));
+      .catch(() => setError('Remixes couldn’t be loaded.'));
   }, [postId]);
 
   const suggest = async (event: FormEvent) => {

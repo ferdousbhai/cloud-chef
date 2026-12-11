@@ -31,14 +31,7 @@ export function ExplorePage({ posts, next, tags = [] }: Page & { tags?: string[]
   return (
     <ShowcaseViewerProvider postIds={[]}>
       <main className="mx-auto grid w-full max-w-6xl gap-5 px-3 pb-16 pt-6 sm:px-6 sm:pt-8">
-        <VisualFeed
-          initialPosts={posts}
-          initialNext={next}
-          tags={tags}
-          heading="Explore"
-          subtitle="Live apps built with AI. Open one to try it, or remix it into your own account."
-          syncUrl
-        />
+        <VisualFeed initialPosts={posts} initialNext={next} tags={tags} heading="Explore" syncUrl />
       </main>
     </ShowcaseViewerProvider>
   );
@@ -53,14 +46,12 @@ export function VisualFeed({
   initialNext,
   tags = [],
   heading,
-  subtitle,
   syncUrl = false,
 }: {
   initialPosts: PostView[];
   initialNext: ShowcaseCursor | null;
   tags?: string[];
   heading?: string;
-  subtitle?: string;
   syncUrl?: boolean;
 }) {
   const { viewer } = useShowcaseViewer();
@@ -111,7 +102,7 @@ export function VisualFeed({
         .catch(() => {
           if (!signal?.aborted) {
             setPage({ posts: initialPosts, next: initialNext });
-            lazyToast.error('Posts couldn’t be loaded. Try again.');
+            lazyToast.error('Apps couldn’t be loaded. Try again.');
           }
         });
     },
@@ -178,7 +169,7 @@ export function VisualFeed({
           next: loaded.next,
         })),
       )
-      .catch(() => lazyToast.error('More posts couldn’t be loaded. Try again.'))
+      .catch(() => lazyToast.error('More apps couldn’t be loaded. Try again.'))
       .finally(() => setLoading(false));
   };
 
@@ -189,10 +180,7 @@ export function VisualFeed({
     <div className="grid gap-4">
       {heading ? (
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-1">
-          <div className="grid gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-content-primary">{heading}</h1>
-            {subtitle ? <p className="text-sm text-content-secondary">{subtitle}</p> : null}
-          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-content-primary">{heading}</h1>
           {followsAnyone ? <FeedScopeToggle following={following} onChange={chooseFollowing} /> : null}
         </div>
       ) : null}
@@ -267,7 +255,7 @@ export function VisualFeed({
         <div className="grid justify-items-center gap-2 py-16 text-center text-sm text-content-secondary">
           <p>
             {hasFilters
-              ? 'No apps match that filter yet.'
+              ? 'No apps match that filter.'
               : following
                 ? 'The people you follow haven’t posted anything yet.'
                 : 'Nothing here yet. Make an app public and publish it to be the first.'}
@@ -294,7 +282,7 @@ export function VisualFeed({
 
 function FeedScopeToggle({ following, onChange }: { following: boolean; onChange: (following: boolean) => void }) {
   return (
-    <div role="group" aria-label="Whose posts" className="flex gap-1">
+    <div role="group" aria-label="Show apps from" className="flex gap-1">
       <Button
         size="xs"
         variant={following ? 'subtle' : 'neutral'}

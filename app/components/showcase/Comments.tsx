@@ -104,7 +104,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
   const add = (body: string, done: () => void) =>
     signedIn('Sign in to comment.', () => {
       if (viewer?.signedIn && !viewer.me.username) {
-        lazyToast.error('Choose a username in Settings first, so people know who commented.');
+        lazyToast.error('Choose a username in Settings before commenting.');
         return;
       }
       setSending(true);
@@ -163,7 +163,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
         return true;
       },
       (cause) => {
-        lazyToast.error(messageOf(cause, 'The change couldn’t be brought in. Try again.'));
+        lazyToast.error(messageOf(cause, 'The change couldn’t be accepted. Try again.'));
         return false;
       },
     );
@@ -319,7 +319,7 @@ export function ThreadList({
                 >
                   <span className="shrink-0 tabular-nums">#{thread.number}</span>
                   <span className="min-w-0 flex-1 truncate">{thread.first.body}</span>
-                  <span className="shrink-0 text-xs">{closedWords(thread, true)}</span>
+                  <span className="shrink-0 text-xs">{closedWords(thread)}</span>
                 </button>
               </li>
             ) : (
@@ -370,12 +370,12 @@ export function ThreadList({
   );
 }
 
-/** "Changed in the update of Nov 20", "Not planned", "Same as #3"; `short` for a folded line: "Changed Nov 20". */
-function closedWords(thread: PostThread, short = false): string {
+/** "Changed Nov 20", "Not planned", "Same as #3". */
+function closedWords(thread: PostThread): string {
   switch (thread.closeReason) {
     case 'changed':
       return thread.stateAt
-        ? `${short ? 'Changed' : 'Changed in the update of'} ${new Date(thread.stateAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+        ? `Changed ${new Date(thread.stateAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
         : 'Changed';
     case 'not_planned':
       return 'Not planned';
@@ -392,7 +392,7 @@ function StateLine({ thread }: { thread: PostThread }) {
   }
   const words =
     thread.state === 'on_its_way'
-      ? 'On its way: changed, and live with the next update'
+      ? 'Live with the next update'
       : thread.state === 'closed'
         ? closedWords(thread)
         : null;
@@ -468,7 +468,7 @@ function Thread({
             {thread.suggestion ? (
               <p className="mt-1 text-xs text-content-secondary">
                 {thread.suggestion.ownChange ? (
-                  'A change offered to this project'
+                  'Suggested change for this app'
                 ) : (
                   <>
                     A change suggested from{' '}
@@ -562,7 +562,7 @@ function OfferedChangeDecision({ thread, state }: { thread: PostThread; state: T
         setStep('review');
       },
       (cause) => {
-        lazyToast.error(messageOf(cause, 'The change couldn’t be read just now. Try again.'));
+        lazyToast.error(messageOf(cause, 'The change couldn’t be loaded. Try again.'));
         setStep('idle');
       },
     );

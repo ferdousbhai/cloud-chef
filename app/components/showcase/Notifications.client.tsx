@@ -35,7 +35,7 @@ export function Notifications() {
       ) : null}
       {items?.length === 0 ? (
         <p className="px-1 py-12 text-center text-sm text-content-secondary">
-          Nothing yet. When people follow you, or like, comment on or copy what you made, you’ll see it here.
+          Nothing yet. When people follow you, or like, comment on, or remix your apps, you’ll see it here.
         </p>
       ) : null}
       {items && items.length > 0 ? (
@@ -83,7 +83,7 @@ function Person({ actor }: { actor: NotificationView['actor'] }) {
 }
 
 function Project({ item }: { item: NotificationView }) {
-  const name = item.projectName ?? 'your project';
+  const name = item.projectName ?? 'your app';
   return item.postPath ? (
     <a href={item.postPath} className="font-semibold text-content-primary no-underline hover:underline">
       {name}
@@ -111,7 +111,7 @@ function describe(item: NotificationView): ReactNode {
     case 'project_copied':
       return (
         <>
-          <Person actor={item.actor} /> made a copy of <Project item={item} />.
+          <Person actor={item.actor} /> remixed <Project item={item} />.
         </>
       );
     case 'post_liked':
@@ -133,7 +133,7 @@ function describe(item: NotificationView): ReactNode {
       return (
         <>
           <Project item={item} /> was taken off your page because it was reported as{' '}
-          {item.detail ?? 'breaking the rules'}. The project itself is unchanged. If you think that’s wrong, tell us
+          {item.detail ?? 'breaking the rules'}. Your app itself is unchanged. If you think that’s wrong, tell us
           through <a href="/support">Support</a>.
         </>
       );
@@ -166,7 +166,7 @@ function describe(item: NotificationView): ReactNode {
             ? 'is changed in the latest update.'
             : item.detail === 'not_planned'
               ? 'was closed: not planned.'
-              : 'was closed as the same as another.'}
+              : 'was closed as a duplicate.'}
         </>
       );
     case 'followed_posted':
@@ -178,7 +178,7 @@ function describe(item: NotificationView): ReactNode {
     case 'change_suggested':
       return (
         <>
-          <Person actor={item.actor} /> suggested a change to <Project item={item} /> from their copy
+          <Person actor={item.actor} /> suggested a change to <Project item={item} /> from their remix
           {item.detail ? <span className="text-content-secondary">: “{item.detail}”</span> : '.'}
         </>
       );

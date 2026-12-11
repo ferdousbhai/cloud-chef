@@ -118,8 +118,8 @@ function PersonPageContent({
             <p className="text-lg font-semibold text-content-primary">No posts yet</p>
             <p className="max-w-sm text-sm text-content-secondary">
               {own
-                ? 'Make a project public and publish it: it shows up here, for anyone to see and try.'
-                : `When ${person.name} publishes a public project, it shows up here.`}
+                ? 'Make an app public and publish it to show it here.'
+                : `When ${person.name} publishes a public app, it shows up here.`}
             </p>
           </div>
         ) : (
@@ -184,28 +184,23 @@ function EditPageButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: s
   return (
     <>
       <Button size="sm" variant="neutral" onClick={() => setOpen(true)}>
-        Edit page
+        Edit bio
       </Button>
       {open ? (
         <Suspense fallback={null}>
-          <Modal onClose={() => setOpen(false)} title="Edit your page">
+          <Modal onClose={() => setOpen(false)} title="Edit bio">
             <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
-              <label className="grid gap-1.5">
-                <span className="text-content-secondary">A line about you, under your name</span>
-                <textarea
-                  rows={3}
-                  maxLength={BIO_MAX}
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
-                  autoFocus
-                />
-              </label>
+              <textarea
+                rows={3}
+                maxLength={BIO_MAX}
+                aria-label="Bio"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
+                autoFocus
+              />
               <p className="text-right text-xs tabular-nums text-content-tertiary">
                 {text.length} / {BIO_MAX}
-              </p>
-              <p className="text-xs text-content-tertiary">
-                Your name and picture come from your sign-in; your username is in Settings.
               </p>
               {error ? (
                 <p role="alert" className="text-content-error">
@@ -251,7 +246,7 @@ export function HiddenPosts() {
   return (
     <section className="mt-12 grid gap-3" aria-labelledby="hidden-posts">
       <h2 id="hidden-posts" className="text-sm font-semibold text-content-secondary">
-        Hidden from your page · only you see these
+        Hidden from your page
       </h2>
       <ul className="grid gap-2">
         {posts.map((post) => (
@@ -272,7 +267,7 @@ export function HiddenPosts() {
                 {post.hiddenReason === 'reported'
                   ? 'Held after reports, until CloudChef has looked at it.'
                   : post.hiddenReason === 'project_private' || !post.projectPublic
-                    ? 'The project is private.'
+                    ? 'This app is private.'
                     : `You hid it. ${countLabel(post.likeCount, 'like')}.`}
               </p>
             </div>

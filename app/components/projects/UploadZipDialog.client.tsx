@@ -52,7 +52,7 @@ export function UploadZipDialog({
           <p className="flex items-center gap-2 font-medium text-content-primary">
             <Spinner /> Uploading {file?.name}…
           </p>
-          <p>CloudChef unpacks it and saves its files as your new project. Keep this page open.</p>
+          <p>Keep this page open.</p>
         </div>
       </Modal>
     );
@@ -89,10 +89,7 @@ export function UploadZipDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <p className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs text-content-secondary">
-          The files in the ZIP become the project&apos;s first version; if they are all inside one folder, the project
-          starts from inside it. Only the files come along, not earlier versions of them. Up to 24 MB.
-        </p>
+        <p className="text-xs text-content-tertiary">Up to 24 MB.</p>
         {error !== null ? (
           <p role="alert" className="text-sm text-bolt-elements-icon-error wrap-anywhere">
             {error}

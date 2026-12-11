@@ -16,11 +16,11 @@ export { needsCloudflareReauthorization, noteCloudflareReauthorization };
 const OPEN_ACCOUNT = 'connect to your Cloudflare account';
 
 function reauthorizeCloudflareMessage(blocked = OPEN_ACCOUNT): string {
-  return `CloudChef needs a few more Cloudflare permissions before it can ${blocked}. Reauthorize Cloudflare to approve them.`;
+  return `CloudChef needs more Cloudflare permissions to ${blocked}.`;
 }
 
 function askAdminToReauthorizeMessage(blocked = OPEN_ACCOUNT): string {
-  return `CloudChef needs a few more Cloudflare permissions before it can ${blocked}. Ask the account's admin to reauthorize Cloudflare.`;
+  return `CloudChef needs more Cloudflare permissions to ${blocked}. Ask the account's admin to reauthorize Cloudflare.`;
 }
 
 export const REAUTHORIZE_CLOUDFLARE_MESSAGE = reauthorizeCloudflareMessage();

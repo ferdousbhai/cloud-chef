@@ -13,10 +13,10 @@ export function PersonNotFound({ username }: { username: string }) {
   if (viewer?.signedIn && viewer.me.username === username) {
     return (
       <ShowcaseNotice title="Your page">
-        <p>Your page appears here when you publish a public project. Only you can see this.</p>
+        <p>Your page appears here once you publish a public app.</p>
         <p>
-          <LinkButton to="/" variant="neutral">
-            Your projects
+          <LinkButton to="/?view=apps" variant="neutral">
+            Your apps
           </LinkButton>
         </p>
         <div className="text-left">

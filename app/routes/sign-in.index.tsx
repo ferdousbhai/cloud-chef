@@ -27,7 +27,7 @@ function SignIn() {
   }, [signedIn, navigate]);
 
   if (isPending || signedIn) {
-    return <Loading message="Checking your session…" />;
+    return <Loading />;
   }
   return <SignInPrompt title="Sign in to CloudChef" returnTo="/" />;
 }

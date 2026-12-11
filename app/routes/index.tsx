@@ -8,12 +8,11 @@ export const Route = createFileRoute('/')({
   loader: () => loadExplorePage(),
   head: () =>
     createSocialPageHead({
-      title: 'CloudChef | Share the apps you build with AI',
-      description:
-        'Publish apps you built with AI to your own Cloudflare account, keep secrets safe, and let anyone try, comment, and remix them.',
+      title: 'CloudChef',
+      description: 'Live apps running on Cloudflare. Try one, remix it, or ship your own.',
       path: '/',
       imagePath: '/social-preview-home-v5.png',
-      imageAlt: 'CloudChef — share the apps you build with AI',
+      imageAlt: 'CloudChef',
     }),
   component: Index,
 });

@@ -125,8 +125,7 @@ function Shared() {
     return (
       <SharedCard title={title}>
         <p className="app-page-lede wrap-break-word">
-          {can} Sign in as <span className="break-all">{invited.email}</span> to open it, with Google or a link we email
-          you. You’ll come straight back here.
+          {can} Sign in as <span className="break-all">{invited.email}</span> to open it.
         </p>
         <ErrorLine error={error} />
         {linkSentTo ? (

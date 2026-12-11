@@ -208,7 +208,7 @@ describe('AccountDataCard', () => {
 
     await act(async () => button('Permanently delete').click());
     expect(document.body.textContent).toContain(
-      "Your workspace couldn't be deleted from the Cloudflare account of Acme",
+      "Your project files couldn't be deleted from the Cloudflare account of Acme",
     );
     // Said in a dialog that only leaves by loading the signed-out home page.
     const erased = document.querySelector('[role="dialog"]');

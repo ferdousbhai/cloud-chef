@@ -89,8 +89,7 @@ function EmailSignIn() {
         </h1>
         {email ? (
           <p className="app-page-lede wrap-break-word">
-            This link signs you in as <strong className="break-all">{email}</strong>. Continue only if that is your
-            address.
+            This link signs you in as <strong className="break-all">{email}</strong>.
           </p>
         ) : null}
         {error && (
@@ -101,15 +100,15 @@ function EmailSignIn() {
         {madeWithCloudflare ? (
           <>
             <p className="mt-4 wrap-break-word text-sm text-content-secondary" role="status">
-              That address already has a CloudChef account, made with Cloudflare. Sign in with Cloudflare, then choose
-              Sign in on this page again; after that, links emailed to this address open the same account.
+              That address already has a CloudChef account made with Cloudflare. After signing in with Cloudflare, click
+              Sign in here to link email sign-in.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button loading={busy} onClick={() => void withCloudflare()}>
                 Sign in with Cloudflare
               </Button>
               <Button variant="neutral" disabled={busy} onClick={() => void signIn({ separateAccount: true })}>
-                Not my account, make a new one
+                Create a new account
               </Button>
             </div>
           </>

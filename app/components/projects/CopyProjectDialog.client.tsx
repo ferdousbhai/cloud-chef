@@ -48,7 +48,7 @@ export function CopyProjectDialog({
           <p className="flex items-center gap-2 font-medium text-content-primary">
             <Spinner /> Making your copy…
           </p>
-          <p>CloudChef copies every version of {project.name}, which can take a minute. Keep this page open.</p>
+          <p>Copying history can take a minute. Keep this page open.</p>
         </div>
       </Modal>
     );
@@ -58,12 +58,11 @@ export function CopyProjectDialog({
     <Modal onClose={onClose} title="Make a copy" description={project.name}>
       <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
         <label className="grid gap-1">
-          <span className="font-medium text-content-primary">Name of your copy</span>
+          <span className="font-medium text-content-primary">Name</span>
           <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <p className="text-content-secondary">
-          The copy goes into <span className="font-medium text-content-primary">{account}</span>, the account you’re
-          working in now, with all of its history. It’s yours to change and publish; the original stays as it is.
+          Copied into <span className="font-medium text-content-primary">{account}</span> with its full history.
         </p>
         {error !== null ? (
           <p role="alert" className="text-sm text-bolt-elements-icon-error wrap-anywhere">

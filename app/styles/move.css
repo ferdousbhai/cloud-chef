@@ -94,15 +94,6 @@
     text-wrap: balance;
   }
 
-  .move-page__intro {
-    max-width: 66ch;
-    margin-top: 12px;
-    color: var(--cloudchef-home-muted);
-    font-size: 15px;
-    line-height: 1.6;
-    text-wrap: pretty;
-  }
-
   .move-page__grid {
     display: grid;
     gap: 16px;

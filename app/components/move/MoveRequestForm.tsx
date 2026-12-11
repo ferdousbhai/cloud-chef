@@ -35,16 +35,13 @@ export function MoveRequestForm({ platform, returnTo }: { platform: MovePlatform
   if (isPending) {
     return (
       <p className="text-sm text-content-secondary" role="status">
-        Checking whether you’re signed in…
+        Loading…
       </p>
     );
   }
   if (!session) {
     return (
       <div className="grid justify-items-start gap-3">
-        <p className="text-sm text-content-secondary">
-          Sign in first, so the request is yours to change or withdraw and we know where to write to you.
-        </p>
         <Button size="lg" onClick={() => setSigningIn(true)}>
           Sign in to request a move
         </Button>

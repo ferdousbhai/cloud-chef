@@ -14,7 +14,7 @@ import { createPrivatePageHead } from '~/lib/social-meta';
  * command-line token of theirs, which they can remove in Settings.
  */
 export const Route = createFileRoute('/login/device')({
-  head: () => createPrivatePageHead('Sign in the command line | CloudChef', 'Let the cloudchef command line in.'),
+  head: () => createPrivatePageHead('Authorize command line | CloudChef', 'Authorize the cloudchef CLI.'),
   component: DeviceLogin,
 });
 
@@ -24,12 +24,12 @@ function DeviceLogin() {
   const rawCode = new URLSearchParams(searchStr).get('code');
   const code = rawCode !== null && rawCode.length <= 20 ? rawCode : undefined;
   if (isPending) {
-    return <Loading message="Checking your session…" />;
+    return <Loading />;
   }
   if (!session) {
     return (
       <SignInPrompt
-        title="Sign in to let the command line in."
+        title="Sign in to authorize the command line."
         returnTo={`/login/device${code ? `?code=${encodeURIComponent(code)}` : ''}`}
       />
     );
@@ -76,7 +76,7 @@ function Approve({ initialCode }: { initialCode: string }) {
       );
       setState('approved');
     } catch (failure) {
-      setError(messageOf(failure, 'The command line could not be let in. Try again.'));
+      setError(messageOf(failure, 'Could not authorize the command line. Try again.'));
       setState('idle');
     }
   };
@@ -88,26 +88,23 @@ function Approve({ initialCode }: { initialCode: string }) {
         {state === 'approved' ? (
           <>
             <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
-              The command line is signed in.
+              Command line authorized.
             </h1>
-            <p className="text-sm text-content-secondary">
-              You can close this tab and go back to your terminal. To sign it out later, remove its token in Settings,
-              under Command line.
-            </p>
+            <p className="text-sm text-content-secondary">You can close this tab and go back to your terminal.</p>
           </>
         ) : (
           <form className="grid gap-4" onSubmit={(event) => void approve(event)}>
             <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
-              Sign in the command line?
+              Authorize the command line?
             </h1>
             <p className="text-sm text-content-secondary">
               {label ? (
                 <>
-                  <span className="text-content-primary">{label}</span> asks to work on your projects as you: clone and
-                  push them, publish them, and read how publishing went.
+                  <span className="text-content-primary">{label}</span> will be able to access, manage, and publish your
+                  projects as you.
                 </>
               ) : (
-                'Enter the code your terminal shows to let the cloudchef command line work on your projects as you.'
+                'Grants the cloudchef CLI access to manage and publish your projects as you.'
               )}
             </p>
             <label className="grid gap-1 text-sm text-content-secondary">
@@ -121,16 +118,13 @@ function Approve({ initialCode }: { initialCode: string }) {
                 onChange={(event) => setCode(event.target.value)}
               />
             </label>
-            <p className="text-xs text-content-tertiary">
-              Only continue if you just ran cloudchef auth login and the code matches.
-            </p>
             {error ? (
               <p className="text-sm text-content-error" role="alert">
                 {error}
               </p>
             ) : null}
             <Button type="submit" variant="primary" loading={state === 'busy'} disabled={code.trim() === ''}>
-              Sign in the command line
+              Authorize command line
             </Button>
           </form>
         )}

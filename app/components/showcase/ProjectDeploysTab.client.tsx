@@ -169,7 +169,7 @@ export function ProjectDeploysTab({
       {data.deployments.length === 0 ? (
         <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
           <p className="font-medium text-content-primary">No published versions yet.</p>
-          <p>Push your app to publish live, or push a branch to get a private preview link.</p>
+          <p>Use Ask Gemini or push code to publish your first version.</p>
         </div>
       ) : (
         <div className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
@@ -183,14 +183,13 @@ export function ProjectDeploysTab({
                 <div className="min-w-0 flex-1 grid gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <DeployStatusBadge state={run.state} step={run.step} isLive={isLive} />
-                    <span className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-xs font-medium text-content-primary">
-                      {run.kind === 'production' ? 'Production' : 'Preview'}
-                    </span>
+                    {run.kind !== 'production' ? (
+                      <span className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-xs font-medium text-content-primary">
+                        Preview
+                      </span>
+                    ) : null}
                     <code className="font-mono text-xs text-content-primary">{run.branch}</code>
                     <code className="font-mono text-xs text-content-tertiary">{shortCommit(run.commit)}</code>
-                    {run.workerName ? (
-                      <span className="text-xs text-content-tertiary">Worker {run.workerName}</span>
-                    ) : null}
                   </div>
                   {run.url ? (
                     <a
@@ -261,7 +260,7 @@ export function ProjectDeploysTab({
                       loading={retryingId === run.id}
                       onClick={() => void retry(run, true)}
                     >
-                      Deploy as {run.wantedWorkerName}
+                      Publish as {run.wantedWorkerName}
                     </Button>
                   ) : null}
                 </div>
@@ -293,13 +292,7 @@ export function ProjectDeploysTab({
           onConfirm={() => void confirmRestore()}
           confirmText={restoring ? 'Restoring…' : 'Restore version'}
           dialogTitle={`Restore version ${shortCommit(restoreTarget.commit)}?`}
-          dialogBody={
-            <p>
-              This saves a new version on <code className="font-mono text-xs">main</code> matching snapshot{' '}
-              <code className="font-mono text-xs">{shortCommit(restoreTarget.commit)}</code> and publishes it live.
-              Nothing in your history is erased.
-            </p>
-          }
+          dialogBody={<p>Publishes a new live version matching this one.</p>}
         />
       ) : null}
     </div>
@@ -332,10 +325,10 @@ function HealthSummaryCard({
                 : 'Safety scan pending'
           }
         />
-        {health.secretsCount !== null ? (
+        {health.secretsCount ? (
           <StatusPill
             tone="neutral"
-            label={`${health.secretsCount} Worker ${health.secretsCount === 1 ? 'secret' : 'secrets'}`}
+            label={`${health.secretsCount} ${health.secretsCount === 1 ? 'secret' : 'secrets'}`}
           />
         ) : null}
         {health.runtime.status !== 'unavailable' ? (
@@ -348,11 +341,7 @@ function HealthSummaryCard({
             }
           />
         ) : null}
-        {health.domains.length > 0 ? (
-          <StatusPill tone="ok" label={health.domains.join(', ')} />
-        ) : health.siteUrl ? (
-          <StatusPill tone="ok" label="HTTPS live" />
-        ) : null}
+        {health.domains.length > 0 ? <StatusPill tone="ok" label={health.domains.join(', ')} /> : null}
       </div>
 
       {hasSecretIssue ? (
@@ -366,7 +355,7 @@ function HealthSummaryCard({
           <ul className="list-disc pl-4 text-content-secondary">
             {health.safety.findings.slice(0, 5).map((item) => (
               <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
-                <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code> — {item.label}
+                <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code>: {item.label}
               </li>
             ))}
           </ul>
@@ -385,7 +374,7 @@ function HealthSummaryCard({
                 )
               }
             >
-              Copy fix prompt for AI
+              Copy fix prompt
             </Button>
           </div>
         </div>
@@ -396,12 +385,12 @@ function HealthSummaryCard({
           role="alert"
           className="grid gap-2 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-content-primary"
         >
-          <p className="font-medium">Recent errors from your live Worker (last 24 hours):</p>
+          <p className="font-medium">Recent errors from your live app:</p>
           <ul className="grid gap-1 font-mono text-[11px] text-content-secondary">
             {health.runtime.recentErrors.slice(0, 3).map((entry, index) => (
               <li key={`${entry.timestamp}-${index}`} className="truncate">
                 {entry.statusCode ? `[${entry.statusCode}] ` : ''}
-                {entry.message || entry.outcome || 'Worker error'}
+                {entry.message || entry.outcome || 'App error'}
               </li>
             ))}
           </ul>
@@ -427,7 +416,7 @@ function HealthSummaryCard({
                 );
               }}
             >
-              Copy fix prompt for AI
+              Copy fix prompt
             </Button>
           </div>
         </div>
@@ -508,7 +497,7 @@ function DeployStatusBadge({
     case 'superseded':
       return (
         <span className="rounded-full bg-bolt-elements-background-depth-2 px-2 py-0.5 text-xs font-medium text-content-tertiary">
-          Superseded
+          Replaced
         </span>
       );
   }

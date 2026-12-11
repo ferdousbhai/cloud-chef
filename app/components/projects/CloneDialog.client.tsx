@@ -25,7 +25,7 @@ export function CloneDialog({
   const aiPrompt = openProjectInAiPrompt(projectRef, origin);
 
   return (
-    <Modal onClose={onClose} title="Open in AI" description={name}>
+    <Modal onClose={onClose} title="Clone or open locally" description={name}>
       <div className="grid gap-4 text-sm">
         <div className="grid gap-2">
           <p className="font-medium text-content-primary">Paste into Agy, Claude Code, Codex, or Cursor</p>
@@ -101,7 +101,7 @@ function CopyableCommand({ label, command, primary = false }: { label: string; c
       </div>
       {failed ? (
         <p role="alert" className="text-xs text-content-secondary">
-          It could not be copied. Select it and copy it instead.
+          Could not copy to clipboard.
         </p>
       ) : null}
     </>

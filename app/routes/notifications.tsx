@@ -9,18 +9,16 @@ import showcaseStyles from '~/styles/showcase.css?url';
 
 export const Route = createFileRoute('/notifications')({
   head: () =>
-    createPrivatePageHead(
-      'Notifications | CloudChef',
-      'Who followed you, and liked, commented on or copied your work.',
-      [showcaseStyles],
-    ),
+    createPrivatePageHead('Notifications | CloudChef', 'Follows, likes, comments, and remixes on your apps.', [
+      showcaseStyles,
+    ]),
   component: NotificationsPage,
 });
 
 function NotificationsPage() {
   const { data: session, isPending } = authClient.useSession();
   if (isPending) {
-    return <Loading message="Checking your session…" />;
+    return <Loading />;
   }
   if (!session) {
     return <SignInPrompt title="Sign in to see your notifications." returnTo="/notifications" />;

@@ -198,18 +198,14 @@ export function AccountDataCard() {
           <details className="text-xs text-content-secondary">
             <summary className="cursor-pointer text-content-secondary">What’s included?</summary>
             <p className="mt-1">
-              Your identity and email and your AI request logs setting; your own Cloudflare connection (its permissions,
-              default model, and which models the picker offers) and when CloudChef stored and last renewed its access
-              to that Cloudflare account, which everyone building there shares, so someone else may have given it; your
-              workspaces; the accounts you are in, your model use there, and the projects you were given; GitHub
-              connections you started; emailed sign-in links; and sign-in and authorization session records. Secrets are
-              left out: CloudChef&apos;s stored keys to Cloudflare, sign-in tokens, and the codes used to check sign-in
-              links and invitations.
+              Your profile and email, Cloudflare connection and access timestamps, organizations and project roles,
+              GitHub connections, public posts and profile data, move requests, sign-in links, and session records.
+              Secrets and tokens are excluded.
             </p>
             <p className="mt-2">
-              Chats, transcripts, project files, and deployment records are not included. They live in the Cloudflare
-              account you build in. Use <strong>Download code</strong> for project source and Cloudflare’s tools for the
-              rest.
+              Project code, git history, build logs, and deployed Cloudflare resources are not included; they live in
+              your Cloudflare account. Clone a project or use <strong>Download ZIP</strong> for source code, and
+              Cloudflare’s dashboard for the rest.
             </p>
           </details>
           {exportPhase === 'reauthenticate' ? (
@@ -236,15 +232,15 @@ export function AccountDataCard() {
         <li className="min-w-0 p-3">
           <h3 className="text-sm font-medium text-content-primary">Project code</h3>
           <p className="text-xs text-content-tertiary">
-            Use <strong>Download code</strong> in a project&apos;s header for a ZIP. Secret files are left out.
+            Use <strong>Download ZIP</strong> in a project’s menu or Code tab, or clone it with git.
           </p>
         </li>
         <li className="min-w-0 p-3">
           <details className="text-xs text-content-tertiary">
             <summary className="cursor-pointer text-sm font-medium text-content-primary">Clear this browser</summary>
             <p className="mt-1">
-              Logging out clears the in-memory project cache. Clear this site’s data in your browser settings to remove
-              cookies, preferences, and tab-session state, in each browser and profile you used.
+              Clear this site’s data in your browser settings to remove cookies, preferences, and any saved AI key, in
+              each browser and profile you used.
             </p>
           </details>
         </li>
@@ -283,13 +279,12 @@ export function AccountDataCard() {
                 : revoked === null
                   ? ''
                   : 'the encrypted credentials it no longer uses, '}
-              your Cloudflare connection details, the accounts you were added to, and the addresses of your workspaces
-              from its own database.
+              your Cloudflare connection details, and your organization memberships.
             </p>
             {workspacesLeftIn.length > 0 ? (
               <p className="text-bolt-elements-icon-error">
-                Your workspace couldn&apos;t be deleted from the Cloudflare account of {workspacesLeftIn.join(', ')};
-                ask its admins to remove it there.
+                Your project files couldn&apos;t be deleted from the Cloudflare account of {workspacesLeftIn.join(', ')}
+                ; ask its admins to remove them there.
               </p>
             ) : null}
             {kept.map((account, index) => (
@@ -319,7 +314,7 @@ export function AccountDataCard() {
             ) : null}
             <p>
               Resources CloudChef deployed are still in the Cloudflare accounts they were deployed to, and still billed
-              to them. Clear this browser’s site data to remove its cookie, preferences, and tab-session state.
+              to them. Clear this browser’s site data to remove cookies, preferences, and any saved AI key.
             </p>
             <div>
               {/* A full page load: nothing of the erased account's Settings stays on screen. */}
@@ -341,13 +336,12 @@ export function AccountDataCard() {
             <ul className="grid list-disc gap-1.5 pl-5">
               <li>
                 <strong className="text-content-primary">Your Cloudflare resources remain live and billable.</strong> To
-                remove apps in your own account, delete their projects first and wait at least 30 minutes for cleanup.
-                Afterwards CloudChef can&apos;t clean up for you.
+                remove apps in your own account, delete their projects first. Afterwards CloudChef can&apos;t clean them
+                up for you.
               </li>
               <li>
-                In someone else&apos;s Cloudflare account, you leave it and your workspace there (your chats and project
-                files) is deleted. Apps you deployed there stay with its admins. If you&apos;re its only admin, make
-                someone else an admin first.
+                You lose access to shared projects in other Cloudflare accounts; apps you deployed there stay with their
+                admins. If you&apos;re an account&apos;s only admin, make someone else an admin first.
               </li>
               <li>Browser data is not cleared.</li>
             </ul>

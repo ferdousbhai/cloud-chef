@@ -150,8 +150,7 @@ function SignInOptions({ initialError = null, returnTo }: { initialError?: strin
           </p>
         ) : null}
         <p className="wrap-break-word text-sm text-content-secondary" role="status">
-          That address already has a CloudChef account, made with Cloudflare. Sign in with Cloudflare to open it; after
-          that, Google opens the same account.
+          That address already has a CloudChef account made with Cloudflare. Signing in links Google to it.
         </p>
         <Button
           size="lg"
@@ -215,8 +214,8 @@ function SignInOptions({ initialError = null, returnTo }: { initialError?: strin
       {emailSentTo ? (
         <div className="grid gap-3">
           <p className="wrap-break-word text-sm text-content-secondary" role="status">
-            Check your email. We sent a sign-in link to <span className="break-all">{emailSentTo}</span>; open it in
-            this browser within 15 minutes.
+            Sign-in link sent to <span className="break-all">{emailSentTo}</span>. Open it in this browser within 15
+            minutes.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="neutral" loading={signIn.busy === 'email'} onClick={() => sendLinkTo(emailSentTo)}>
@@ -294,16 +293,7 @@ function GoogleMark() {
  * Signed in with nowhere to build yet: their own Cloudflare account, connected here, or a project someone else
  * shares with them, which they work on in that person's account.
  */
-function ChooseSpace({
-  initialError = null,
-  returnTo,
-  continuePrompt,
-}: {
-  initialError?: string | null;
-  returnTo?: string;
-  /** What the person asked to build, finished once their account is connected. */
-  continuePrompt?: string;
-}) {
+function ChooseSpace({ initialError = null, returnTo }: { initialError?: string | null; returnTo?: string }) {
   const { data: session } = authClient.useSession();
   const [busy, setBusy] = useState<'cloudflare' | 'sign-out' | null>(null);
   const [error, setError] = useState<string | null>(initialError);
@@ -336,8 +326,7 @@ function ChooseSpace({
   return (
     <div className="mt-4 grid gap-3">
       <p className="app-page-lede wrap-break-word">
-        You&apos;re signed in as <span className="break-all">{session.user.email}</span>. Choose where the apps you
-        build will run.
+        You&apos;re signed in as <span className="break-all">{session.user.email}</span>.
       </p>
       {error ? (
         <p className="text-sm text-content-error" role="alert">
@@ -354,7 +343,7 @@ function ChooseSpace({
       ) : null}
       <SpaceChoice
         title="In your own Cloudflare account"
-        details={showCloudflareSteps ? <CloudflareSteps continuing={continuePrompt !== undefined} /> : null}
+        details={showCloudflareSteps ? <CloudflareSteps /> : null}
         action={
           showCloudflareSteps ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -375,12 +364,11 @@ function ChooseSpace({
           )
         }
       >
-        Your apps, their data and the AI that builds them run in your account, and Cloudflare bills you for them.
+        Your code, builds, and deployed apps run in your account, and Cloudflare bills you for them.
       </SpaceChoice>
       <SpaceChoice title="On someone else's project">
-        If someone you know builds with CloudChef, ask them to share a project with{' '}
-        <span className="break-all">{session.user.email}</span>. The link they send brings you straight in, and what you
-        use there is theirs to pay for.
+        Ask the owner to share a project with <span className="break-all">{session.user.email}</span>. It runs in their
+        Cloudflare account, so you don&apos;t need one.
       </SpaceChoice>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-content-tertiary">
         <CloudflareConnectLegalNotice planNote={false} />
@@ -398,7 +386,7 @@ function ChooseSpace({
 }
 
 /** The trip to Cloudflare's site and back, in the order it happens. */
-function CloudflareSteps({ continuing }: { continuing: boolean }) {
+function CloudflareSteps() {
   return (
     <div className="grid gap-2 rounded-md bg-bolt-elements-background-depth-2 p-3">
       <h3 className="text-sm font-semibold text-content-primary">What happens next</h3>
@@ -408,12 +396,8 @@ function CloudflareSteps({ continuing }: { continuing: boolean }) {
           Turn on Cloudflare&apos;s Workers Paid plan if it isn&apos;t on yet. It starts at $5 a month, billed by
           Cloudflare.
         </li>
-        <li>Approve CloudChef. You come straight back here.</li>
+        <li>Approve CloudChef.</li>
       </ol>
-      <p className="text-sm text-content-secondary">
-        Back here, CloudChef sets up your space, which takes a few minutes the first time.
-        {continuing ? ' Then what you asked for starts building.' : null}
-      </p>
     </div>
   );
 }

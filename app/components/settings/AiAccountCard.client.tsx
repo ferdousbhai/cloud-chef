@@ -26,7 +26,7 @@ export function AiAccountCard() {
   useEffect(() => {
     void completeOpenRouterPkceIfPresent().then((result) => {
       if (result.status === 'connected') {
-        lazyToast.success('Connected to OpenRouter (Gemini 4 Neon) in this browser.');
+        lazyToast.success('Connected to OpenRouter.');
       } else if (result.status === 'error') {
         setError(result.message);
       }
@@ -55,7 +55,7 @@ export function AiAccountCard() {
     setGoogleKey('');
     setShowKeyForm(false);
     setError(null);
-    lazyToast.success('Saved Google AI Studio key in this browser.');
+    lazyToast.success('Google AI Studio key saved.');
   };
 
   return (
@@ -67,12 +67,11 @@ export function AiAccountCard() {
       <div className="flex items-center gap-2">
         <MagicWandIcon className="size-4 text-content-secondary" aria-hidden />
         <h2 id="settings-ai-heading" className="text-sm font-semibold text-content-primary">
-          Gemini 4 Neon (this browser)
+          Ask Gemini
         </h2>
       </div>
       <p className="text-xs text-content-secondary">
-        Connect Gemini 4 Neon to edit apps from CloudChef with live previews. OpenRouter lets you sign in with Google in
-        one click; saved only in this browser, never on CloudChef’s servers.
+        Used by Ask Gemini to edit apps in the browser. Stored in this browser only.
       </p>
 
       {connection ? (
@@ -86,7 +85,7 @@ export function AiAccountCard() {
             variant="neutral"
             onClick={() => {
               clear();
-              lazyToast.success('Removed AI key from this browser.');
+              lazyToast.success('AI key removed.');
             }}
           >
             Disconnect
@@ -114,7 +113,7 @@ export function AiAccountCard() {
                 onChange={(event) => setGoogleKey(event.target.value)}
               />
               <Button type="submit" size="xs" variant="neutral" disabled={googleKey.trim().length < 8}>
-                Save in browser
+                Save
               </Button>
             </form>
           ) : null}

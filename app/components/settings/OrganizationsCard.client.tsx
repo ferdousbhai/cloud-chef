@@ -102,12 +102,12 @@ export function OrganizationsCard() {
   /** Loads the teams, and again after a change; a failure says so instead of leaving stale controls unexplained. */
   const reload = useCallback(
     () =>
-      getJson('/api/organizations', organizationsSchema, 'Unable to load your spaces.').then(
+      getJson('/api/organizations', organizationsSchema, 'Unable to load people.').then(
         ({ organizations }) => {
           setOrganizations(organizations);
           setError(null);
         },
-        (loadError) => setError(messageOf(loadError, 'Unable to load your spaces.')),
+        (loadError) => setError(messageOf(loadError, 'Unable to load people.')),
       ),
     [],
   );
@@ -141,9 +141,7 @@ export function OrganizationsCard() {
         </p>
       ) : null}
       {organizations?.length === 0 ? (
-        <p className="mt-4 text-sm text-content-secondary">
-          You have nowhere to build yet. Connect your Cloudflare account on the home page.
-        </p>
+        <p className="mt-4 text-sm text-content-secondary">Connect your Cloudflare account under Account first.</p>
       ) : null}
       <div className="mt-4 grid min-w-0 gap-3">
         {organizations?.map((organization) => (
@@ -393,7 +391,7 @@ function DeleteTeam({
             ]
           : []),
         ...(outcome.cloudflareAuthorizationKept
-          ? ['CloudChef kept its access to the Cloudflare account, because someone still builds in it outside it.']
+          ? ['CloudChef kept access to the Cloudflare account because someone else still uses it.']
           : []),
       ].join(' ');
       try {
@@ -417,8 +415,8 @@ function DeleteTeam({
         {intro ? <p className="text-content-primary">{intro}</p> : null}
         <p>
           Its CloudChef runtime Worker is deleted from the Cloudflare account, its members and projects are removed from
-          CloudChef, and CloudChef&apos;s access to the Cloudflare account is revoked unless another space still builds
-          in it. This can&apos;t be undone.
+          CloudChef, and CloudChef&apos;s access to the Cloudflare account is revoked unless someone else still uses it.
+          This can&apos;t be undone.
         </p>
         <p>
           What stays: each project&apos;s code and history in Artifacts, deployed Workers with their databases and

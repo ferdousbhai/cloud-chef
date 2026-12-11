@@ -54,10 +54,10 @@ export function WaitingCopies() {
       {making ? <Spinner /> : null}
       <p className="min-w-0 flex-1 text-content-primary">
         {making ? (
-          <>Making your copy of {making.sourceName}, which you asked for earlier…</>
+          <>Creating your remix of {making.sourceName}…</>
         ) : made ? (
           <>
-            Your copy, {made.name}, is ready.{' '}
+            Your remix, {made.name}, is ready.{' '}
             <a href={made.fullName ? `/${made.fullName}` : '/'} className="font-medium">
               Open it
             </a>

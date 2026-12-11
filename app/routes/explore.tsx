@@ -10,7 +10,7 @@ export const Route = createFileRoute('/explore')({
   head: () =>
     createPublicPageHead({
       title: 'Explore | CloudChef',
-      description: 'What people made with CloudChef: live apps and sites to try, and to make your own.',
+      description: 'Live apps on CloudChef. Try one, inspect its code, or remix it.',
       path: '/explore',
     }),
   component: ExploreRoute,

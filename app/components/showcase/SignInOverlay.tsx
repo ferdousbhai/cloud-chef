@@ -26,7 +26,7 @@ export function SignInOverlay({ title, returnTo, onClose }: { title: string; ret
           >
             <span aria-hidden>×</span>
           </Dialog.Close>
-          <Suspense fallback={<Loading message="Loading sign-in…" />}>
+          <Suspense fallback={<Loading />}>
             <SignInPrompt title={title} returnTo={returnTo} />
           </Suspense>
         </Dialog.Content>

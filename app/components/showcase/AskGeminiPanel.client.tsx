@@ -14,7 +14,6 @@ import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
 import {
-  aiProviderLabel,
   completeOpenRouterPkceIfPresent,
   maskApiKey,
   startOpenRouterPkce,
@@ -74,7 +73,7 @@ export function AskGeminiPanel({
   useEffect(() => {
     void completeOpenRouterPkceIfPresent().then((result) => {
       if (result.status === 'connected') {
-        lazyToast.success('Connected to OpenRouter (Gemini 4 Neon) in this browser.');
+        lazyToast.success('Connected to OpenRouter.');
       } else if (result.status === 'error') {
         setError(result.message);
       }
@@ -135,7 +134,7 @@ export function AskGeminiPanel({
     setGoogleKey('');
     setShowKeyForm(false);
     setError(null);
-    lazyToast.success('Saved Google AI Studio key in this browser.');
+    lazyToast.success('Google AI Studio key saved.');
   };
 
   const sendEdit = async (text: string, branch?: string) => {
@@ -172,7 +171,7 @@ export function AskGeminiPanel({
     try {
       const updated = await publishProjectAiEdit(projectId, edit.editId);
       setEdit(updated);
-      lazyToast.success('Publishing your changes live!');
+      lazyToast.success('Publishing live.');
       onPublished?.();
     } catch (cause) {
       setError(messageOf(cause, 'Could not publish this preview. Try again.'));
@@ -240,7 +239,7 @@ export function AskGeminiPanel({
       {!connection ? (
         <div className="grid gap-3 text-sm">
           <p className="text-content-secondary">
-            Connect Gemini 4 Neon to describe changes in plain English and preview them before going live.
+            Connect an account to request edits and preview them before publishing.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" loading={connectingPkce} onClick={() => void connectOpenRouter()}>
@@ -262,7 +261,7 @@ export function AskGeminiPanel({
                 onChange={(event) => setGoogleKey(event.target.value)}
               />
               <Button type="submit" size="xs" variant="neutral" disabled={googleKey.trim().length < 8}>
-                Save in browser
+                Save
               </Button>
               <p className="text-xs text-content-tertiary sm:col-span-2">
                 Get a paid-tier key at{' '}
@@ -278,10 +277,7 @@ export function AskGeminiPanel({
               </p>
             </form>
           ) : null}
-          <p className="text-xs text-content-tertiary">
-            OpenRouter lets you sign in with Google in one click — no API key to copy. Saved only in this browser, never
-            on CloudChef’s servers.
-          </p>
+          <p className="text-xs text-content-tertiary">OpenRouter signs in with Google. Stored in this browser only.</p>
         </div>
       ) : polling && edit ? (
         <div className="grid gap-3 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-4 text-sm">
@@ -290,7 +286,6 @@ export function AskGeminiPanel({
             <Spinner />
             {edit.stepLabel}
           </p>
-          <p className="text-xs text-content-secondary">Your live site stays untouched until you publish.</p>
         </div>
       ) : edit?.state === 'ready' ? (
         <div className="grid gap-3 text-sm">
@@ -310,7 +305,7 @@ export function AskGeminiPanel({
           {edit.previewUrl ? (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-content-secondary">Live preview (only you see this)</span>
+                <span className="text-xs font-medium text-content-secondary">Preview</span>
                 <div className="flex items-center gap-2">
                   <div
                     role="group"
@@ -409,15 +404,15 @@ export function AskGeminiPanel({
                 }}
               >
                 <TextInput
-                  aria-label="Ask for a tweak"
-                  placeholder="Want a tweak before publishing? Describe it here…"
+                  aria-label="Describe a tweak"
+                  placeholder="Describe a tweak…"
                   value={tweak}
                   disabled={submitting || publishing}
                   className="min-w-[220px] flex-1 text-xs"
                   onChange={(event) => setTweak(event.target.value)}
                 />
                 <Button type="submit" size="xs" variant="neutral" loading={submitting} disabled={!tweak.trim()}>
-                  Ask for tweak
+                  Update preview
                 </Button>
               </form>
             </>
@@ -432,8 +427,7 @@ export function AskGeminiPanel({
       ) : edit?.state === 'published' ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs">
           <p className="text-content-primary">
-            <span className="font-medium">Publishing live now.</span> Your site updates in about a minute — and you can
-            always undo in the Versions tab.
+            <span className="font-medium">Publishing live.</span> Your site updates in about a minute.
           </p>
           <Button size="xs" variant="neutral" onClick={() => setEdit(null)}>
             Make another change
@@ -461,7 +455,7 @@ export function AskGeminiPanel({
             rows={3}
             maxLength={4_000}
             aria-label="Describe the change you want Gemini to make"
-            placeholder="Describe what you’d like to change — e.g. “Update my headline to Spring Retreat 2027 and add a new testimonial from Emma.”"
+            placeholder="Describe what you’d like to change…"
             value={prompt}
             disabled={submitting}
             onChange={(event) => setPrompt(event.target.value)}
@@ -487,7 +481,7 @@ export function AskGeminiPanel({
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-content-tertiary">
-              {aiProviderLabel(connection.provider)} · ⌘/Ctrl+Enter to send
+              {connection.provider === 'openrouter' ? 'OpenRouter' : 'Google AI Studio'}
             </span>
             <Button
               type="submit"

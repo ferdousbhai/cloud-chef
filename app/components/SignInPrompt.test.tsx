@@ -80,7 +80,7 @@ describe('the sign-in prompt', () => {
     expect(text).toContain('Where should your apps live?');
     expect(text).toContain("You're signed in as sam@acme.com.");
     expect(text).toContain("On someone else's project");
-    expect(text).toContain('ask them to share a project with sam@acme.com');
+    expect(text).toContain('Ask the owner to share a project with sam@acme.com');
     // Their own account comes before an invitation: an invitation is the one they can't take up themselves.
     expect(text.indexOf('In your own Cloudflare account')).toBeLessThan(text.indexOf("On someone else's project"));
     expect(text).toContain('In your own Cloudflare account');
@@ -101,7 +101,7 @@ describe('the sign-in prompt', () => {
     expect(text).toContain('What happens next');
     expect(text).toContain('Sign in to Cloudflare, or make a free account there.');
     expect(text).toContain('Workers Paid plan');
-    expect(text).toContain('Approve CloudChef. You come straight back here.');
+    expect(text).toContain('Approve CloudChef.');
     expect([...document.querySelectorAll('button')].map((button) => button.textContent)).toEqual(
       expect.arrayContaining(['Continue to Cloudflare', 'Back']),
     );

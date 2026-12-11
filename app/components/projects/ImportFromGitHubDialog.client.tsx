@@ -150,13 +150,12 @@ export function ImportFromGitHubDialog({
         ) : null}
         {unreachable.length > 0 ? (
           <p className="text-xs text-content-secondary" role="status">
-            GitHub couldn&apos;t list the repositories of {unreachable.join(', ')} just now, so they aren&apos;t below.
-            Try again in a moment.
+            GitHub couldn&apos;t list repositories for {unreachable.join(', ')} just now. Try again in a moment.
           </p>
         ) : null}
         {installed !== null && installed.length > 0 ? (
           <label className="grid gap-1">
-            <span className="text-content-secondary">Or choose a repository CloudChef Import can read</span>
+            <span className="text-content-secondary">Connected repositories</span>
             <select
               value={installed.find((candidate) => candidate.fullName === repository)?.fullName ?? ''}
               onChange={(event) => setAddress(event.target.value ? `https://github.com/${event.target.value}` : '')}
@@ -186,17 +185,10 @@ export function ImportFromGitHubDialog({
             <p role="status">Checking which repositories CloudChef can read…</p>
           ) : (
             <div className="grid gap-2">
-              <p>
-                Public repositories import from their address. For a private repository, install CloudChef Import,
-                CloudChef&apos;s GitHub App, on the account that holds it and give it that repository; it can be
-                installed on several accounts. It only reads, and only for the import.
-              </p>
+              <p>For private repositories, grant CloudChef Import read-only access on GitHub.</p>
               {reusable.length > 0 ? (
                 <>
-                  <p>
-                    The App is already on your GitHub account ({reusableLogins}). CloudChef will ask GitHub to confirm
-                    it&apos;s you, then you can import from it here too.
-                  </p>
+                  <p>CloudChef Import is already on {reusableLogins}. Confirm on GitHub to use it here.</p>
                   <div className="flex flex-wrap gap-2">
                     {reusable.map((account) => (
                       <Button

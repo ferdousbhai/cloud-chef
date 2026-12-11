@@ -34,22 +34,21 @@ export const Route = createFileRoute('/$username/$slug')({
     if (!post) {
       return createPublicPageHead({
         title: `${project.name} | CloudChef`,
-        description: 'A project on CloudChef.',
+        description: 'An app on CloudChef.',
         path,
       });
     }
     const picture = post.screenshot ?? null;
     return createPublicPageHead({
       title: `${post.title} by ${post.author.name} | CloudChef`,
-      description:
-        post.caption?.slice(0, 200) || `${post.title}, made by ${post.author.name} with CloudChef. Try it live.`,
+      description: post.caption?.slice(0, 200) || `${post.title} by ${post.author.name}. Try it live on CloudChef.`,
       path,
       image: picture
         ? {
             path: picture.url,
             width: picture.width,
             height: picture.height,
-            alt: `${post.title}, as it looks live`,
+            alt: `${post.title} preview`,
             type: 'image/webp',
           }
         : null,

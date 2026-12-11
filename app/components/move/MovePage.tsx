@@ -79,7 +79,7 @@ const SHOPIFY_ROWS: readonly Row[] = [
   { what: 'Products and inventory', moves: false, detail: 'With Shopify, as now.' },
   { what: 'Checkout and payments', moves: false, detail: 'With Shopify.' },
   { what: 'Tax and shipping', moves: false, detail: 'With Shopify.' },
-  { what: 'Your Shopify plan', moves: false, detail: 'You keep it. Shopify remains the backend of the shop.' },
+  { what: 'Your Shopify plan', moves: false, detail: 'You keep your Shopify plan.' },
   {
     what: 'Everything a customer sees',
     moves: true,
@@ -129,19 +129,10 @@ export function MovePage({ variant }: { variant: MoveVariant }) {
           <div className="move-page__grid">
             <div className="move-page__card">
               <h3>For a shop: Shopify stays as the backend</h3>
-              <p>
-                Products, inventory, checkout, payments, tax and shipping remain with Shopify, and your new storefront
-                reads them through Shopify’s Storefront API. <strong>You keep your Shopify plan.</strong> What changes
-                is everything a customer sees.
-              </p>
               <StaysAndMoves caption="A Shopify shop: what stays and what moves" rows={SHOPIFY_ROWS} />
             </div>
             <div className="move-page__card">
               <h3>For WordPress and other sites: the content moves in</h3>
-              <p>
-                Your content moves into the new app, with an editor you sign in to. The site is your own web app in your
-                own Cloudflare account.
-              </p>
               <StaysAndMoves caption="A WordPress site: what stays and what moves" rows={WORDPRESS_ROWS} />
             </div>
           </div>
@@ -149,10 +140,6 @@ export function MovePage({ variant }: { variant: MoveVariant }) {
 
         <section id="sites-moved" aria-labelledby="sites-moved-title">
           <h2 id="sites-moved-title">Three sites, one owner</h2>
-          <p className="move-page__intro">
-            All three belong to one client, who agreed to have them named here. Two have moved; the third is built and
-            waiting for her to approve it.
-          </p>
           <div className="move-page__grid">
             {opening.cases.map((id) => (
               <CaseStudy key={id} id={id} />
@@ -162,10 +149,6 @@ export function MovePage({ variant }: { variant: MoveVariant }) {
 
         <section aria-labelledby="how-it-works">
           <h2 id="how-it-works">How it works today: we do it with you</h2>
-          <p className="move-page__intro">
-            A move is done by a person, with you. CloudChef does not import a site by itself: you ask, and a person
-            answers.
-          </p>
           <ol className="move-page__steps">
             <li>
               <h3>You ask</h3>
@@ -186,10 +169,6 @@ export function MovePage({ variant }: { variant: MoveVariant }) {
 
         <section id={REQUEST_SECTION_ID} aria-labelledby="request-title">
           <h2 id="request-title">Request a move</h2>
-          <p className="move-page__intro">
-            Your request goes to CloudChef’s maintainer together with the email address you signed in with. You can
-            withdraw it here at any time.
-          </p>
           <div className="move-page__request">
             <MoveRequestForm platform={opening.platform} returnTo={`${opening.path}#${REQUEST_SECTION_ID}`} />
           </div>

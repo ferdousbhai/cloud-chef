@@ -62,7 +62,7 @@ export function PostMenu({
   const hide = () => {
     setPostShown(post.id, false)
       .then(() => {
-        lazyToast.success(`${post.title} is hidden from your page. Show it again from your page.`);
+        lazyToast.success(`${post.title} hidden. You can show it again on your page.`);
         onGone();
       })
       .catch((error) => lazyToast.error(messageOf(error, 'The post couldn’t be hidden. Try again.')));
@@ -71,7 +71,7 @@ export function PostMenu({
   const takeOffClip = () => {
     removeReel(post.id)
       .then(() => {
-        lazyToast.success('The clip is off your post. Its picture stays.');
+        lazyToast.success('Clip removed.');
         onReelRemoved?.();
       })
       .catch((error) => lazyToast.error(messageOf(error, 'The clip couldn’t be removed. Try again.')));
@@ -112,7 +112,7 @@ export function PostMenu({
         {onOpenInAi ? (
           <MenuItem action={onOpenInAi}>
             <CodeIcon />
-            Open in local AI / Git
+            Clone locally
           </MenuItem>
         ) : null}
         {onRemix ? (

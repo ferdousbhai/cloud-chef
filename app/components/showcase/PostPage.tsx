@@ -243,10 +243,7 @@ function ProjectPageContent({
               <span className="text-content-tertiary">/</span>
               <h1 className="truncate font-semibold text-content-primary">{projectName}</h1>
               {!isPublic ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary"
-                  title="Only people with access to this app can see it"
-                >
+                <span className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
                   <LockClosedIcon className="size-3" aria-hidden />
                   Private
                 </span>
@@ -321,7 +318,7 @@ function ProjectPageContent({
 
       <nav
         role="tablist"
-        aria-label="Project sections"
+        aria-label="App sections"
         className="mb-5 flex items-center gap-1 overflow-x-auto border-b border-bolt-elements-borderColor"
       >
         <TabButton
@@ -706,9 +703,7 @@ function UnpublishedOverview({
       <div className="grid gap-1">
         <h2 className="text-base font-semibold text-content-primary">{projectName}</h2>
         <p className="text-content-secondary">
-          {siteUrl
-            ? 'This app is live, though it is not posted publicly yet.'
-            : 'Paste this prompt into your AI to work on this app and publish it live to your Cloudflare account.'}
+          {siteUrl ? 'Live, not posted publicly.' : 'Not live yet. Paste this prompt into your AI to edit and publish.'}
         </p>
       </div>
       <div className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary select-all">
@@ -724,7 +719,7 @@ function UnpublishedOverview({
           {copied ? 'Copied prompt' : 'Copy prompt for AI'}
         </Button>
         <Button size="xs" variant="neutral" onClick={onOpenInAi}>
-          Open in local AI / Git
+          Clone locally
         </Button>
         <Button size="xs" variant="neutral" onClick={onOpenCode}>
           Browse code
@@ -798,12 +793,11 @@ function PostApp({ post, fullName }: { post: PostView; fullName: string | null }
       {!post.siteFrameable && manages(post.id) ? (
         <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-black/75 px-3 py-2 text-xs text-white backdrop-blur-sm">
           <p className="min-w-0 flex-1">
-            Visitors see a screenshot because this app blocks embedding. Allow{' '}
-            <code className="font-mono">cloudchef.build</code> in <code className="font-mono">frame-ancestors</code> so
-            people can try it live here.
+            Visitors see a screenshot because this app blocks embeds. Paste this prompt into your AI so people can try
+            it live here.
           </p>
           <Button size="xs" variant="neutral" icon={<CopyIcon />} onClick={copyEmbedFix}>
-            Copy AI prompt
+            Copy fix prompt
           </Button>
         </div>
       ) : null}

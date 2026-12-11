@@ -22,9 +22,6 @@ export const TRUST_DOCUMENT_EFFECTIVE_DATE = 'November 26, 2026';
 // three times. Each page now renders its own rows and shares only the caveat.
 export const TRUST_RESPONSE_CAVEAT =
   'Public-beta targets, not guarantees or contractual service levels. Channels are not monitored continuously, and CloudChef does not provide 24/7 or real-time emergency response.';
-export const HOME_HEADING = 'Share the apps you build with AI';
-export const HOME_PITCH =
-  'Publish live to your own Cloudflare account, keep secrets safe, and let anyone try or remix what you made.';
 
 // Each trust page's visible heading.
 export const TRUST_PAGE_HEADINGS = {
