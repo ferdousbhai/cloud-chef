@@ -1,7 +1,7 @@
 import type { PostReel } from './reel';
 
 /**
- * Showcase pages and the feed, as the browser and the server both see them: a person's public page, their posts,
+ * Showcase pages, as the browser and the server both see them: a person's public page, their posts,
  * comments and notifications. Everything here may be shown to anyone who can see the post, signed in or not.
  */
 
@@ -147,41 +147,12 @@ export const CAPTION_MAX = 2000;
 export const BIO_MAX = 300;
 export const COMMENT_MAX = 1000;
 
-const HASHTAG_RE = /(?:^|[\s(])#([a-z][a-z0-9_-]{1,29})\b/gi;
-const TAG_VALUE_RE = /^[a-z][a-z0-9_-]{1,29}$/;
-
-/** Normalizes a `#tag` query param to a lowercase hashtag slug, or null if invalid. */
-export function normalizeHashtag(raw: string | null | undefined): string | null {
-  if (!raw) {
-    return null;
-  }
-  const cleaned = raw.trim().replace(/^#/, '').toLowerCase();
-  return TAG_VALUE_RE.test(cleaned) ? cleaned : null;
-}
-
-/** Extracts unique lowercase `#hashtags` from a caption in order of appearance. */
-export function extractHashtags(text: string | null | undefined): string[] {
-  if (!text) {
-    return [];
-  }
-  const seen = new Set<string>();
-  const tags: string[] = [];
-  for (const match of text.matchAll(HASHTAG_RE)) {
-    const tag = match[1]?.toLowerCase();
-    if (tag && !seen.has(tag)) {
-      seen.add(tag);
-      tags.push(tag);
-    }
-  }
-  return tags;
-}
-
 /** "3 likes", "1 like". */
 export function countLabel(count: number, one: string, many = `${one}s`): string {
   return `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? one : many}`;
 }
 
-/** "just now", "5m", "3h", "2d", or a date: how long ago, as a feed says it. */
+/** "just now", "5m", "3h", "2d", or a date. */
 export function timeAgo(at: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));
   if (seconds < 60) {

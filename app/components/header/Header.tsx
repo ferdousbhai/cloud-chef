@@ -29,11 +29,6 @@ export function Header() {
           className="flex items-center gap-2 rounded-md text-content-primary no-underline hover:text-content-primary hover:no-underline"
           nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
         />
-        <nav aria-label="Discover" className="flex items-center gap-1">
-          <LinkButton variant="subtle" size="xs" to="/explore">
-            Explore
-          </LinkButton>
-        </nav>
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">

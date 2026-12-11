@@ -119,11 +119,7 @@ longer renamed, a person's own is "Personal" to them (`workspaceName`) and "<fir
 projects (`spaceNameFor`, migration 0082), and ending it is "Disconnect Cloudflare". `organizations` and
 `organization_members` stay as the record of each connected account and who works in it; only their names say space.
 
-## No feed page
+## No feed or Explore page
 
-Owner, 2026-11-26: `/feed` (posts of the people you follow) is removed. It was Explore with a filter, and empty for
-everyone who follows nobody. Explore is the one place to look; "Following" narrows it for someone who follows
-people, Follow is beside the author's name on a post, and a follower is told once when someone they follow posts
-(`announcePost`). When there are enough posts that newest-first no longer serves, Explore's order favours the people
-a person follows; a second page does not come back. Search and suggested people wait until Explore is too long to
-scroll.
+Owner, 2026-11-26: `/feed` (posts of the people you follow) is removed.
+Owner, 2026-12-11: the homepage feed and `/explore` are removed as well. Signed-out visitors at `/` see the sign-in card directly, signed-in users go straight to their apps, and public sharing lives on user pages (`/<username>`) and project pages (`/<owner>/<slug>`). The authenticated CLI endpoint `/api/explore` stays for `cloudchef repo list --public` and public repo lookup.

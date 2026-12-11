@@ -93,7 +93,7 @@ export function addProjectShareAction({ request, env }: { request: Request; env:
         ? body.data.role === 'edit'
           ? `/${project.fullName}?ask=1`
           : `/${project.fullName}`
-        : '/?view=apps';
+        : '/';
       await sendSharedEmail(env, {
         to: outcome.email,
         sharer,

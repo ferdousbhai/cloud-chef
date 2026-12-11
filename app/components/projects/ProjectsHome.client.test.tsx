@@ -419,9 +419,9 @@ describe('ProjectsHome', () => {
     expect(deployRequests).toEqual([{ deploymentId: 'deployment-1', toWantedWorker: true }]);
   });
 
-  it('leaves Explore to the header: the projects home has no link of its own', async () => {
+  it('shows the empty shared-projects message for a team member with no projects', async () => {
     context = teamMember;
-    await render('user-explore-link');
+    await render('user-empty-team');
     await vi.waitFor(() => expect(document.body.textContent).toContain('No projects are shared with you yet.'));
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });

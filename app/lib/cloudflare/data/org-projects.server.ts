@@ -49,7 +49,7 @@ export type Project = {
   deployWorkerName: string | null;
   /** `<author's username>/<slug>`, its address (cloudchef.build/<fullName>.git); null until its author has a username. */
   fullName: string | null;
-  /** Public: anyone signed in finds it in Explore, opens its site, reads and copies its code. */
+  /** Public: anyone can open its page and site, read and copy its code. */
   visibility: ProjectVisibility;
   /** The project it is a copy of, while that one is still here. */
   copiedFrom: string | null;
@@ -428,7 +428,7 @@ export async function findReadableProject(
   return renamed ? findReadableProject(db, { id: renamed.project_id }, userId) : null;
 }
 
-/** Public projects, newest first, with their author's name: what Explore shows. */
+/** Public projects, newest first, with their author's name: used by the CLI's public repo listing. */
 export async function listPublicProjects(
   db: D1Database,
   limit = 60,

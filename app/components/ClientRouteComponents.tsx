@@ -3,9 +3,6 @@ import { ClientOnly } from '@tanstack/react-router';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { Loading } from '~/components/Loading';
-import { PostGrid } from '~/components/showcase/PostGrid';
-import { LinkButton } from '~/components/ui/LinkButton';
-import type { ExplorePageData } from '~/lib/showcase-loaders';
 
 type EmptyProps = Record<string, never>;
 
@@ -54,25 +51,7 @@ const getClientReports = createClientOnlyFn(() => LazyReports);
 const getClientTelemetryPreference = createClientOnlyFn(() => LazyTelemetryPreference);
 
 export const ClientHeader = createClientComponent<EmptyProps>(getClientHeader, <HeaderLoadingFallback />);
-
-export function ClientHomepage({ initialFeed }: { initialFeed: ExplorePageData }) {
-  const fallback = <HomepageLoadingFallback initialFeed={initialFeed} />;
-  return (
-    <ClientOnly fallback={fallback}>
-      <HydratedHomepage initialFeed={initialFeed} fallback={fallback} />
-    </ClientOnly>
-  );
-}
-
-function HydratedHomepage({ initialFeed, fallback }: { initialFeed: ExplorePageData; fallback: ReactNode }) {
-  const Homepage = getClientHomepage();
-  return (
-    <Suspense fallback={fallback}>
-      {/* oxlint-disable-next-line react/static-components */}
-      <Homepage initialFeed={initialFeed} />
-    </Suspense>
-  );
-}
+export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
 
 export const ClientSettingsContent = createClientComponent<{ authorizationError?: string | null }>(
   getClientSettingsContent,
@@ -97,11 +76,6 @@ function HeaderLoadingFallback() {
           className="flex items-center gap-2 rounded-md text-content-primary no-underline"
           nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
         />
-        <nav aria-label="Discover" className="hidden items-center gap-1 sm:flex">
-          <LinkButton variant="subtle" size="xs" to="/explore">
-            Explore
-          </LinkButton>
-        </nav>
       </div>
       <span className="sr-only" role="status">
         Loading navigation…
@@ -110,13 +84,10 @@ function HeaderLoadingFallback() {
   );
 }
 
-function HomepageLoadingFallback({ initialFeed }: { initialFeed: ExplorePageData }) {
+function HomepageLoadingFallback() {
   return (
     <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
-      <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-5 pb-12">
-        <h1 className="sr-only">CloudChef</h1>
-        {initialFeed.posts.length > 0 ? <PostGrid posts={initialFeed.posts} showAuthor /> : null}
-      </div>
+      <h1 className="sr-only">CloudChef</h1>
     </div>
   );
 }

@@ -9,7 +9,7 @@ There are two deployed Workers plus a local CLI:
 
 1. **Control plane (`cloudchef`, `app/`)** — runs in the CloudChef operator's Cloudflare account. Handles authentication
    (Cloudflare, Google, email links), spaces and collaborator access, encrypted OAuth token storage, Showcase
-   (`/explore`, `/<username>`, `/<owner>/<slug>`), comment threads, Smart HTTP git proxying, and live Worker operations
+   (`/<username>`, `/<owner>/<slug>`), comment threads, Smart HTTP git proxying, and live Worker operations
    proxying (`secrets`, `domains`, `logs`).
 2. **Per-account runtime (`cloudchef-account-<hash>`, `account-runtime/`)** — **one** thin Worker per connected
    Cloudflare account, deployed directly inside that user's own Cloudflare account:

@@ -2,8 +2,8 @@
 
 CloudChef is a place to ship and share software you build locally (with coding agents like Antigravity / Agy) directly
 into your own Cloudflare account. Each project is a git repository in your account's Cloudflare Artifacts, every push
-builds and deploys with `cf` inside your account (`main` live, branches as previews), and public projects are shared on
-Explore with Overview, Code, Deploys, Threads, and 1-click Forks.
+builds and deploys with `cf` inside your account (`main` live, branches as previews), and public projects have their own
+pages (`/<owner>/<slug>`) with App, Comments, Versions, Code, and 1-click Forks.
 
 Try it at [cloudchef.build](https://cloudchef.build).
 

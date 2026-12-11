@@ -6,7 +6,7 @@ spaces, no billing figures, and no unfixed security weaknesses here.
 Production: see `git log`; confirm at `/api/version` after each push.
 
 Goal: ship software built locally (with coding agents like Antigravity / Agy) directly into your own Cloudflare account
-via git + `cf`, and share it on CloudChef with collaborators and on Explore. Each connected Cloudflare account has one
+via git + `cf`, and share it on CloudChef with collaborators or publicly at `/<owner>/<slug>`. Each connected Cloudflare account has one
 thin account runtime (`cloudchef-account-<hash>`) providing Cloudflare Artifacts git storage and `ProjectBuilder`
 container builds.
 

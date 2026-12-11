@@ -9,7 +9,7 @@ const ReelPlayer = lazy(() => import('./ReelPlayer'));
 
 /**
  * A post's picture: the screenshot of its live site, or its name on a soft field while the first screenshot is
- * taken. A post with a clip shows the clip's first picture with a play button in the feed and on its page, and plays
+ * taken. A post with a clip shows the clip's first picture with a play button on its page, and plays
  * it in CloudChef's own player when pressed; a grid tile shows only that picture.
  */
 export function PostMedia({
@@ -19,8 +19,8 @@ export function PostMedia({
   priority = false,
 }: {
   post: Pick<PostView, 'title' | 'screenshot' | 'reel'>;
-  /** `tile` crops to the grid's shape; `card` and `page` show the whole picture. */
-  variant: 'tile' | 'card' | 'page';
+  /** `tile` crops to the grid's shape; `page` shows the whole picture. */
+  variant: 'tile' | 'page';
   className?: string;
   /** The first picture on a page, loaded at once. */
   priority?: boolean;

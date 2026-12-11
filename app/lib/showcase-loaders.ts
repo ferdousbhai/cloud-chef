@@ -1,16 +1,10 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
-import {
-  findPerson,
-  findPostByAddress,
-  listExplorePosts,
-  listPersonPosts,
-  listPopularHashtags,
-} from '~/lib/cloudflare/data/posts.server';
+import { findPerson, findPostByAddress, listPersonPosts } from '~/lib/cloudflare/data/posts.server';
 import type { PostView, PublicPerson, ShowcaseCursor } from '~/lib/showcase';
 
 /**
- * What the public showcase pages (a person's page, a post, Explore) are rendered from, on the server for a first
+ * What the public showcase pages (a person's page, a post) are rendered from, on the server for a first
  * visit and through these same functions when the browser moves between them. Only what anyone may see is read
  * here: nothing about who is looking, so the pages render the same for everyone and a link preview shows them too.
  * What differs for a signed-in person (likes, follows, their own controls) comes after, from /api/showcase/viewer.
@@ -61,15 +55,3 @@ export const loadPostPage = createServerFn({ method: 'GET' })
     const found = await findPostByAddress(db, data.owner, data.slug);
     return found.project ? { post: found.post, project: found.project } : null;
   });
-
-export type ExplorePageData = { posts: PostView[]; next: ShowcaseCursor | null; tags: string[] };
-
-/** `/explore` and `/`: everyone's newest posts plus popular caption `#hashtags`. */
-export const loadExplorePage = createServerFn({ method: 'GET' }).handler(async (): Promise<ExplorePageData> => {
-  const db = database();
-  if (!db) {
-    return { posts: [], next: null, tags: [] };
-  }
-  const [page, tags] = await Promise.all([listExplorePosts(db), listPopularHashtags(db)]);
-  return { ...page, tags };
-});

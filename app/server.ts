@@ -349,7 +349,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/settings/command-line-tokens/create': ['POST', createCommandLineTokenAction],
     '/api/settings/command-line-tokens/revoke': ['POST', revokeCommandLineTokenAction],
     '/api/showcase/viewer': ['GET', showcase.viewerAction],
-    '/api/showcase/explore': ['GET', showcase.explorePageAction],
     '/api/showcase/person': ['GET', showcase.personPageAction],
     '/api/showcase/threads': ['GET', showcase.threadsAction],
     '/api/showcase/post': ['GET', showcase.postByAddressAction],

@@ -56,7 +56,7 @@ export function createPrivatePageHead(title: string, description: string, styles
 }
 
 /**
- * A public showcase page (a person's page, a post, Explore): indexable, with a link preview. A post's preview is its
+ * A public showcase page (a person's page, a post): indexable, with a link preview. A post's preview is its
  * screenshot; without one, CloudChef's own picture.
  */
 export function createPublicPageHead({

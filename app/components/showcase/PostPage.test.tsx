@@ -32,7 +32,7 @@ async function renderInRouter(element: ReactNode): Promise<string> {
 }
 
 describe('unified creator-first project page', () => {
-  it('renders App, Comments, Versions, Code tabs, Remix/Open site/Share actions without duplicate Open site buttons, hashtags, and remix lineage', async () => {
+  it('renders App, Comments, Versions, Code tabs, Remix/Open site/Share actions without duplicate Open site buttons, plain-text caption, and remix lineage', async () => {
     const markup = await renderInRouter(
       <PostPage
         post={SAMPLE_POST}
@@ -56,8 +56,8 @@ describe('unified creator-first project page', () => {
     expect(markup).toContain('Remix');
     expect(markup).toContain('Share');
     expect(markup).toContain('Remixed from');
-    expect(markup).toContain('/explore?tag=learning');
-    expect(markup).toContain('A searchable glossary.');
+    expect(markup).not.toContain('/explore');
+    expect(markup).toContain('A searchable glossary. #learning #tools');
   });
 
   it('renders the Settings tab when the viewer manages the project, including unpublished private projects', async () => {

@@ -236,7 +236,7 @@ function PublicBadge() {
   return (
     <span
       className="shrink-0 rounded border border-bolt-elements-borderColor px-1.5 py-0.5 text-xs text-content-secondary"
-      title="Anyone can find this project in Explore"
+      title="Anyone can open this project, read its code, and remix it"
     >
       Public
     </span>

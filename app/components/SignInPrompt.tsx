@@ -34,33 +34,35 @@ export function SignInPrompt({
   description,
   initialError = null,
   returnTo,
+  showBrand = true,
 }: {
   title: string;
   description?: string;
   initialError?: string | null;
   /** Where signing in returns to; this page by default. */
   returnTo?: string;
+  showBrand?: boolean;
 }) {
   const { data: session, error: sessionError } = authClient.useSession();
 
   if (!session && sessionError) {
     // The session couldn't be checked: offering to sign in would look like being signed out.
     return (
-      <PromptCard title={title}>
+      <PromptCard title={title} showBrand={showBrand}>
         <SessionCheckError className="mt-4" />
       </PromptCard>
     );
   }
   if (session) {
     return (
-      <PromptCard title="Where should your apps live?">
+      <PromptCard title="Where should your apps live?" showBrand={showBrand}>
         <ChooseSpace initialError={initialError} returnTo={returnTo} />
         <ChooseUsernamePrompt />
       </PromptCard>
     );
   }
   return (
-    <PromptCard title={title}>
+    <PromptCard title={title} showBrand={showBrand}>
       {description ? <p className="app-page-lede wrap-break-word">{description}</p> : null}
       <SignInOptions initialError={initialError} returnTo={returnTo} />
     </PromptCard>
@@ -423,12 +425,20 @@ function SpaceChoice({
   );
 }
 
-function PromptCard({ title, children }: { title: string; children: ReactNode }) {
+function PromptCard({
+  title,
+  showBrand = true,
+  children,
+}: {
+  title: string;
+  showBrand?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
       <section className="app-error-card app-card m-auto shrink-0" aria-labelledby="sign-in-heading">
-        <BrandLink />
-        <h1 id="sign-in-heading" className="app-page-title mt-4 text-2xl!">
+        {showBrand ? <BrandLink /> : null}
+        <h1 id="sign-in-heading" className={classNames('app-page-title text-2xl!', { 'mt-4': showBrand })}>
           {title}
         </h1>
         {children}

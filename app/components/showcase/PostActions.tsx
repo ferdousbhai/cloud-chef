@@ -5,8 +5,8 @@ import { classNames } from '~/utils/classNames';
 import { useShowcaseViewer } from './ViewerContext';
 
 /**
- * The row under a post's picture, as in a picture feed: like, comment, make a copy, and open the live site, with the
- * like count beneath. Everyone sees the counts; liking needs sign-in.
+ * The row under a post's picture: like, comment, remix, and open the live site, with the like count beneath.
+ * Everyone sees the counts; liking needs sign-in.
  */
 export function PostActions({
   post,

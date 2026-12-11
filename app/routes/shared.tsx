@@ -77,7 +77,7 @@ function Shared() {
         ? accepted.role === 'edit'
           ? `/${accepted.fullName}?ask=1`
           : `/${accepted.fullName}`
-        : '/?view=apps';
+        : '/';
       window.location.assign(destination);
       return;
     } catch (refusal) {

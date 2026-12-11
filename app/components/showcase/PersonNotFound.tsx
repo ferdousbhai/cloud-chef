@@ -15,7 +15,7 @@ export function PersonNotFound({ username }: { username: string }) {
       <ShowcaseNotice title="Your page">
         <p>Your page appears here once you publish a public app.</p>
         <p>
-          <LinkButton to="/?view=apps" variant="neutral">
+          <LinkButton to="/" variant="neutral">
             Your apps
           </LinkButton>
         </p>
@@ -28,8 +28,8 @@ export function PersonNotFound({ username }: { username: string }) {
   return (
     <ShowcaseNotice title="This page does not exist.">
       <p>
-        <LinkButton to="/explore" variant="neutral">
-          See what people made
+        <LinkButton to="/" variant="neutral">
+          Back to CloudChef
         </LinkButton>
       </p>
     </ShowcaseNotice>

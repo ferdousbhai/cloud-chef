@@ -56,7 +56,7 @@ const teamProjectsSchema = z.object({
       lastChange: z.object({ by: z.string().nullable(), at: z.iso.datetime() }).nullish(),
       /** Its address on CloudChef, `owner/slug`. */
       fullName: z.string().nullish(),
-      /** Whether anyone signed in to CloudChef can find it in Explore, open its site, read its code and copy it. */
+      /** Whether anyone can open its page and site, read its code, and copy it. */
       visibility: projectVisibilitySchema.nullish(),
       /** Whether this person may make it public or private: a personal project's owner, or a team admin. */
       canManage: z.boolean().nullish(),

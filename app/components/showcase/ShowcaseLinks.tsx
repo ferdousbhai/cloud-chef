@@ -2,8 +2,8 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 /**
- * Links between showcase pages, moving within the app rather than loading a new document, so going from a feed to a
- * post and back feels like one place.
+ * Links between showcase pages, moving within the app rather than loading a new document, so going between a
+ * person's page and a post feels like one place.
  */
 export function PersonLink({
   username,

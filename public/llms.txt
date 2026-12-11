@@ -45,8 +45,8 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 
 ## In the browser
 
-- [Home](https://cloudchef.build/): your projects and local CLI setup.
-- [Explore](https://cloudchef.build/explore): everyone's public projects, to try, inspect, or copy. Each project page (`/<owner>/<slug>`) has Overview, Code, Deploys, Threads, and Settings tabs.
+- [Home](https://cloudchef.build/): your projects (or sign-in when signed out).
+- Project pages (`/<owner>/<slug>`) and user pages (`/<username>`): public projects to try, inspect, discuss, or remix, with App, Comments, Versions, Code, and Settings tabs.
 - [Move your site](https://cloudchef.build/move): for someone with a Shopify shop, a WordPress site or another hosted site who wants it rebuilt as their own web app in their own Cloudflare account. Done with them by CloudChef's maintainer, not self-serve: signed in, they ask with the form there. For a shop, Shopify stays as the backend.
 - [Settings](https://cloudchef.build/settings): the connected Cloudflare account, spaces, and command-line tokens.
 - [Sign in](https://cloudchef.build/sign-in): with Cloudflare, Google, or a link sent by email.
@@ -55,7 +55,7 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 
 - Sign in, then connect a Cloudflare account. CloudChef provisions a single thin account runtime in that Cloudflare account (`cloudchef-account-<hash>`) to handle Cloudflare Artifacts git storage and `ProjectBuilder` container builds.
 - A project's code and history are kept in the account's Cloudflare Artifacts. Anyone with access can clone it, browse its code and history, copy it, or download a ZIP.
-- A new project starts with `cloudchef repo create NAME --push`, an upload of a ZIP, a one-time import of a GitHub repository, or a 1-click copy from Explore.
+- A new project starts with `cloudchef repo create NAME --push`, an upload of a ZIP, a one-time import of a GitHub repository, or a 1-click remix from a public project page.
 - Spaces share projects: an owner brings the Cloudflare account and grants view or edit access to each project.
 
 ## Optional

@@ -189,7 +189,7 @@ export function ProjectSettingsTab({
         </div>
         <p className="text-xs text-content-secondary">
           {isPublic
-            ? 'Anyone can view this app on Explore, try it, read its code, and remix it.'
+            ? 'Anyone can open this app, try it, read its code, and remix it.'
             : 'Only you and people you share this app with can view it.'}
         </p>
         {visibilityBlock ? (

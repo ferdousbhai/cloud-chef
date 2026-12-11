@@ -1,6 +1,4 @@
 import {
-  extractHashtags,
-  normalizeHashtag,
   type NotificationView,
   type PostView,
   type PublicPerson,
@@ -16,7 +14,7 @@ import { findAccessibleProject } from './org-projects.server';
  * project, no team name.
  */
 
-/** A post moves back to the top of Explore on a publish at most this often. */
+/** A post moves back to the top of its author's page on a publish at most this often. */
 export const POST_MOVE_INTERVAL_MS = 24 * 60 * 60_000;
 /** A new account's posts reach the people who follow it once it is this old (its own page shows them at once). */
 const NEW_ACCOUNT_REACH_DELAY_MS = 24 * 60 * 60_000;
@@ -245,107 +243,6 @@ export async function listPersonPosts(
   return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
 }
 
-export type ExploreFilter = {
-  query?: string | null;
-  tag?: string | null;
-};
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\_%]/g, (char) => `\\${char}`);
-}
-
-function buildExploreFilter(filter: ExploreFilter | undefined, startParam: number) {
-  const clauses: string[] = [];
-  const params: string[] = [];
-  let index = startParam;
-
-  const trimmed = filter?.query?.trim().slice(0, 80) ?? '';
-  if (trimmed.length > 0) {
-    const pattern = `%${escapeLike(trimmed.toLowerCase())}%`;
-    clauses.push(
-      `(LOWER(projects.name) LIKE ?${index} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index} ESCAPE '\\' OR LOWER(authors.username) LIKE ?${index} ESCAPE '\\' OR LOWER(authors.name) LIKE ?${index} ESCAPE '\\')`,
-    );
-    params.push(pattern);
-    index += 1;
-  }
-
-  const tag = normalizeHashtag(filter?.tag);
-  if (tag) {
-    const escaped = escapeLike(tag);
-    clauses.push(
-      `(LOWER(COALESCE(posts.caption, '')) LIKE ?${index} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 1} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 2} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 3} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 4} ESCAPE '\\')`,
-    );
-    params.push(`%#${escaped} %`, `%#${escaped}\n%`, `%#${escaped}.%`, `%#${escaped},%`, `%#${escaped}`);
-  }
-
-  return { sql: clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '', params };
-}
-
-/** Everyone's visible posts, newest first: Explore, with optional text search and `#hashtag` filter. */
-export async function listExplorePosts(
-  db: D1Database,
-  cursor?: ShowcaseCursor | null,
-  filter?: ExploreFilter,
-): Promise<{ posts: PostView[]; next: ShowcaseCursor | null }> {
-  const [shownAt, id] = cursorValues(cursor);
-  const extra = buildExploreFilter(filter, 4);
-  const { results } = await db
-    .prepare(
-      `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
-       WHERE ${PUBLIC} AND ${beforeCursor('?1', '?2')}${extra.sql}
-       ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?3`,
-    )
-    .bind(shownAt, id, PAGE_SIZE, ...extra.params)
-    .all<PostRow>();
-  return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
-}
-
-/**
- * Explore, only the people `userId` follows: their visible posts, newest first. A new account's posts are left out
- * until it is a day old, which keeps accounts made to spam out of it.
- */
-export async function listFollowedPosts(
-  db: D1Database,
-  userId: string,
-  cursor?: ShowcaseCursor | null,
-  now = Date.now(),
-  filter?: ExploreFilter,
-): Promise<{ posts: PostView[]; next: ShowcaseCursor | null }> {
-  const [shownAt, id] = cursorValues(cursor);
-  const extra = buildExploreFilter(filter, 6);
-  const { results } = await db
-    .prepare(
-      `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
-       JOIN follows ON follows.followee_id = posts.author_id AND follows.follower_id = ?1
-       WHERE ${PUBLIC} AND ${beforeCursor('?2', '?3')} AND authors.createdAt < ?5${extra.sql}
-       ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?4`,
-    )
-    .bind(userId, shownAt, id, PAGE_SIZE, now - NEW_ACCOUNT_REACH_DELAY_MS, ...extra.params)
-    .all<PostRow>();
-  return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
-}
-
-/** Popular `#hashtags` appearing in recent visible public post captions, sorted by usage count. */
-export async function listPopularHashtags(db: D1Database, limit = 12): Promise<string[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT posts.caption FROM ${POST_FROM}
-       WHERE ${PUBLIC} AND posts.caption IS NOT NULL AND posts.caption LIKE '%#%'
-       ORDER BY posts.shown_at DESC LIMIT 200`,
-    )
-    .all<{ caption: string }>();
-  const counts = new Map<string, number>();
-  for (const row of results) {
-    for (const tag of extractHashtags(row.caption)) {
-      counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-  }
-  return [...counts.entries()]
-    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-    .slice(0, limit)
-    .map(([tag]) => tag);
-}
-
 /**
  * The post at a project's address, `/<owner>/<slug>`, as `viewerId` may see it: a public project's for anyone, a
  * private project's only for someone who may view the project (null `viewerId`: nobody signed in). An address the
@@ -505,18 +402,6 @@ export async function viewerStateOfPosts(
   };
 }
 
-/** Whether `userId` follows anyone with a public page: Explore offers "Following" only then. */
-export async function followsAnyone(db: D1Database, userId: string): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `SELECT 1 AS yes FROM follows JOIN "user" AS people ON people.id = follows.followee_id
-       WHERE follows.follower_id = ? AND ${hasPublicPage('people')} LIMIT 1`,
-    )
-    .bind(userId)
-    .first<{ yes: number }>();
-  return row !== null;
-}
-
 /** Whether `userId` follows the person `username`. */
 export async function followsPerson(db: D1Database, userId: string, username: string): Promise<boolean> {
   const row = await db
@@ -548,8 +433,8 @@ export type PublicationOutcome =
 /**
  * Records that main's `commit` of a project went live at `siteUrl` (or its recorded live address). Every project
  * posts; a private project's post is seen only by the people who may view the project (`findPostFacts`). No post yet: one is made, on the page of whoever pushed the commit (else `by`, else the project's
- * author). A post already there shows the new commit; a visible one moves back to the top of Explore when it last
- * moved more than a day ago. A post its author hid, or one held after reports, stays hidden; one hidden because the
+ * author). A post already there shows the new commit; a visible one moves back to the top of its author's page when it
+ * last moved more than a day ago. A post its author hid, or one held after reports, stays hidden; one hidden because the
  * project went private shows again, since the project is public once more. A post an operator removed stays removed.
  * Asking again about the commit it already shows changes nothing, so a build's status read many times posts once.
  */
@@ -616,8 +501,8 @@ export async function recordPublication(
 }
 
 /**
- * A project made private: its post stays, for the people who may view the project, and leaves its author's page and
- * Explore (a private project's post is never public); its media is deleted, since CloudChef keeps pictures only of
+ * A project made private: its post stays, for the people who may view the project, and leaves its author's page
+ * (a private project's post is never public); its media is deleted, since CloudChef keeps pictures only of
  * public sites. Whether there was a post.
  */
 export async function forgetMediaOfPrivateProject(db: D1Database, projectId: string): Promise<boolean> {
@@ -827,7 +712,7 @@ export async function findManagedPostOfProject(
 /**
  * A clip its author approved in the chat, replacing the post's clip before it (whose objects are deleted with their
  * rows). Only someone who manages the post, while it isn't removed and its project is public. A new clip moves a
- * visible post back to the top of Explore when it last moved more than a day ago, as a publish does.
+ * visible post back to the top of its author's page when it last moved more than a day ago, as a publish does.
  */
 export async function replaceReel(
   db: D1Database,
@@ -967,8 +852,8 @@ function notify(
 
 /**
  * Tells the people who follow a post's author that it is there, once: the first time anyone may see it (a public
- * project's visible post), whichever publish that is. A new account's followers aren't told in its first day, as
- * its posts aren't in their Explore either; such a post is announced by a later publish. Answers how many were told.
+ * project's visible post), whichever publish that is. A new account's followers aren't told in its first day; such a
+ * post is announced by a later publish. Answers how many were told.
  */
 export async function announcePost(db: D1Database, postId: string, now = Date.now()): Promise<number> {
   const claimed = await db

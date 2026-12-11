@@ -35,7 +35,6 @@ const viewerSchema = z.union([
     managed: z.array(z.string()),
     editable: z.optional(z.array(z.string())),
     following: z.nullable(z.boolean()),
-    followsAnyone: z.boolean(),
     unread: z.number(),
   }),
 ]);
@@ -44,8 +43,8 @@ export type Viewer = z.infer<typeof viewerSchema>;
 
 /**
  * What the person looking sees differently on a public page: null while it loads (the page shows as a visitor sees
- * it meanwhile), then whether they're signed in, which posts they liked and manage, whether they follow the
- * page's person, and whether they follow anyone. `refresh` reads it again, after signing in elsewhere or a change.
+ * it meanwhile), then whether they're signed in, which posts they liked and manage, and whether they follow the
+ * page's person. `refresh` reads it again, after signing in elsewhere or a change.
  */
 export function useViewer(postIds: readonly string[], person?: string) {
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -76,30 +75,6 @@ const postsPageSchema = z.object({
 
 function cursorQuery(cursor: ShowcaseCursor | null): string {
   return cursor ? `before=${cursor.shownAt}&beforeId=${encodeURIComponent(cursor.id)}` : '';
-}
-
-/** A page of Explore: everyone's posts or followed people's posts, with optional text query and `#hashtag` filter. */
-export function loadExplorePage(
-  cursor: ShowcaseCursor | null,
-  following = false,
-  signal?: AbortSignal,
-  filter?: { query?: string; tag?: string | null },
-) {
-  const params = new URLSearchParams();
-  if (following) {
-    params.set('following', '1');
-  }
-  if (cursor) {
-    params.set('before', String(cursor.shownAt));
-    params.set('beforeId', cursor.id);
-  }
-  if (filter?.query?.trim()) {
-    params.set('q', filter.query.trim());
-  }
-  if (filter?.tag) {
-    params.set('tag', filter.tag);
-  }
-  return getJson(`/api/showcase/explore?${params.toString()}`, postsPageSchema, undefined, signal);
 }
 
 export function loadPersonPage(username: string, cursor: ShowcaseCursor | null) {

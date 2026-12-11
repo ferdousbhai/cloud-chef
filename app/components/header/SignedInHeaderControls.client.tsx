@@ -59,7 +59,7 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
             Your page
           </MenuItemComponent>
         ) : null}
-        <MenuItemComponent action={() => window.location.assign('/?view=apps')}>
+        <MenuItemComponent action={() => void navigate({ to: '/' })}>
           <RocketIcon className="text-content-secondary" />
           My apps
         </MenuItemComponent>

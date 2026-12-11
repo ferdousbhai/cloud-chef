@@ -4,7 +4,6 @@ import { controlPlaneDatabase } from '~/test/control-plane-d1';
 import {
   POST_MOVE_INTERVAL_MS,
   announcePost,
-  followsAnyone,
   REPORTS_TO_HOLD,
   decideReports,
   deletePost,
@@ -12,11 +11,9 @@ import {
   findPerson,
   findPostByAddress,
   forgetMediaOfPrivateProject,
-  listExplorePosts,
-  listFollowedPosts,
   listFollowPeople,
   listNotifications,
-  listPopularHashtags,
+  listPersonPosts,
   listPublicProjectScreenshots,
   mediaToServe,
   pendingMediaDeletions,
@@ -91,7 +88,7 @@ describe('recordPublication', () => {
     ]);
   });
 
-  it('updates the one post on a later publish, moving it up the feed at most once a day', async () => {
+  it('updates the one post on a later publish, moving it up its author’s page at most once a day', async () => {
     const { database, db } = seeded();
     const start = Date.now();
     await recordPublication(db, { projectId: 'recipes', commit: COMMIT_A, by: 'sara', siteUrl: null, now: start });
@@ -150,12 +147,12 @@ describe('showing posts', () => {
     expect((await findPerson(db, 'sara'))?.posts).toBe(1);
     expect(await mediaToServe(db, '00000000-0000-4000-8000-000000000001')).not.toBeNull();
     // Nothing private about the person reaches the public view.
-    expect(JSON.stringify(await listExplorePosts(db))).not.toContain('sara@example.test');
+    expect(JSON.stringify(await listPersonPosts(db, 'sara'))).not.toContain('sara@example.test');
 
     database.exec(`UPDATE org_projects SET visibility = 'private' WHERE id = 'recipes'`);
     await forgetMediaOfPrivateProject(db, 'recipes');
     expect((await listPublicProjectScreenshots(db, ['recipes'])).size).toBe(0);
-    expect((await listExplorePosts(db)).posts).toEqual([]);
+    expect((await listPersonPosts(db, 'sara')).posts).toEqual([]);
     expect((await findPerson(db, 'sara'))?.posts ?? 0).toBe(0);
     expect(await mediaToServe(db, '00000000-0000-4000-8000-000000000001')).toBeNull();
     expect(await pendingMediaDeletions(db)).toEqual(['posts/x/shot.webp']);
@@ -251,18 +248,14 @@ describe('people’s pages', () => {
 });
 
 describe('follows and likes', () => {
-  it('shows a follower what the people they follow made, and tells the author once of a follow, a like and a copy', async () => {
+  it('tells the author once of a follow, a like and a copy', async () => {
     const { database, db } = seeded();
     await recordPublication(db, { projectId: 'recipes', commit: COMMIT_A, by: 'sara', siteUrl: null });
     const postId = postOf(database, 'recipes')!.id;
 
-    expect((await listFollowedPosts(db, 'ben')).posts).toEqual([]);
-    expect(await followsAnyone(db, 'ben')).toBe(false);
     await setFollowing(db, { userId: 'ben', username: 'sara', follow: true });
-    expect(await followsAnyone(db, 'ben')).toBe(true);
     await setFollowing(db, { userId: 'ben', username: 'sara', follow: false });
     await setFollowing(db, { userId: 'ben', username: 'sara', follow: true });
-    expect((await listFollowedPosts(db, 'ben')).posts.map((post) => post.id)).toEqual([postId]);
 
     expect(await setLiked(db, { userId: 'ben', postId, like: true })).toEqual({ liked: true, likeCount: 1 });
     expect(await setLiked(db, { userId: 'ben', postId, like: true })).toEqual({ liked: true, likeCount: 1 });
@@ -306,13 +299,12 @@ describe('follows and likes', () => {
     expect(await listNotifications(db, 'sara')).toHaveLength(1);
   });
 
-  it('keeps a new account’s posts from the people who follow it for its first day', async () => {
+  it('keeps a new account’s posts from announcing to followers for its first day', async () => {
     const { database, db } = seeded();
     database.exec(`UPDATE "user" SET createdAt = ${Date.now()} WHERE id = 'sara'`);
     await recordPublication(db, { projectId: 'recipes', commit: COMMIT_A, by: 'sara', siteUrl: null });
     await setFollowing(db, { userId: 'ben', username: 'sara', follow: true });
-    expect((await listFollowedPosts(db, 'ben')).posts).toEqual([]);
-    expect((await listExplorePosts(db)).posts).toHaveLength(1);
+    expect((await listPersonPosts(db, 'sara')).posts).toHaveLength(1);
     expect(await announcePost(db, postOf(database, 'recipes')!.id)).toBe(0);
     database.exec(`UPDATE "user" SET createdAt = ${Date.now() - 2 * DAY} WHERE id = 'sara'`);
     expect(await announcePost(db, postOf(database, 'recipes')!.id)).toBe(1);
@@ -384,7 +376,7 @@ describe('reports', () => {
     expect(database.prepare('SELECT comment_count FROM posts').get()).toEqual({ comment_count: 1 });
   });
 
-  it('filters Explore by text query and #hashtag, lists popular hashtags, and attaches public remix lineage', async () => {
+  it('attaches public remix lineage on a person’s posts and project page', async () => {
     const { db, database } = seeded();
     await recordPublication(db, {
       projectId: 'recipes',
@@ -396,7 +388,7 @@ describe('reports', () => {
     await setPostCaption(db, {
       userId: 'sara',
       postId: postOf(database, 'recipes')!.id,
-      caption: 'Family dinner planner #cooking #family',
+      caption: 'Family dinner planner',
     });
     database.exec(`
       INSERT INTO org_projects (id, connection_id, name, slug, artifact_repo, created_from, copied_from, visibility, created_by, created_at)
@@ -412,21 +404,21 @@ describe('reports', () => {
     await setPostCaption(db, {
       userId: 'ben',
       postId: postOf(database, 'remix-1')!.id,
-      caption: 'Plant-based edition #cooking #vegan',
+      caption: 'Plant-based edition',
     });
 
-    expect(await listPopularHashtags(db)).toEqual(['cooking', 'family', 'vegan']);
-
-    const byTag = await listExplorePosts(db, null, { tag: 'vegan' });
-    expect(byTag.posts).toHaveLength(1);
-    expect(byTag.posts[0]?.title).toBe('Vegan Recipes');
-    expect(byTag.posts[0]?.remixedFrom).toEqual({
+    const page = await listPersonPosts(db, 'ben');
+    expect(page.posts).toHaveLength(1);
+    expect(page.posts[0]?.title).toBe('Vegan Recipes');
+    expect(page.posts[0]?.remixedFrom).toEqual({
       title: 'Recipe Box',
       path: '/sara/recipe-box',
       username: 'sara',
     });
-
-    const byQuery = await listExplorePosts(db, null, { query: 'planner' });
-    expect(byQuery.posts.map((post) => post.title)).toEqual(['Recipe Box']);
+    expect((await findPostByAddress(db, 'ben', 'vegan-recipes')).post?.remixedFrom).toEqual({
+      title: 'Recipe Box',
+      path: '/sara/recipe-box',
+      username: 'sara',
+    });
   });
 });

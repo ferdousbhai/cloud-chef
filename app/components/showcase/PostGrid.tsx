@@ -1,15 +1,14 @@
 import { ChatBubbleIcon, HeartFilledIcon } from '~/components/ui/inline-icons';
 import type { PostView } from '~/lib/showcase';
 import { countLabel } from '~/lib/showcase';
-import { Avatar } from './Avatar';
 import { PostMedia } from './PostMedia';
 import { PostLink } from './ShowcaseLinks';
 
 /**
- * Posts as a grid of pictures, newest first: a person's page and Explore. Each tile is the site's picture with its
- * name along the bottom; hovering shows its likes and comments. `showAuthor` names who made each (Explore).
+ * Posts as a grid of pictures, newest first, on a person's page. Each tile is the site's picture with its
+ * name along the bottom; hovering shows its likes and comments.
  */
-export function PostGrid({ posts, showAuthor = false }: { posts: PostView[]; showAuthor?: boolean }) {
+export function PostGrid({ posts }: { posts: PostView[] }) {
   return (
     <ul className="showcase-grid grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-3">
       {posts.map((post, index) => (
@@ -17,7 +16,7 @@ export function PostGrid({ posts, showAuthor = false }: { posts: PostView[]; sho
           <PostLink
             path={post.path}
             className="showcase-tile group relative block aspect-[16/10] overflow-hidden ring-1 ring-inset ring-black/10 transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--cc-accent) dark:ring-white/10"
-            label={`${post.title}${showAuthor ? `, by ${post.author.name}` : ''}: ${countLabel(post.likeCount, 'like')}, ${countLabel(post.commentCount, 'comment')}`}
+            label={`${post.title}: ${countLabel(post.likeCount, 'like')}, ${countLabel(post.commentCount, 'comment')}`}
           >
             <PostMedia
               post={post}
@@ -35,21 +34,8 @@ export function PostGrid({ posts, showAuthor = false }: { posts: PostView[]; sho
               </span>
             ) : null}
             <span className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 items-end justify-between gap-2 p-2 sm:items-center sm:p-3">
-              <span className="flex min-w-0 items-center gap-2">
-                {showAuthor ? (
-                  <Avatar
-                    name={post.author.name}
-                    image={post.author.image}
-                    size={22}
-                    className="hidden sm:inline-flex"
-                  />
-                ) : null}
-                <span className="min-w-0">
-                  <span className="block truncate text-xs font-semibold text-white sm:text-sm">{post.title}</span>
-                  {showAuthor ? (
-                    <span className="block truncate text-[11px] text-white/80">@{post.author.username}</span>
-                  ) : null}
-                </span>
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-semibold text-white sm:text-sm">{post.title}</span>
               </span>
               {post.likeCount > 0 || post.commentCount > 0 ? (
                 <span
