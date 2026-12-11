@@ -59,7 +59,6 @@ export default defineConfig({
             config: fromRoot('./cloudflare.config.ts'),
             miniflare: {
               bindings: {
-                // Production secrets are never needed by local integration tests.
                 ...testSecrets,
                 CLOUDFLARE_OAUTH_CLIENT_ID: 'test-oauth-client',
                 TEST_MIGRATIONS: await readD1Migrations(fromRoot('./migrations')),
@@ -72,14 +71,7 @@ export default defineConfig({
         test: {
           name: 'control-plane',
           include: ['tests/workerd/**/*.integration.ts'],
-          exclude: ['tests/workerd/pi/**'],
         },
-      },
-      {
-        // The builder's pi-durable setup in a Durable Object of its own, on real Durable Object SQLite.
-        plugins: [cloudflareTest({ config: fromRoot('./tests/workerd/pi/cloudflare.config.ts') })],
-        resolve: { tsconfigPaths: true },
-        test: { name: 'pi-harness', include: ['tests/workerd/pi/**/*.integration.ts'] },
       },
     ],
   },

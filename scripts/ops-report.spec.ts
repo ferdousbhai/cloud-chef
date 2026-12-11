@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectReport,
-  describeBuilderModel,
-  PI_WORKERS_AI_MODEL_IDS,
-  readPinnedBuilderModel,
   coreStatements,
   parseD1Response,
   queryProduction,
   readWorkerInvocations,
-  readWorkersAiCatalog,
   readWorkspaceContainers,
   describeWorkspaceContainers,
   renderReport,
@@ -19,7 +15,7 @@ import {
 } from './ops-report.mjs';
 
 const NOW = Date.UTC(2026, 7, 18, 12, 0, 0);
-const noContainers = async () => [{ name: 'cloudchef-workspace-0123456789abcdef', startedAt: [] }];
+const noContainers = async () => [{ name: 'cloudchef-account-0123456789abcdef-builder', startedAt: [] }];
 const DAY = 86_400_000;
 const CURRENT_RUNTIME = 'a'.repeat(64);
 const OLD_RUNTIME = 'b'.repeat(64);
@@ -108,20 +104,6 @@ describe('read-only production access', () => {
     });
   });
 
-  it('reads the builder-capable Workers AI catalog through cf', async () => {
-    const calls: string[][] = [];
-    const run = async (_file: string, args: string[]) => {
-      calls.push(args);
-      return { stdout: JSON.stringify([catalogEntry(PIN.id, '2026-05-01')]) };
-    };
-
-    // SAFETY: the fake implements the one exec invocation this reader makes; no child process is started.
-    await expect(readWorkersAiCatalog({ run: run as never, env: {} })).resolves.toHaveLength(1);
-    expect(calls).toEqual([
-      ['exec', 'cf', 'ai', 'models', 'list', '--task', 'Text Generation', '--hide-experimental', '--per-page', '100'],
-    ]);
-  });
-
   it("quotes only cf's own reason in an operator error, never what it wrote to stdout", async () => {
     const run = async () => {
       throw Object.assign(new Error('Command failed'), {
@@ -155,24 +137,21 @@ describe('production report', () => {
     const report = await collectReport({
       query: fixtureQuery(healthyRows()),
       readInvocations: healthyInvocations,
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
 
     expect(report).toMatchObject({
       controlPlaneReadable: true,
       status: 'ok',
-      headline: 'Everything is healthy: all 10 checks passed.',
+      headline: 'Everything is healthy: all 9 checks passed.',
     });
     expect(report.checks.map((item: { id: string }) => item.id)).toEqual([
       'control-plane-worker',
-      'builder-model',
       'cloudflare-accounts',
-      'workspace-runtimes',
-      'workspace-containers',
+      'account-runtimes',
+      'account-containers',
       'users',
       'sessions',
       'projects',
@@ -217,11 +196,9 @@ describe('production report', () => {
             ]
           : query(sql),
       readInvocations: healthyInvocations,
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
 
     expect(MOVE_REQUESTS_STATEMENT.trim()).toMatch(/^SELECT\b/i);
@@ -247,20 +224,16 @@ describe('production report', () => {
     const report = await collectReport({
       query: fixtureQuery(rows),
       readInvocations: healthyInvocations,
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
     const rendered = renderReport(report);
 
     expect(report.status).toBe('error');
     expect(report.headline).toBe('1 check is broken, 1 check needs attention.');
     expect(rendered.indexOf('BROKEN')).toBeLessThan(rendered.indexOf('NEEDS ATTENTION'));
-    expect(rendered).toContain(
-      "a@example.com in Retreat Team is on runtime bbbbbbbbbbbb, not this checkout's aaaaaaaaaaaa",
-    );
+    expect(rendered).toContain("Retreat Team is on runtime bbbbbbbbbbbb, not this checkout's aaaaaaaaaaaa");
   });
 
   it('marks control-plane checks unknown when cf cannot read D1', async () => {
@@ -269,11 +242,9 @@ describe('production report', () => {
         throw new Error('You are not authenticated.');
       },
       readInvocations: healthyInvocations,
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
 
     expect(report).toMatchObject({
@@ -285,7 +256,7 @@ describe('production report', () => {
       report.checks
         .filter((item: { status: string }) => item.status === 'unknown')
         .map((item: { id: string }) => item.id),
-    ).toEqual(expect.arrayContaining(['users', 'cloudflare-accounts', 'sessions', 'workspace-runtimes']));
+    ).toEqual(expect.arrayContaining(['users', 'cloudflare-accounts', 'sessions', 'account-runtimes']));
     expect(renderReport(report)).not.toContain('Everything is healthy');
   });
 });
@@ -295,11 +266,9 @@ describe('control-plane Worker check', () => {
     const report = await collectReport({
       query: fixtureQuery(healthyRows()),
       readInvocations: async () => [...healthyInvocationRows(), invocationRow('exception', 12)],
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
     const worker = report.checks.find((item: { id: string }) => item.id === 'control-plane-worker');
 
@@ -315,11 +284,9 @@ describe('control-plane Worker check', () => {
     const report = await collectReport({
       query: fixtureQuery(healthyRows()),
       readInvocations: async () => [{ groups: [], count: 5 }],
-      readModelCatalog: healthyCatalog,
       readContainers: noContainers,
       now: NOW,
       desiredRuntimeVersion: CURRENT_RUNTIME,
-      pinnedBuilderModel: PIN,
     });
 
     expect(report.checks.find((item: { id: string }) => item.id === 'control-plane-worker')).toMatchObject({
@@ -328,103 +295,6 @@ describe('control-plane Worker check', () => {
     });
   });
 });
-
-describe('builder model pin', () => {
-  it('reads the pin from the module that declares it, not from a copy', async () => {
-    const pin = await readPinnedBuilderModel();
-
-    // Whatever the pin currently is, the report must agree with the source of truth.
-    expect(pin?.id).toMatch(/^@cf\//);
-    expect(pin?.minimumContextTokens).toBeGreaterThan(0);
-  });
-
-  it("reads Pi's Workers AI catalog, which lists the pin, so the default filter keeps it", () => {
-    expect(PI_WORKERS_AI_MODEL_IDS.has(PIN.id)).toBe(true);
-    expect(describeBuilderModel([catalogEntry(PIN.id, '2026-05-01')], PIN)).toMatchObject({ level: 'ok' });
-  });
-
-  it('calls the pin current when nothing newer is published', () => {
-    expect(describeBuilderModel([catalogEntry(PIN.id, '2026-05-01')], PIN, PI_IDS)).toMatchObject({ level: 'ok' });
-  });
-
-  it('names newer builder-capable models Pi lists without claiming anyone should pick them', () => {
-    const described = describeBuilderModel(
-      [catalogEntry(PIN.id, '2026-05-01'), catalogEntry('@cf/example/newer', '2026-09-01')],
-      PIN,
-      PI_IDS,
-    );
-
-    expect(described.level).toBe('attention');
-    expect(described.detail.candidates).toEqual(['@cf/example/newer']);
-    expect(described.sentence).toContain('@cf/example/newer');
-    expect(described.sentence).toContain('not a recommendation');
-  });
-
-  it('ignores newer models Pi does not list, since the runtime never offers them', () => {
-    const described = describeBuilderModel(
-      [catalogEntry(PIN.id, '2026-05-01'), catalogEntry('@cf/example/unlisted', '2026-09-01')],
-      PIN,
-      PI_IDS,
-    );
-
-    expect(described).toMatchObject({ level: 'ok', detail: { candidates: [] } });
-  });
-
-  it('treats a pin missing from a readable catalog as broken, not merely stale', () => {
-    const described = describeBuilderModel([catalogEntry('@cf/example/newer', '2026-09-01')], PIN, PI_IDS);
-
-    expect(described).toMatchObject({ level: 'error', detail: { listed: false } });
-    expect(described.sentence).toContain("this account's Workers AI catalog");
-  });
-
-  it('treats a pin Pi does not list as broken, since the runtime would not offer it', () => {
-    const described = describeBuilderModel([catalogEntry(PIN.id, '2026-05-01')], PIN, new Set(['@cf/example/newer']));
-
-    expect(described).toMatchObject({ level: 'error', detail: { listed: false } });
-    expect(described.sentence).toContain("Pi's Workers AI catalog");
-  });
-
-  it('ignores models the builder could never run', () => {
-    const entries = [
-      catalogEntry(PIN.id, '2026-05-01'),
-      {
-        ...catalogEntry('@cf/example/no-tools', '2026-09-01'),
-        properties: [{ property_id: 'context_window', value: '131072' }],
-      },
-      { ...catalogEntry('@cf/example/partner', '2026-09-01'), source: 2 },
-      catalogEntry('@cf/example/tiny', '2026-09-01', '16384'),
-    ];
-    const piIds = new Set([PIN.id, '@cf/example/no-tools', '@cf/example/partner', '@cf/example/tiny']);
-
-    expect(describeBuilderModel(entries, PIN, piIds)).toMatchObject({ level: 'ok' });
-  });
-
-  it('stays quiet when the pin itself is undated, since there is no "since" to measure', () => {
-    const entries = [catalogEntry(PIN.id, undefined), catalogEntry('@cf/example/newer', '2026-09-01')];
-
-    expect(describeBuilderModel(entries, PIN, PI_IDS)).toMatchObject({ level: 'ok' });
-  });
-});
-
-const PIN = { id: '@cf/zai-org/glm-5.3', minimumContextTokens: 32_768 };
-const PI_IDS = new Set([PIN.id, '@cf/example/newer']);
-
-function catalogEntry(name: string, createdAt: string | undefined, contextWindow = '1048576') {
-  return {
-    name,
-    source: 1,
-    created_at: createdAt,
-    task: { name: 'Text Generation' },
-    properties: [
-      { property_id: 'context_window', value: contextWindow },
-      { property_id: 'function_calling', value: 'true' },
-    ],
-  };
-}
-
-async function healthyCatalog() {
-  return [catalogEntry(PIN.id, '2026-05-01')];
-}
 
 type Row = Record<string, string | number | null>;
 type Rows = Row[][];
@@ -436,13 +306,15 @@ function healthyRows(): Rows {
     [{ unexpired: 3 }],
     [
       {
-        email: 'a@example.com',
+        account_name: 'Account A',
+        organization: null,
         status: 'ready',
         runtime_version: CURRENT_RUNTIME,
         updated_at: NOW - 3_600_000,
       },
       {
-        email: 'b@example.com',
+        account_name: 'Account B',
+        organization: null,
         status: 'ready',
         runtime_version: CURRENT_RUNTIME,
         updated_at: NOW - 7_200_000,
@@ -493,7 +365,7 @@ async function healthyInvocations() {
 }
 
 describe('running containers', () => {
-  const WORKSPACE = 'cloudchef-workspace-0123456789abcdef';
+  const WORKSPACE = 'cloudchef-account-0123456789abcdef';
 
   it('lists the running containers of the workspace applications only, through cf', async () => {
     const calls: string[][] = [];
@@ -549,6 +421,6 @@ describe('running containers', () => {
 
   it('says so in the report when the containers could not be read', async () => {
     const report = await collectReport({ query: async () => [], now: NOW });
-    expect(report.checks.find((item) => item.id === 'workspace-containers')).toMatchObject({ status: 'unknown' });
+    expect(report.checks.find((item) => item.id === 'account-containers')).toMatchObject({ status: 'unknown' });
   });
 });

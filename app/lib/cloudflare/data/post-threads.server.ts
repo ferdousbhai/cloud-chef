@@ -1,7 +1,6 @@
 import type { CloseReason, NotificationView, PostComment, PostThread, ThreadState } from '~/lib/showcase';
-import { AGENT_REPLY_MAX, COMMENT_MAX } from '~/lib/showcase';
+import { COMMENT_MAX } from '~/lib/showcase';
 import { findAccessibleProject } from './org-projects.server';
-import { MENTION_STALE_MS } from './thread-runs.server';
 import {
   COMMENTS_PER_DAY,
   ShowcaseError,
@@ -32,7 +31,7 @@ const MENTIONS_MAX = 5;
 
 const MENTION = /(?<![\w@./-])@([a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38})(?![\w-])/gi;
 
-/** The usernames a comment mentions with `@`, lowercased, in order, without `cloudchef`. */
+/** The usernames a comment mentions with `@`, lowercased, in order. */
 export function mentionedUsernames(body: string): string[] {
   const names = new Set<string>();
   for (const match of body.matchAll(MENTION)) {
@@ -44,18 +43,13 @@ export function mentionedUsernames(body: string): string[] {
   return [...names];
 }
 
-/** Whether a comment asks CloudChef, with `@cloudchef`. */
-export function mentionsCloudChef(body: string): boolean {
-  return [...body.matchAll(MENTION)].some((match) => match[1].toLowerCase() === 'cloudchef');
-}
-
 /** May `userId` view the project: any role on it. */
 async function canSeeProject(db: D1Database, projectId: string, userId: string): Promise<boolean> {
   return (await findAccessibleProject(db, projectId, userId)) !== null;
 }
 
 /** May `userId` edit the project: a member or share with the edit role. */
-export async function canEditProject(db: D1Database, projectId: string, userId: string): Promise<boolean> {
+async function canEditProject(db: D1Database, projectId: string, userId: string): Promise<boolean> {
   return (await findAccessibleProject(db, projectId, userId))?.role === 'edit';
 }
 
@@ -105,7 +99,6 @@ type ThreadRow = CommentRow & {
   commit_sha: string | null;
   live_commit: string;
   reply_count: number;
-  working: number;
   suggested_name: string | null;
   suggested_path: string | null;
   suggested_site: string | null;
@@ -122,10 +115,6 @@ const THREAD_COLUMNS = `${COMMENT_COLUMNS}, comments.post_id, comments.number, c
   (SELECT COUNT(*) FROM post_comments AS replies JOIN "user" AS repliers ON repliers.id = replies.author_id
    WHERE replies.parent_id = comments.id AND replies.status = 'visible' AND repliers.showcase_paused_at IS NULL)
    AS reply_count,
-  EXISTS (SELECT 1 FROM mention_requests AS requests WHERE requests.thread_id = comments.id
-     AND requests.answered_at IS NULL
-     AND requests.created_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000 - ${MENTION_STALE_MS})
-   AS working,
   copies.name AS suggested_name,
   CASE WHEN copy_posts.status = 'visible' AND copies.visibility = 'public' AND copy_owners.username IS NOT NULL
     THEN '/' || copy_owners.username || '/' || copies.slug END AS suggested_path,
@@ -171,7 +160,6 @@ function toThread(row: ThreadRow, replies: PostComment[], viewer: { id: string; 
           ? { name: row.suggested_name, path: null, siteUrl: row.suggested_preview, ownChange: true }
           : { name: row.suggested_name, path: row.suggested_path, siteUrl: row.suggested_site }
         : null,
-    working: row.working === 1,
     viewer: viewer
       ? {
           following: row.following === 1,
@@ -246,7 +234,7 @@ export async function listThreads(
 }
 
 /** How many of a post's threads are open. */
-export async function openThreadCount(db: D1Database, postId: string): Promise<number> {
+async function openThreadCount(db: D1Database, postId: string): Promise<number> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS count FROM post_comments AS comments JOIN "user" AS people ON people.id = comments.author_id
@@ -647,50 +635,6 @@ export async function addReply(
     throw new ShowcaseError('This thread is locked: only the people who make this app can reply.', 403);
   }
   return readComment(db, await insertReply(db, { thread, authorId: args.userId, body, byAgent: false, now }));
-}
-
-/**
- * CloudChef's answer to `askerId`'s `@cloudchef` in a thread: the run's final message, whole. One longer than a
- * comment is kept beside its start (`long_body`), which is what a notification quotes; only one longer than
- * `AGENT_REPLY_MAX` is cut. It isn't counted in the asker's daily limit and is posted even in a locked thread, since
- * the asker asked there.
- */
-export async function addAgentReply(
-  db: D1Database,
-  args: { threadId: string; askerId: string; body: string; now?: number },
-): Promise<PostComment | null> {
-  const thread = await threadFacts(db, args.threadId, TRUSTED);
-  if (!thread) {
-    return null;
-  }
-  const trimmed = args.body.trim() || 'CloudChef had nothing to add.';
-  const whole = trimmed.length > AGENT_REPLY_MAX ? cutToLength(trimmed, AGENT_REPLY_MAX) : trimmed;
-  const long = whole.length > COMMENT_MAX;
-  const now = args.now ?? Date.now();
-  return readComment(
-    db,
-    await insertReply(db, {
-      thread,
-      authorId: args.askerId,
-      body: long ? cutToLength(whole, COMMENT_MAX) : whole,
-      longBody: long ? whole : null,
-      byAgent: true,
-      now,
-    }),
-  );
-}
-
-/**
- * A text longer than `max`, cut to fit with "…": at its last paragraph or sentence that fits, when that keeps most
- * of it, else at the last word, else where the room ends.
- */
-export function cutToLength(text: string, max: number): string {
-  const room = text.slice(0, max - 1);
-  const ends = [room.lastIndexOf('\n\n'), ...[...room.matchAll(/[.!?](?=\s)/g)].map((end) => (end.index ?? 0) + 1)];
-  const sentence = Math.max(...ends);
-  const word = room.lastIndexOf(' ');
-  const cut = sentence >= max * 0.6 ? room.slice(0, sentence) : word >= max * 0.6 ? room.slice(0, word) : room;
-  return `${cut.trimEnd()}…`;
 }
 
 /** Closes a thread with a reason: by an editor or its starter. A duplicate names another thread of the post. */
@@ -1096,32 +1040,6 @@ export async function closeThreadsWentLive(
       ...(await closedNotifications(db, thread, null, 'changed')),
     ]);
   }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// For the agent (`cloudchef comments`)
-// ---------------------------------------------------------------------------------------------------------------
-
-/** A project's post, public or private: for a caller that checked the person may read the project. */
-export async function postOfProject(db: D1Database, projectId: string): Promise<PublicPostFacts | null> {
-  const row = await db.prepare('SELECT id FROM posts WHERE project_id = ?').bind(projectId).first<{ id: string }>();
-  return row ? findPostFacts(db, row.id, TRUSTED) : null;
-}
-
-/** A thread of a project's post by its number. */
-export async function findThreadByNumber(
-  db: D1Database,
-  args: { projectId: string; number: number; viewerId: string | null },
-): Promise<PostThread | null> {
-  const post = await postOfProject(db, args.projectId);
-  if (!post) {
-    return null;
-  }
-  const row = await db
-    .prepare('SELECT id FROM post_comments WHERE post_id = ? AND number = ? AND parent_id IS NULL')
-    .bind(post.id, args.number)
-    .first<{ id: string }>();
-  return row ? findThread(db, row.id, args.viewerId) : null;
 }
 
 /** How many open threads the visible posts of `projectIds` have, by project id; projects with none are left out. */

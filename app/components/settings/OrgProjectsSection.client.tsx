@@ -7,7 +7,7 @@ import { authClient } from '~/lib/auth-client';
 import { projectRoleSchema } from '~/lib/cloudflare/org-projects.client';
 import { ImportFromGitHubDialog } from '~/components/projects/ImportFromGitHubDialog.client';
 import { IMPORT_RETURN_PARAM, isImportReturn } from '~/lib/github-app.client';
-import { openProjectWorkspace } from '~/lib/cloudflare/projects.client';
+import { openProjectPage } from '~/lib/cloudflare/projects.client';
 import { errorFeedback, FeedbackLine, type Feedback } from './Feedback';
 import { noContentSchema, postJson, runRequest } from '~/lib/json-request';
 import { MoreMenu, StatusBadge } from './SettingsLayout';
@@ -121,11 +121,7 @@ export function GitHubConnection({
       </div>
       <FeedbackLine feedback={feedback} className="" />
       {importing ? (
-        <ImportFromGitHubDialog
-          orgId={orgId}
-          onOpenProject={openProjectWorkspace}
-          onClose={() => setImporting(false)}
-        />
+        <ImportFromGitHubDialog orgId={orgId} onOpenProject={openProjectPage} onClose={() => setImporting(false)} />
       ) : null}
       {disconnecting ? (
         <ConfirmationDialog

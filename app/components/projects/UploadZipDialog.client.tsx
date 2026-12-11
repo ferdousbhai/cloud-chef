@@ -19,7 +19,7 @@ export function UploadZipDialog({
   onClose,
 }: {
   /** Opens the new project. */
-  onOpenProject: (initialId: string) => void;
+  onOpenProject: (fullName: string | null) => void;
   onClose: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -38,7 +38,7 @@ export function UploadZipDialog({
     setUploading(true);
     try {
       const result = await uploadProject(file, name.trim() || suggestedName || 'Uploaded project');
-      onOpenProject(result.initialId);
+      onOpenProject(result.fullName);
     } catch (cause) {
       setError(messageOf(cause, 'The ZIP could not be uploaded. Try again.'));
       setUploading(false);

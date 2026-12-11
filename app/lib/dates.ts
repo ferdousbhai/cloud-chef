@@ -12,10 +12,6 @@ const mediumDateFormatter = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   year: 'numeric',
 });
-const shortTimeFormatter = new Intl.DateTimeFormat(undefined, {
-  hour: 'numeric',
-  minute: '2-digit',
-});
 
 function toTimestamp(value: DateInput): number {
   return value instanceof Date ? value.getTime() : value;
@@ -26,7 +22,7 @@ function pluralize(count: number, unit: string): string {
 }
 
 /** Strict single-unit distance between two dates, matching `date-fns`'s `formatDistanceStrict`. */
-export function formatDistanceStrict(date: DateInput, baseDate: DateInput, options?: { addSuffix?: boolean }): string {
+function formatDistanceStrict(date: DateInput, baseDate: DateInput, options?: { addSuffix?: boolean }): string {
   const diffMs = toTimestamp(baseDate) - toTimestamp(date);
   const seconds = Math.round(Math.abs(diffMs) / SECOND_MS);
 
@@ -58,9 +54,4 @@ export function formatDistanceToNowStrict(date: DateInput, options?: { addSuffix
 /** Localized medium date such as "Apr 29, 2026". */
 export function formatMediumDate(date: DateInput): string {
   return mediumDateFormatter.format(toTimestamp(date));
-}
-
-/** Localized short time such as "3:45 PM". */
-export function formatShortTime(date: DateInput): string {
-  return shortTimeFormatter.format(toTimestamp(date));
 }

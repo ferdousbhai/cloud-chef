@@ -1,9 +1,9 @@
 import { createAuthSession } from '~/lib/.server/auth';
+import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
 import { runtimeIdentityHeaders } from '~/lib/.server/cloudflare/runtime-identity-headers';
-import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
 import { controlPlaneDatabase, createProvenEmailUser, envWith } from './control-plane-d1';
 
-export const ORIGIN = 'https://cloudchef.build';
+const ORIGIN = 'https://cloudchef.build';
 export const ORG = '33333333-3333-4333-8333-333333333333';
 const ENCRYPTION_KEY = btoa('k'.repeat(32));
 
@@ -53,12 +53,13 @@ export async function teamFixture() {
   ): Promise<Request> => {
     const userId = as.userId ?? sara.userId;
     const own = as.connection === 'own';
-    const secret = await deriveUserWorkspaceRuntimeSecret({
+    const connectionId = own ? 'sara-own' : 'team-connection';
+    const connectionGeneration = own ? 1 : 2;
+    const secret = await deriveAccountRuntimeSecret({
       encryptionKeyBase64: ENCRYPTION_KEY,
-      userId,
       accountId: own ? 'account-sara' : 'account-team',
-      connectionGeneration: own ? 1 : 2,
-      organizationConnectionId: own ? null : 'team-connection',
+      connectionId,
+      connectionGeneration,
     });
     return new Request(`${ORIGIN}${path}`, {
       method: 'POST',
@@ -67,8 +68,9 @@ export async function teamFixture() {
         'Content-Type': 'application/json',
         ...runtimeIdentityHeaders({
           userId,
-          connectionId: own ? 'sara-own' : 'team-connection',
-          connectionGeneration: own ? 1 : 2,
+          connectionId,
+          connectionGeneration,
+          runtimeKind: 'account',
         }),
       },
       body: JSON.stringify(body),

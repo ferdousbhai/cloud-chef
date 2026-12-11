@@ -109,14 +109,6 @@ export async function setLiked(postId: string, like: boolean) {
 const commentSchema = z.custom<PostComment>((value) => recordWith('id').safeParse(value).success);
 
 const threadSchema = z.custom<PostThread>((value) => recordWith('id').safeParse(value).success);
-/** What posting a comment that mentions `@cloudchef` started. */
-const mentionSchema = z._default(
-  z.nullable(
-    z.object({ status: z.enum(['working', 'queued', 'no_space', 'failed']), message: z.optional(z.string()) }),
-  ),
-  null,
-);
-export type MentionAnswer = z.infer<typeof mentionSchema>;
 
 export function loadThreads(postId: string, signal?: AbortSignal) {
   return getJson(
@@ -137,27 +129,16 @@ export async function loadReplies(threadId: string): Promise<PostComment[]> {
 }
 
 /** Starts a thread on a post, or a suggestion from the viewer's copy `suggestFrom`. */
-export async function startThread(
-  postId: string,
-  body: string,
-  suggestFrom?: string,
-): Promise<{ thread: PostThread; mention: MentionAnswer }> {
+export async function startThread(postId: string, body: string, suggestFrom?: string): Promise<{ thread: PostThread }> {
   return postJson(
     '/api/showcase/comments/add',
     suggestFrom ? { postId, body, suggestFrom } : { postId, body },
-    z.object({ thread: threadSchema, mention: mentionSchema }),
+    z.object({ thread: threadSchema }),
   );
 }
 
-export async function addReply(
-  threadId: string,
-  body: string,
-): Promise<{ comment: PostComment; mention: MentionAnswer }> {
-  return postJson(
-    '/api/showcase/comments/add',
-    { threadId, body },
-    z.object({ comment: commentSchema, mention: mentionSchema }),
-  );
+export async function addReply(threadId: string, body: string): Promise<{ comment: PostComment }> {
+  return postJson('/api/showcase/comments/add', { threadId, body }, z.object({ comment: commentSchema }));
 }
 
 export type ThreadChange =
@@ -304,7 +285,11 @@ export async function loadWaitingCopies(signal?: AbortSignal) {
 }
 
 export async function makeWaitingCopy(projectId: string) {
-  return postJson('/api/showcase/copies/make', { projectId }, z.object({ initialId: z.string() }));
+  return postJson(
+    '/api/showcase/copies/make',
+    { projectId },
+    z.object({ projectId: z.string(), fullName: z.nullable(z.string()) }),
+  );
 }
 
 export async function forgetWaitingCopy(projectId: string): Promise<void> {

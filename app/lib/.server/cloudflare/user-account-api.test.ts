@@ -2,7 +2,6 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { deploymentAssetHash, type DeploymentArtifactFile } from './deployment-artifact';
 import { CloudflareAccountApiError, D1MigrationChangedError, UserCloudflareAccountApi } from './user-account-api';
-import { USER_WORKSPACE_RUNTIME_GC_CRON } from './user-workspace-runtime-policy';
 
 async function artifactFile(path: string, contents: string): Promise<DeploymentArtifactFile> {
   const bytes = new TextEncoder().encode(contents);
@@ -651,72 +650,6 @@ describe('UserCloudflareAccountApi', () => {
     expect(String(request.mock.calls[3]?.[1]?.body)).toContain('SELECT sql FROM cloudchef_runtime_migrations');
   });
 
-  test('replaces runtime schedules with exactly one deterministic GC trigger, and reads them back', async () => {
-    const request = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        success: true,
-        result: {
-          schedules: [
-            {
-              cron: USER_WORKSPACE_RUNTIME_GC_CRON,
-              created_on: '2026-08-04T10:00:00Z',
-              modified_on: '2026-08-04T10:00:00Z',
-            },
-          ],
-        },
-      }),
-    );
-
-    await expect(
-      accountApi('account-1', 'token', request).configureWorkspaceRuntimeGcSchedule('cloudchef-workspace-1'),
-    ).resolves.toBeUndefined();
-
-    expect(request).toHaveBeenCalledWith(
-      'https://api.cloudflare.com/client/v4/accounts/account-1/workers/scripts/cloudchef-workspace-1/schedules',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify([{ cron: '*/15 * * * *' }]),
-        headers: expect.objectContaining({
-          authorization: 'Bearer token',
-          'content-type': 'application/json',
-        }),
-        signal: expect.any(AbortSignal),
-      }),
-    );
-    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['PUT', 'GET']);
-  });
-
-  test.each([
-    ['missing schedule collection', {}],
-    ['no schedule', { schedules: [] }],
-    ['an additional schedule', { schedules: [{ cron: USER_WORKSPACE_RUNTIME_GC_CRON }, { cron: '0 0 * * *' }] }],
-    ['a changed schedule', { schedules: [{ cron: '0 0 * * *' }] }],
-  ])('rejects schedule readback with %s', async (_label, result) => {
-    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ success: true, result }));
-
-    await expect(
-      accountApi('account-1', 'token', request).configureWorkspaceRuntimeGcSchedule('cloudchef-workspace-1'),
-    ).rejects.toThrow('invalid Worker schedules');
-
-    expect(request).toHaveBeenCalledOnce();
-  });
-
-  test('rejects an unsuccessful schedule update envelope', async () => {
-    const request = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        success: false,
-        errors: [{ code: 1000, message: 'schedule update rejected' }],
-        result: { schedules: [{ cron: USER_WORKSPACE_RUNTIME_GC_CRON }] },
-      }),
-    );
-
-    await expect(
-      accountApi('account-1', 'token', request).configureWorkspaceRuntimeGcSchedule('cloudchef-workspace-1'),
-    ).rejects.toThrow('schedule update rejected');
-
-    expect(request).toHaveBeenCalledOnce();
-  });
-
   test('creates a Worker with assets and reads back the exact active version', async () => {
     const module = await artifactFile('index.js', 'export default { fetch() { return new Response("ok") } }');
     const asset = await artifactFile('index.html', '<h1>CloudChef</h1>');
@@ -1061,118 +994,6 @@ describe('UserCloudflareAccountApi', () => {
     await expect(
       accountApi('account-1', 'token', request).configureManagedWorkerSchedule('cloudchef-app', false),
     ).rejects.toThrow('invalid Worker schedules');
-  });
-
-  test('deploys the Computer workspace and execution bindings into the user account', async () => {
-    const workerVersionId = '33333333-3333-4333-8333-333333333333';
-    const providerDeploymentId = '44444444-4444-4444-8444-444444444444';
-    const versions = [{ percentage: 100, version_id: workerVersionId }];
-    const request = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({ success: true, result: { id: 'cloudchef-workspace-user', etag: 'runtime-etag' } }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          success: true,
-          result: {
-            deployments: [{ id: providerDeploymentId, created_on: '2026-07-27T00:00:00Z', versions }],
-          },
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          success: true,
-          result: { id: workerVersionId, resources: { script: { etag: 'runtime-etag' } } },
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          success: true,
-          result: [
-            {
-              id: '0123456789abcdef0123456789abcdef',
-              class: 'ProjectWorkspace',
-              script: 'cloudchef-workspace-user',
-              use_sqlite: true,
-            },
-            {
-              id: 'fedcba9876543210fedcba9876543210',
-              class: 'ProjectBuilder',
-              script: 'cloudchef-workspace-user',
-              use_sqlite: true,
-            },
-          ],
-        }),
-      );
-    const api = accountApi('user-account', 'user-token', request);
-
-    await expect(
-      api.deployWorkspaceRuntimeWorker({
-        workerName: 'cloudchef-workspace-user',
-        source: 'export default { fetch() { return new Response() } }',
-        controlPlaneSecret: 'control-plane-secret-that-is-long-enough',
-        runtimeVersion: 'a'.repeat(64),
-        databaseId: '0123456789abcdef0123456789abcdef',
-        userId: 'user-1',
-        connectionId: 'connection-1',
-        connectionGeneration: 1,
-        sharedAccount: false,
-        endpoint: 'https://cloudchef-workspace-user.example.workers.dev',
-      }),
-    ).resolves.toEqual({
-      namespaceId: '0123456789abcdef0123456789abcdef',
-      builderNamespaceId: 'fedcba9876543210fedcba9876543210',
-    });
-
-    const [scriptUrl, scriptInit] = request.mock.calls[0];
-    expect(scriptUrl).toBe(
-      'https://api.cloudflare.com/client/v4/accounts/user-account/workers/scripts/cloudchef-workspace-user?excludeScript=true&bindings_inherit=strict',
-    );
-    expect(scriptInit).toMatchObject({ method: 'PUT', headers: { authorization: 'Bearer user-token' } });
-    const form = scriptInit?.body as FormData;
-    const metadataPart = form.get('metadata');
-    expect(metadataPart).toBeInstanceOf(Blob);
-    const metadata = JSON.parse(await (metadataPart as Blob).text()) as {
-      bindings: Array<Record<string, string>>;
-      compatibility_flags: string[];
-      containers: Array<{ class_name: string }>;
-      exports: Record<string, unknown>;
-      observability: unknown;
-    };
-    expect(metadata.compatibility_flags).toEqual(['nodejs_compat']);
-    expect(metadata.containers).toEqual([{ class_name: 'ProjectWorkspace' }, { class_name: 'ProjectBuilder' }]);
-    expect(metadata.bindings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: 'durable_object_namespace',
-          name: 'PROJECT_WORKSPACE',
-          class_name: 'ProjectWorkspace',
-        }),
-        expect.objectContaining({
-          type: 'plain_text',
-          name: 'CLOUDCHEF_CONTROL_PLANE_ENDPOINT',
-          text: 'https://cloudchef.build',
-        }),
-      ]),
-    );
-    expect(metadata.bindings).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: 'SANDBOX_TRANSPORT' })]),
-    );
-    expect(metadata.bindings).not.toEqual(expect.arrayContaining([expect.objectContaining({ type: 'worker_loader' })]));
-    expect(metadata.bindings).not.toEqual(expect.arrayContaining([expect.objectContaining({ type: 'r2_bucket' })]));
-    expect(metadata.bindings).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: 'CLOUDFLARE_API_TOKEN' })]),
-    );
-    expect(metadata.exports).toMatchObject({
-      ProjectWorkspace: { type: 'durable-object', storage: 'sqlite' },
-      ConversationAgent: { type: 'durable-object', storage: 'sqlite' },
-    });
-    expect(metadata.exports.ProjectWorkspace).not.toHaveProperty('container');
-    expect(metadata.observability).toEqual({
-      enabled: true,
-      logs: { enabled: true, head_sampling_rate: 0.6 },
-    });
   });
 
   describe('workspace container applications', () => {

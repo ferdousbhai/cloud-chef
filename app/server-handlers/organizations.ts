@@ -6,7 +6,6 @@ import { isRecentSignIn, reauthenticationRequired } from '~/lib/.server/account-
 import { findCloudflareConnectionForOrganization } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import {
   listOrganizations,
-  organizationWorkspaceOwners,
   prepareOrganizationDeletion,
   updateMember,
 } from '~/lib/cloudflare/data/organizations.server';
@@ -16,7 +15,6 @@ import {
   listScopeProjects,
 } from '~/lib/cloudflare/data/org-projects.server';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
-import { deleteTeamWorkspace } from '~/lib/.server/cloudflare/team-workspace';
 import { deleteOrganization } from '~/lib/.server/cloudflare/account-deletion';
 import { deleteOrganizationAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-cleanup';
 
@@ -35,12 +33,8 @@ const memberSchema = z.strictObject({
   orgId: z.string().uuid(),
   userId: z.string().min(1).max(128),
   action: z.enum(['pause', 'resume', 'remove', 'make_admin', 'make_member']),
-  /** On removal, also delete their workspace (chats, project files) from the organization's account. */
-  deleteWorkspace: z.boolean().default(true),
 });
 const deleteSchema = z.strictObject({ orgId: z.string().uuid() });
-/** How many members' workspaces a team's deletion deletes at once. */
-const WORKSPACE_DELETION_CONCURRENCY = 4;
 
 export function listOrganizationsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
@@ -81,43 +75,18 @@ export function listOrganizationsAction({ request, env }: { request: Request; en
 }
 
 /**
- * An admin pausing, resuming, removing, promoting or demoting a member, or a member leaving. Pausing
- * or removing takes effect at the person's next request: the credential broker and the workspace
- * session both ask about membership every time. Removing someone else together with their workspace
- * deletes their chats and files for good, so it is done only from a fresh sign-in, as deleting a team is.
+ * An admin pausing, resuming, removing, promoting or demoting a member, or a member leaving. Pausing or removing
+ * takes effect at the person's next request.
  */
-export function updateMemberAction({
-  request,
-  env,
-  deleteWorkspace = deleteTeamWorkspace,
-}: {
-  request: Request;
-  env: Env;
-  deleteWorkspace?: typeof deleteTeamWorkspace;
-}): Promise<Response> {
+export function updateMemberAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, memberSchema, 'Choose a member and what to do.');
     if ('response' in body) {
       return body.response;
     }
     const { orgId, userId, action } = body.data;
-    if (action === 'remove' && body.data.deleteWorkspace && userId !== session.user.id && !isRecentSignIn(session)) {
-      return reauthenticationRequired('Sign in again to confirm it is you, then remove them.');
-    }
     await updateMember(env.DB, { orgId, actorId: session.user.id, userId, action });
-    if (action !== 'remove' || !body.data.deleteWorkspace) {
-      return Response.json({ ok: true });
-    }
-    // Their access is already gone; their workspace in the account is cleaned up best-effort, and the
-    // admin is told if it has to be removed by hand.
-    const workspaceDeleted = await deleteWorkspace(env, orgId, userId).then(
-      () => true,
-      () => {
-        console.error('Unable to delete a removed member workspace');
-        return false;
-      },
-    );
-    return Response.json({ ok: true, workspaceDeleted });
+    return Response.json({ ok: true });
   });
 }
 
@@ -126,23 +95,20 @@ async function revokeCloudflareGrant(env: Env, credentialHandle: string): Promis
 }
 
 /**
- * An admin deleting their team, or its only member leaving it. Each member's workspace (chats and
- * project files) is deleted from the team's Cloudflare account first, best-effort, while its
- * authorization still works; then the connection is revoked, CloudChef's grant on the account is
- * revoked with Cloudflare unless another space still builds in that account, and the team's records are
- * deleted, as erasing its last member would.
- * Apps deployed from those workspaces, and their databases and storage, stay in the account, and so
- * does CloudChef's GitHub App on the GitHub accounts it was installed on.
+ * An admin deleting their space, or its only member leaving it. The space's account runtime is deleted from its
+ * Cloudflare account first (best-effort) while its authorization still works; then the connection is revoked,
+ * CloudChef's grant on the account is revoked with Cloudflare unless another space still builds in that account,
+ * and the space's records are deleted.
  */
 export function deleteOrganizationAction({
   request,
   env,
-  deleteWorkspace = deleteTeamWorkspace,
+  deleteRuntime = deleteOrganizationAccountRuntime,
   revokeGrant = revokeCloudflareGrant,
 }: {
   request: Request;
   env: Env;
-  deleteWorkspace?: typeof deleteTeamWorkspace;
+  deleteRuntime?: typeof deleteOrganizationAccountRuntime;
   revokeGrant?: typeof revokeCloudflareGrant;
 }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
@@ -156,34 +122,17 @@ export function deleteOrganizationAction({
     }
     const { orgId } = body.data;
     await prepareOrganizationDeletion(env.DB, { orgId, actorId: session.user.id });
-    // Only the workspaces there are: a team never connected has none. One in an account CloudChef can
-    // no longer reach (the connection lapsed or was revoked) can't be deleted, so it is reported left.
-    const owners = await organizationWorkspaceOwners(env.DB, orgId);
-    const reachable = owners.filter((owner) => owner.reachable).map((owner) => owner.userId);
-    let workspacesLeft = owners.length - reachable.length;
-    // A few at a time, so a large team is neither one long sequence nor a burst at Cloudflare's API.
-    for (let start = 0; start < reachable.length; start += WORKSPACE_DELETION_CONCURRENCY) {
-      const outcomes = await Promise.all(
-        reachable.slice(start, start + WORKSPACE_DELETION_CONCURRENCY).map((userId) =>
-          // A workspace that can't be deleted (no authorization, Cloudflare unreachable) is reported.
-          deleteWorkspace(env, orgId, userId).then(
-            () => true,
-            () => false,
-          ),
-        ),
-      );
-      workspacesLeft += outcomes.filter((deleted) => !deleted).length;
-    }
-    if (workspacesLeft > 0) {
-      console.error('Unable to delete every workspace of a deleted team');
-    }
-    await deleteOrganizationAccountRuntime(env, orgId).catch(() => {
-      console.warn('Unable to delete the account runtime of a deleted space');
-    });
+    const runtimeDeleted = await deleteRuntime(env, orgId).then(
+      () => true,
+      () => {
+        console.warn('Unable to delete the account runtime of a deleted space');
+        return false;
+      },
+    );
     const grant = await deleteOrganization(env.DB, orgId, (credentialHandle) => revokeGrant(env, credentialHandle));
     return Response.json({
       deleted: true,
-      workspacesLeft,
+      runtimeDeleted,
       // Whether Cloudflare confirmed CloudChef's access revoked; null when there was none to revoke, or it was
       // kept because another space still builds in the account.
       cloudflareAuthorizationRevoked: grant === 'kept' ? null : grant,

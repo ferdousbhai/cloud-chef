@@ -118,14 +118,10 @@ describe('the people in a space', () => {
     const orgId = await createOrg(env, admin.userId);
     const sam = await signIn('sam@acme.com');
     await join(env, orgId, sam.userId);
-    const deleted: string[] = [];
-    const act = async (cookie: string, userId: string, action: string, deleteWorkspace = true) =>
+    const act = async (cookie: string, userId: string, action: string) =>
       updateMemberAction({
-        request: post(cookie, '/api/organizations/member', { orgId, userId, action, deleteWorkspace }),
+        request: post(cookie, '/api/organizations/member', { orgId, userId, action }),
         env,
-        deleteWorkspace: async (_env, _orgId, removed) => {
-          deleted.push(removed);
-        },
       });
     const samContext = async () =>
       (await getAuthSession(env, new Request(ORIGIN, { headers: { cookie: sam.cookie } })))?.context ?? null;
@@ -145,50 +141,14 @@ describe('the people in a space', () => {
     expect((await act(admin.cookie, sam.userId, 'make_admin')).status).toBe(200);
     expect((await act(admin.cookie, admin.userId, 'make_member')).status).toBe(200);
 
-    // Removing someone ends their access and cleans up their workspace in the account.
+    // Removing someone ends their access.
     const removed = await act(sam.cookie, admin.userId, 'remove');
     expect(removed.status).toBe(200);
-    await expect(removed.json()).resolves.toEqual({ ok: true, workspaceDeleted: true });
-    expect(deleted).toEqual([admin.userId]);
+    await expect(removed.json()).resolves.toEqual({ ok: true });
     expect(database.prepare('SELECT user_id FROM organization_members').all()).toEqual([{ user_id: sam.userId }]);
   });
-  it("deletes another member's workspace only from a sign-in within the last few minutes", async () => {
-    const { database, env, signIn } = await setup();
-    const admin = await signIn('ada@acme.com');
-    const orgId = await createOrg(env, admin.userId);
-    const sam = await signIn('sam@acme.com');
-    await join(env, orgId, sam.userId);
-    const staleCookie = await sessionCookieSignedInBefore(env, admin.userId, 60 * 60_000);
-    const deleted: string[] = [];
-    const remove = (cookie: string, deleteWorkspace: boolean) =>
-      updateMemberAction({
-        request: post(cookie, '/api/organizations/member', {
-          orgId,
-          userId: sam.userId,
-          action: 'remove',
-          deleteWorkspace,
-        }),
-        env,
-        deleteWorkspace: async (_env, _orgId, removed) => {
-          deleted.push(removed);
-        },
-      });
 
-    const refused = await remove(staleCookie, true);
-    expect(refused.status).toBe(401);
-    await expect(refused.json()).resolves.toEqual({
-      code: 'reauthentication_required',
-      error: 'Sign in again to confirm it is you, then remove them.',
-    });
-    expect(deleted).toEqual([]);
-    expect(database.prepare('SELECT COUNT(*) AS n FROM organization_members').get()).toEqual({ n: 2 });
-
-    // Removing them while keeping their workspace deletes nothing, so the same session may.
-    expect((await remove(staleCookie, false)).status).toBe(200);
-    expect(deleted).toEqual([]);
-    expect(database.prepare('SELECT COUNT(*) AS n FROM organization_members').get()).toEqual({ n: 1 });
-  });
-  it('lets a member leave, deleting their own workspace, from a sign-in made a while ago', async () => {
+  it('lets a member leave from a sign-in made a while ago', async () => {
     const { env, signIn } = await setup();
     const admin = await signIn('ada@acme.com');
     const orgId = await createOrg(env, admin.userId);
@@ -198,10 +158,10 @@ describe('the people in a space', () => {
     const left = await updateMemberAction({
       request: post(staleCookie, '/api/organizations/member', { orgId, userId: sam.userId, action: 'remove' }),
       env,
-      deleteWorkspace: async () => undefined,
     });
     expect(left.status).toBe(200);
   });
+
   it("removes a member together with their grants or not at all, so none come back if they're added again", async () => {
     const { database, env, signIn } = await setup();
     const admin = await signIn('ada@acme.com');
@@ -212,16 +172,10 @@ describe('the people in a space', () => {
       INSERT INTO org_projects (id, connection_id, org_id, name, artifact_repo, created_from, created_at)
         VALUES ('site', 'acme-connection', '${orgId}', 'Site', 'p-site', 'chat', 1);
       INSERT INTO org_project_access (project_id, user_id, granted_at) VALUES ('site', '${sam.userId}', 1);
-      INSERT INTO user_computer_runtimes
-        (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-         last_error, created_at, updated_at)
-        VALUES ('${sam.userId}', 'acme-connection', 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1),
-          ('${admin.userId}', 'acme-connection', 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1);
     `);
     const grants = () => ({
       members: database.prepare('SELECT user_id FROM organization_members ORDER BY role').all(),
       access: database.prepare('SELECT user_id FROM org_project_access').all(),
-      runtimes: database.prepare('SELECT user_id FROM user_computer_runtimes ORDER BY user_id').all(),
     });
     const before = grants();
     const remove = (db: D1Database, actorId: string, userId: string) =>
@@ -236,7 +190,7 @@ describe('the people in a space', () => {
     await expect(remove(stopping, admin.userId, sam.userId)).rejects.toThrow('Worker stopped');
     expect(grants()).toEqual(before);
 
-    // The only admin leaving is refused, and keeps their workspace.
+    // The only admin leaving is refused.
     await expect(remove(env.DB, admin.userId, admin.userId)).rejects.toThrow('an account always needs one');
     expect(grants()).toEqual(before);
 
@@ -244,7 +198,6 @@ describe('the people in a space', () => {
     expect(grants()).toEqual({
       members: [{ user_id: admin.userId }],
       access: [],
-      runtimes: [{ user_id: admin.userId }],
     });
   });
 });
@@ -267,17 +220,17 @@ describe('a team’s name and deletion', () => {
     return { ...context, admin, sam, orgId };
   }
 
-  function remove(env: Env, cookie: string, orgId: string, outcomes: { failFor?: string } = {}) {
+  function remove(env: Env, cookie: string, orgId: string, outcomes: { failRuntime?: boolean } = {}) {
     const deleted: string[] = [];
     const revoked: string[] = [];
     const response = deleteOrganizationAction({
       request: post(cookie, '/api/organizations/delete', { orgId }),
       env,
-      deleteWorkspace: async (_env, _orgId, userId) => {
-        if (userId === outcomes.failFor) {
+      deleteRuntime: async (_env, deletedOrgId) => {
+        if (outcomes.failRuntime) {
           throw new Error('Cloudflare is unavailable');
         }
-        deleted.push(userId);
+        deleted.push(deletedOrgId);
       },
       revokeGrant: async (_env, handle) => {
         revoked.push(handle);
@@ -304,7 +257,7 @@ describe('a team’s name and deletion', () => {
     expect((await remove(env, admin.cookie, orgId).response).status).toBe(200);
   });
 
-  it("is deleted by an admin with every member's workspace and every record of it, its grant revoked", async () => {
+  it('is deleted by an admin with its account runtime and every record of it, its grant revoked', async () => {
     const { database, env, admin, sam, orgId } = await team();
     database
       .prepare(
@@ -326,32 +279,24 @@ describe('a team’s name and deletion', () => {
       .run(sam.userId);
     database
       .prepare(
-        `INSERT INTO user_computer_runtimes
-           (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-            last_error, created_at, updated_at)
-         VALUES (?, 'acme-connection', 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
+        `INSERT INTO account_runtimes
+           (connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest,
+            protocol_version, status, created_at, updated_at)
+         VALUES ('acme-connection', 1, 'cloudchef-account-acme', 'https://runtime.example', 'sha', 'img', 1, 'ready', 1, 1)`,
       )
-      .run(sam.userId);
-    database
-      .prepare(
-        `INSERT INTO user_computer_runtimes
-           (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-            last_error, created_at, updated_at)
-         VALUES (?, 'acme-connection', 1, 'worker-2', 'https://runtime-2.example', 'sha', 'ready', NULL, 1, 1)`,
-      )
-      .run(admin.userId);
+      .run();
 
     // A member can't delete it.
     expect((await remove(env, sam.cookie, orgId).response).status).toBe(403);
 
-    const { response, deleted, revoked } = remove(env, admin.cookie, orgId, { failFor: sam.userId });
+    const { response, deleted, revoked } = remove(env, admin.cookie, orgId, { failRuntime: true });
     expect(await (await response).json()).toEqual({
       deleted: true,
-      workspacesLeft: 1,
+      runtimeDeleted: false,
       cloudflareAuthorizationRevoked: true,
       cloudflareAuthorizationKept: false,
     });
-    expect(deleted).toEqual([admin.userId]);
+    expect(deleted).toEqual([]);
     expect(revoked).toEqual(['acme-credential']);
     for (const table of [
       'organizations',
@@ -361,7 +306,7 @@ describe('a team’s name and deletion', () => {
       'org_project_access',
       'cloudflare_connections',
       'cloudflare_credentials',
-      'user_computer_runtimes',
+      'account_runtimes',
     ]) {
       expect(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get(), table).toEqual({ count: 0 });
     }
@@ -383,7 +328,7 @@ describe('a team’s name and deletion', () => {
     const { response, revoked } = remove(env, admin.cookie, orgId);
     expect(await (await response).json()).toEqual({
       deleted: true,
-      workspacesLeft: 0,
+      runtimeDeleted: true,
       cloudflareAuthorizationRevoked: null,
       cloudflareAuthorizationKept: true,
     });
@@ -401,7 +346,6 @@ describe('a team’s name and deletion', () => {
     const left = await updateMemberAction({
       request: post(admin.cookie, '/api/organizations/member', { orgId, userId: admin.userId, action: 'remove' }),
       env,
-      deleteWorkspace: async () => undefined,
     });
     expect(left.status).toBe(409);
     expect(await left.json()).toEqual({
@@ -415,68 +359,12 @@ describe('a team’s name and deletion', () => {
     const { response, deleted } = remove(env, admin.cookie, orgId);
     expect(await (await response).json()).toEqual({
       deleted: true,
-      workspacesLeft: 0,
+      runtimeDeleted: true,
       // Its account was never authorized: there was nothing to revoke.
       cloudflareAuthorizationRevoked: null,
       cloudflareAuthorizationKept: false,
     });
-    // They never opened a workspace there, so there was none to delete.
-    expect(deleted).toEqual([]);
+    expect(deleted).toEqual([orgId]);
     expect(database.prepare('SELECT COUNT(*) AS count FROM organizations').get()).toEqual({ count: 0 });
-  });
-
-  it('reports the workspaces of a team whose connection lapsed as left behind, trying none', async () => {
-    const { database, env, admin, sam, orgId } = await team();
-    database
-      .prepare(
-        `INSERT INTO user_computer_runtimes
-           (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-            last_error, created_at, updated_at)
-         VALUES (?, 'acme-connection', 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
-      )
-      .run(sam.userId);
-    database.prepare("UPDATE cloudflare_connections SET status = 'revoked'").run();
-
-    const { response, deleted } = remove(env, admin.cookie, orgId, { failFor: sam.userId });
-
-    expect(await (await response).json()).toMatchObject({ deleted: true, workspacesLeft: 1 });
-    expect(deleted).toEqual([]);
-  });
-
-  it("deletes a large team's workspaces a few at a time, and each of them", async () => {
-    const { database, env, admin, orgId } = await team();
-    const insertRuntime = database.prepare(
-      `INSERT INTO user_computer_runtimes
-         (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-          last_error, created_at, updated_at)
-       VALUES (?, 'acme-connection', 1, ?, 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
-    );
-    const owners: string[] = [];
-    for (let index = 0; index < 10; index += 1) {
-      const person = await createProvenEmailUser(env.DB, `p${index}@acme.com`);
-      insertRuntime.run(person.id, `worker-${index}`);
-      owners.push(person.id);
-    }
-    let running = 0;
-    let mostAtOnce = 0;
-    const deleted: string[] = [];
-
-    const response = await deleteOrganizationAction({
-      request: post(admin.cookie, '/api/organizations/delete', { orgId }),
-      env,
-      deleteWorkspace: async (_env, _orgId, userId) => {
-        running += 1;
-        mostAtOnce = Math.max(mostAtOnce, running);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        running -= 1;
-        deleted.push(userId);
-      },
-      revokeGrant: async () => true,
-    });
-
-    expect(await response.json()).toMatchObject({ deleted: true, workspacesLeft: 0 });
-    expect(deleted.toSorted()).toEqual(owners.toSorted());
-    expect(mostAtOnce).toBeGreaterThan(1);
-    expect(mostAtOnce).toBeLessThanOrEqual(4);
   });
 });

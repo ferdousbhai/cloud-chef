@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
-import { USER_WORKSPACE_RUNTIME_SHA256 } from '~/generated/user-workspace-runtime.generated';
-import { USER_WORKSPACE_IMAGE } from '~/lib/.server/cloudflare/user-workspace-image';
+import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
+import { ACCOUNT_RUNTIME_SHA256 } from '~/generated/account-runtime.generated';
+import { ACCOUNT_RUNTIME_IMAGE } from '~/lib/.server/cloudflare/account-runtime-image';
+import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
 import { runtimeIdentityHeaders } from '~/lib/.server/cloudflare/runtime-identity-headers';
-import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
 import { createAuthSession, getAuthSession } from '~/lib/.server/auth';
 import { listWorkspaceContexts } from '~/lib/cloudflare/data/organization-access.server';
 import { findAccessibleProject } from '~/lib/cloudflare/data/org-projects.server';
@@ -13,7 +13,6 @@ import {
   listProjectPeople,
   PROJECT_INVITATION_TTL_MS,
 } from '~/lib/cloudflare/data/project-shares.server';
-import { readSharedCapabilitySubject } from '~/lib/.server/cloudflare/shared-project';
 import { controlPlaneDatabase, createProvenEmailUser, envWith } from '~/test/control-plane-d1';
 import {
   acceptProjectInvitationAction,
@@ -24,7 +23,6 @@ import {
   setProjectPersonAction,
   sharedWithMeAction,
 } from './project-shares';
-import { runtimeSharedAction } from './runtime-shared';
 import { runtimeMainPushedAction, runtimeOpenProjectAction } from './runtime-projects';
 import { runtimeDeploymentClaimAction } from './runtime-deployments';
 
@@ -46,7 +44,6 @@ const sharedWithMeSchema = z.object({
   ),
 });
 const claimedSchema = z.looseObject({ restricted: z.boolean() });
-const capabilitySchema = z.looseObject({ subject: z.string() });
 
 const sharingSchema = z.looseObject({
   people: z.array(z.looseObject({ userId: z.string(), name: z.string(), role: z.string() })),
@@ -97,41 +94,45 @@ async function world() {
       .run(connection, user.id, `account-${username}`);
     database
       .prepare(
-        `INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
+        `INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
            runtime_version, image_digest, protocol_version, status, created_at, updated_at)
-         VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'ready', 1, 1)`,
+         VALUES (?, 1, ?, ?, ?, ?, ?, 'ready', 1, 1)`,
       )
       .run(
-        user.id,
         connection,
         `${username}-worker`,
         `https://${username}.runtime.test`,
-        USER_WORKSPACE_RUNTIME_SHA256,
-        USER_WORKSPACE_IMAGE,
-        USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION,
+        ACCOUNT_RUNTIME_SHA256,
+        ACCOUNT_RUNTIME_IMAGE,
+        ACCOUNT_RUNTIME_PROTOCOL_VERSION,
       );
     /**
-     * A request from this person's runtime, as every runtime route is called: in their own account, or (`in`) in the
-     * account of the person named, where their workspace has a name and secret of its own.
+     * A request from an account runtime, acting on behalf of this person: in their own account, or (`in`) in the
+     * account of the person named.
      */
     const runtime = async (
       path: string,
       init: { method?: string; body?: string; headers?: HeadersInit; in?: string } = {},
     ) => {
       const account = init.in ?? username;
-      const secret = await deriveUserWorkspaceRuntimeSecret({
+      const connectionId = `${account}-own`;
+      const secret = await deriveAccountRuntimeSecret({
         encryptionKeyBase64: KEY,
-        userId: user.id,
         accountId: `account-${account}`,
+        connectionId,
         connectionGeneration: 1,
-        organizationConnectionId: init.in ? `${account}-own` : null,
       });
       return new Request(`${ORIGIN}${path}`, {
         method: init.method ?? 'POST',
         headers: {
           Authorization: `Bearer ${secret}`,
           'Content-Type': 'application/json',
-          ...runtimeIdentityHeaders({ userId: user.id, connectionId: `${account}-own`, connectionGeneration: 1 }),
+          ...runtimeIdentityHeaders({
+            userId: user.id,
+            connectionId,
+            connectionGeneration: 1,
+            runtimeKind: 'account',
+          }),
           ...init.headers,
         },
         body: init.body,
@@ -346,105 +347,6 @@ describe('sharing a project', () => {
     // Added again, he is back, with nothing else changed.
     await share(ada, 'bo', 'view');
     expect(await open(RECIPES)).toBe(200);
-  });
-
-  it('lets another account read a project only through CloudChef, never push to it, and only while they may read it', async () => {
-    const { env, ada, bo, share, sharing } = await world();
-    await share(ada, 'bo', 'edit');
-    const forwarded: { url: string; authorization: string | null }[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        forwarded.push({ url: String(input), authorization: new Headers(init?.headers).get('authorization') });
-        return new Response('ok');
-      }),
-    );
-    const ask = async (op: string, method = 'GET', search = '') =>
-      (
-        await runtimeSharedAction({
-          request: await bo.runtime(`/api/cloudflare/runtime-shared/${RECIPES}/${op}${search}`, {
-            method,
-            headers: { 'x-cloudchef-workspace': 'ws1' },
-            body: method === 'POST' ? 'pack' : undefined,
-          }),
-          env,
-        })
-      ).status;
-
-    // From his own account Bo reads it through Ada's runtime, with a capability naming him and the project, to read.
-    expect(await ask('head')).toBe(200);
-    expect(await ask('git/info/refs', 'GET', '?service=git-upload-pack')).toBe(200);
-    expect(forwarded.map((call) => new URL(call.url).origin)).toEqual([
-      'https://ada.runtime.test',
-      'https://ada.runtime.test',
-    ]);
-    const token = forwarded[0]!.authorization!.slice('Bearer '.length);
-    const payload = capabilitySchema.parse(
-      JSON.parse(atob(token.split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))),
-    );
-    expect(readSharedCapabilitySubject(payload.subject)).toEqual({
-      projectId: RECIPES,
-      role: 'view',
-      userId: bo.userId,
-    });
-
-    // A push never goes this way, even for someone who may edit it: he pushes from his workspace in Ada's account.
-    expect(await ask('git/git-receive-pack', 'POST')).toBe(403);
-    expect(await ask('git/info/refs', 'GET', '?service=git-receive-pack')).toBe(403);
-    expect(forwarded).toHaveLength(2);
-
-    // Removed: refused at the very next request, before anything reaches Ada's runtime.
-    await setProjectPersonAction({ request: ada.browser(`${sharing}/person`, { userId: bo.userId, role: null }), env });
-    expect(await ask('head')).toBe(403);
-    expect(forwarded).toHaveLength(2);
-  });
-
-  it('reads a project of the runtime’s own account through CloudChef, but refuses pushing to it, one not shared, or an unknown request', async () => {
-    const { env, ada, bo } = await world();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('ok')),
-    );
-    // Ada's own project, read in her own account: a read goes through, as one of a team project she may only view would.
-    const own = await runtimeSharedAction({
-      request: await ada.runtime(`/api/cloudflare/runtime-shared/${RECIPES}/head`, {
-        method: 'GET',
-        headers: { 'x-cloudchef-workspace': 'ws1' },
-      }),
-      env,
-    });
-    expect(own.status).toBe(200);
-    // A push to a project of her own account: her runtime pushes to it itself.
-    const ownPush = await runtimeSharedAction({
-      request: await ada.runtime(`/api/cloudflare/runtime-shared/${RECIPES}/git/git-receive-pack`, {
-        method: 'POST',
-        body: 'pack',
-        headers: { 'x-cloudchef-workspace': 'ws1' },
-      }),
-      env,
-    });
-    expect(ownPush.status).toBe(403);
-    const notShared = await runtimeSharedAction({
-      request: await bo.runtime(`/api/cloudflare/runtime-shared/${RECIPES}/head`, {
-        method: 'GET',
-        headers: { 'x-cloudchef-workspace': 'ws1' },
-      }),
-      env,
-    });
-    expect(notShared.status).toBe(403);
-    const unknown = await runtimeSharedAction({
-      request: await bo.runtime(`/api/cloudflare/runtime-shared/${RECIPES}/refs`, { method: 'GET' }),
-      env,
-    });
-    expect(unknown.status).toBe(404);
-    // Without the runtime's secret, nothing is answered.
-    const forged = await runtimeSharedAction({
-      request: new Request(`${ORIGIN}/api/cloudflare/runtime-shared/${RECIPES}/head`, {
-        headers: runtimeIdentityHeaders({ userId: bo.userId, connectionId: bo.connection, connectionGeneration: 1 }),
-      }),
-      env,
-    });
-    expect(forged.status).toBe(401);
   });
 });
 

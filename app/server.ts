@@ -11,7 +11,6 @@ import {
   setProjectPersonAction,
   sharedWithMeAction,
 } from './server-handlers/project-shares';
-import { isRuntimeSharedPath, runtimeSharedAction } from './server-handlers/runtime-shared';
 import {
   commandLineCreateProjectAction,
   commandLineGitAction,
@@ -47,11 +46,9 @@ import handler from '@tanstack/react-start/server-entry';
 import { healthAction } from './server-handlers/health';
 import { versionAction } from './server-handlers/version';
 
-export { UserWorkspaceRuntimeProvisioningWorkflow } from './workflows/user-workspace-runtime-provisioning';
 export { AccountRuntimeProvisioningWorkflow } from './workflows/account-runtime-provisioning';
 import {
   cloudflareConnectionStatusAction,
-  cloudflareRuntimeSessionAction,
   completeCloudflareConnectionAction,
   startCloudflareConnectionAction,
 } from './server-handlers/cloudflare-integration';
@@ -79,6 +76,7 @@ import {
   runtimeProjectStatusAction,
   runtimeDeletedProjectsAction,
   runtimeMainPushedAction,
+  runtimeMemberAction,
 } from './server-handlers/runtime-projects';
 import {
   runtimeDeploymentClaimAction,
@@ -95,10 +93,26 @@ import {
   startGitHubInstallAction,
 } from './server-handlers/github-projects';
 import {
+  importProjectAction,
   listMyProjectsAction,
   listProjectMainChangesAction,
+  PROJECT_ARCHIVE_ROUTE,
+  PROJECT_BLOB_ROUTE,
+  PROJECT_COMMITS_ROUTE,
+  PROJECT_DEPLOY_LOG_ROUTE,
+  PROJECT_DEPLOY_RETRY_ROUTE,
+  PROJECT_DEPLOYMENTS_ROUTE,
   PROJECT_MAIN_CHANGES_ROUTE,
+  PROJECT_TREE_ROUTE,
+  projectArchiveAction,
+  projectBlobAction,
+  projectCommitsAction,
+  projectDeployLogAction,
+  projectDeploymentsAction,
+  projectDeployRetryAction,
   projectRoute,
+  projectTreeAction,
+  uploadProjectAction,
 } from './server-handlers/projects';
 import { deleteAccountAction } from './server-handlers/account-deletion';
 import { exportAccountAction } from './server-handlers/account-export';
@@ -107,41 +121,12 @@ import {
   projectDeletionPreviewAction,
   runtimeDeletableProjectAction,
 } from './server-handlers/project-deletion';
-import {
-  decideApprovalAction,
-  listApprovalsAction,
-  runtimeApprovalOutcomeAction,
-  runtimeFileApprovalAction,
-} from './server-handlers/approvals';
-import { aiGatewayLoggingAction, updateAiGatewayLoggingAction } from './server-handlers/ai-gateway-logging';
-import {
-  runtimeAccessAction,
-  runtimeCredentialAction,
-  runtimeModelsAction,
-  runtimeUsageAction,
-} from './server-handlers/runtime-credential';
-import {
-  linkGatewayKeyAction,
-  modelSettingsAction,
-  unlinkGatewayKeyAction,
-  updateAllowedModelsAction,
-  updateDefaultModelAction,
-} from './server-handlers/model-settings';
 import { clientTelemetryAction } from './server-handlers/client-telemetry';
 import * as showcase from './server-handlers/showcase';
-import { runtimeReelAction, runtimeReelTargetAction } from './server-handlers/runtime-reels';
-import {
-  runtimeCommentsAction,
-  runtimeCommentsAnsweredAction,
-  runtimeSuggestAction,
-} from './server-handlers/runtime-comments';
 import { deleteGoneMediaBestEffort, serveMediaAction } from './lib/.server/showcase/media';
 import { runShowcaseJobs, type ShowcaseJob } from './lib/.server/showcase/jobs';
-import { PROJECT_PRESENCE_ROUTE, projectPresenceAction } from './server-handlers/project-presence';
-import { pruneProjectVisitsBestEffort } from './lib/cloudflare/data/project-presence.server';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
-import { sweepUserWorkspaceRuntimeUpgradesBestEffort } from './lib/.server/cloudflare/user-workspace-runtime-upgrade-sweep';
 import { sweepAccountRuntimesBestEffort } from './lib/.server/cloudflare/account-runtime-sweep';
 import { CSP_NONCE_REQUEST_HEADER } from './lib/csp-nonce';
 import { sha256Hex } from './lib/hex-digest';
@@ -156,16 +141,11 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
         "default-src 'self'",
         `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
         "style-src 'self' 'unsafe-inline'",
-        // blob: for a clip waiting in the chat, which plays from the bytes the agent sent this page.
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob:",
         "font-src 'self' data:",
-        // Each person's workspace runtime is cloudchef-workspace-<hash>.<their account's subdomain>.workers.dev,
-        // a different account for each person, and CSP wildcards only the leftmost label, so no narrower
-        // host covers them all.
-        "connect-src 'self' https://*.workers.dev wss://*.workers.dev",
-        // The preview pane shows each project's site at its own address: workers.dev
-        // or any custom domain.
+        "connect-src 'self'",
+        // Public posts can embed each project's live site at its own address: workers.dev or any custom domain.
         'frame-src https:',
         "worker-src 'self' blob:",
         "manifest-src 'self'",
@@ -220,12 +200,20 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/organizations/github/disconnect': ['POST', disconnectGitHubAction],
     '/api/organizations/github/repositories': ['GET', listGitHubRepositoriesAction],
     [PROJECT_MAIN_CHANGES_ROUTE]: ['GET', listProjectMainChangesAction],
-    [PROJECT_PRESENCE_ROUTE]: ['POST', projectPresenceAction],
+    [PROJECT_COMMITS_ROUTE]: ['GET', projectCommitsAction],
+    [PROJECT_TREE_ROUTE]: ['GET', projectTreeAction],
+    [PROJECT_BLOB_ROUTE]: ['GET', projectBlobAction],
+    [PROJECT_ARCHIVE_ROUTE]: ['GET', projectArchiveAction],
+    [PROJECT_DEPLOYMENTS_ROUTE]: ['GET', projectDeploymentsAction],
+    [PROJECT_DEPLOY_LOG_ROUTE]: ['GET', projectDeployLogAction],
+    [PROJECT_DEPLOY_RETRY_ROUTE]: ['POST', projectDeployRetryAction],
     [PROJECT_SHARING_ROUTE]: ['GET', projectSharingAction],
     [PROJECT_SHARING_ADD_ROUTE]: ['POST', addProjectShareAction],
     [PROJECT_SHARING_PERSON_ROUTE]: ['POST', setProjectPersonAction],
     [PROJECT_SHARING_INVITATION_ROUTE]: ['POST', setProjectInvitationAction],
     '/api/projects/shared': ['GET', sharedWithMeAction],
+    '/api/projects/import': ['POST', importProjectAction],
+    '/api/projects/upload': ['POST', uploadProjectAction],
     '/api/project-invitations/describe': ['POST', describeProjectInvitationAction],
     '/api/project-invitations/accept': ['POST', acceptProjectInvitationAction],
     '/api/cloudflare/runtime-projects/open': ['POST', runtimeOpenProjectAction],
@@ -240,20 +228,12 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/cloudflare/runtime-projects/deployments/retry': ['POST', runtimeDeploymentRetryAction],
     '/api/cloudflare/runtime-projects/deployments/report': ['POST', runtimeDeploymentReportAction],
     '/api/cloudflare/runtime-projects/deployments/credential': ['POST', runtimeDeploymentCredentialAction],
-    '/api/cloudflare/runtime-projects/approvals/file': ['POST', runtimeFileApprovalAction],
-    '/api/cloudflare/runtime-projects/approvals/outcome': ['POST', runtimeApprovalOutcomeAction],
     '/api/cloudflare/runtime-projects/deletable': ['POST', runtimeDeletableProjectAction],
     '/api/cloudflare/runtime-projects/main-rewrite': ['POST', runtimeMainRewriteAction],
     '/api/cloudflare/runtime-projects/main-rewritten': ['POST', runtimeMainRewrittenAction],
     '/api/cloudflare/runtime-projects/main-pushed': ['POST', runtimeMainPushedAction],
     '/api/cloudflare/runtime-projects/deleted': ['POST', runtimeDeletedProjectsAction],
-    '/api/cloudflare/runtime-projects/reel/target': ['POST', runtimeReelTargetAction],
-    '/api/cloudflare/runtime-projects/reel': ['POST', runtimeReelAction],
-    '/api/cloudflare/runtime-projects/comments': ['POST', runtimeCommentsAction],
-    '/api/cloudflare/runtime-projects/comments/answered': ['POST', runtimeCommentsAnsweredAction],
-    '/api/cloudflare/runtime-projects/suggest': ['POST', runtimeSuggestAction],
-    '/api/approvals': ['GET', listApprovalsAction],
-    '/api/approvals/decide': ['POST', decideApprovalAction],
+    '/api/cloudflare/runtime-projects/member': ['POST', runtimeMemberAction],
     '/api/org-projects': ['GET', listMyProjectsAction],
     [GITHUB_RETURN_PATH]: ['GET', completeGitHubInstallAction],
     '/api/organizations': ['GET', listOrganizationsAction],
@@ -263,20 +243,8 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [GOOGLE_RETURN_PATH]: ['GET', completeGoogleSignInAction],
     '/api/account/delete': ['POST', deleteAccountAction],
     '/api/account/export': ['POST', exportAccountAction],
-    '/api/settings/ai-gateway-logging': ['GET', aiGatewayLoggingAction],
-    '/api/settings/ai-gateway-logging/update': ['POST', updateAiGatewayLoggingAction],
-    '/api/settings/models': ['GET', modelSettingsAction],
-    '/api/settings/models/default': ['POST', updateDefaultModelAction],
-    '/api/settings/models/allowed': ['POST', updateAllowedModelsAction],
-    '/api/settings/models/keys/link': ['POST', linkGatewayKeyAction],
-    '/api/settings/models/keys/unlink': ['POST', unlinkGatewayKeyAction],
     '/api/cloudflare/connection': ['GET', cloudflareConnectionStatusAction],
     '/api/cloudflare/connection/start': ['POST', startCloudflareConnectionAction],
-    '/api/cloudflare/runtime-session': ['POST', cloudflareRuntimeSessionAction],
-    '/api/cloudflare/runtime-credential': ['POST', runtimeCredentialAction],
-    '/api/cloudflare/runtime-access': ['POST', runtimeAccessAction],
-    '/api/cloudflare/runtime-models': ['POST', runtimeModelsAction],
-    '/api/cloudflare/runtime-usage': ['POST', runtimeUsageAction],
     '/connect/return': ['GET', completeCloudflareConnectionAction],
     '/api/version': ['GET', versionAction],
     '/api/command-line/projects': ['GET', commandLineProjectsAction],
@@ -365,10 +333,8 @@ export default {
     ctx.waitUntil(
       Promise.all([
         pruneCloudflareAuthDataBestEffort(env.DB),
-        sweepUserWorkspaceRuntimeUpgradesBestEffort(env, controller.scheduledTime),
         sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
         deleteGoneMediaBestEffort(env),
-        pruneProjectVisitsBestEffort(env.DB, controller.scheduledTime),
         retireEmptySpacesBestEffort(env),
       ]),
     );
@@ -378,9 +344,9 @@ export default {
   },
 } satisfies ExportedHandler<Env, ShowcaseJob>;
 
-/** The routes workspace runtimes call with their secret; runtime-session is the browser's. */
+/** The routes account runtimes call with their secret. */
 function isRuntimeRoute(pathname: string): boolean {
-  return pathname.startsWith('/api/cloudflare/runtime-') && pathname !== '/api/cloudflare/runtime-session';
+  return pathname.startsWith('/api/cloudflare/runtime-');
 }
 
 /**
@@ -405,15 +371,6 @@ async function routeApplicationRequest(request: Request, env: Env, nonce: string
       ? new Response('Too many git requests. Try again shortly.\n', { status: 429, headers: { 'Retry-After': '60' } })
       : commandLineGitAction({ request, env });
   }
-  // A workspace's reads and fetches of a project its own repositories don't give it, limited as runtime calls are.
-  if (isRuntimeSharedPath(pathname)) {
-    return (await runtimeRateLimited(request, env))
-      ? Response.json(
-          { error: 'Too many requests from this workspace. Try again shortly.' },
-          { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } },
-        )
-      : runtimeSharedAction({ request, env });
-  }
   // A path naming one project is routed by its pattern; the handler reads the project from the path.
   const route = exactRoutes.get(projectRoute(pathname) ?? pathname);
   if (route) {
@@ -424,7 +381,7 @@ async function routeApplicationRequest(request: Request, env: Env, nonce: string
     try {
       return isRuntimeRoute(pathname) && (await runtimeRateLimited(request, env))
         ? Response.json(
-            { error: 'Too many requests from this workspace. Try again shortly.' },
+            { error: 'Too many requests from this account runtime. Try again shortly.' },
             { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } },
           )
         : await routeHandler({ request, env });

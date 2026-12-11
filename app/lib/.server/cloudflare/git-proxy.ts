@@ -20,7 +20,7 @@ const REPOSITORY_PATH = '/project.git';
 /** Asked by the container's git setup, never by git itself. */
 const WORKSPACE_PATH = '/_cloudchef/workspace';
 /** Where the container's git wrapper says which branch and commit it has checked out, after a push. */
-export const GIT_BASE_PATH = '/_cloudchef/base';
+const GIT_BASE_PATH = '/_cloudchef/base';
 /**
  * Sent by the container's git setup with its first fetch: the workspace's files stay at the commit they were, so
  * what that fetch lists main at is not recorded as taken (`recordMainFetched`).
@@ -71,7 +71,7 @@ export type RefUpdate = { ref: string; oldOid: string; newOid: string };
  * The repository git reaches, the project it belongs to (none for a build's read-only source, or a workspace recorded
  * before it named one), and the branch and commit its files match (none yet for a new CloudChef app).
  */
-export type GitWorkspaceRepository = {
+type GitWorkspaceRepository = {
   repo: string;
   orgProjectId: string | null;
   base: { branch: string; commit: string | null };

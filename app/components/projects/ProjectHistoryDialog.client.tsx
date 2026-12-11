@@ -1,44 +1,34 @@
-import { useStore } from '@nanostores/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNowStrict } from '~/lib/dates';
 import { toast } from 'sonner';
 import { Button } from '@ui/Button';
-import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Modal } from '@ui/Modal';
-import type { ProjectCommit } from '~/lib/cloudflare/data-api';
 import {
+  carriedVersions,
   commitTitle,
   downloadProjectArchive,
   HISTORY_PAGE_SIZE,
-  loadGitProjectId,
+  loadMainPublishes,
   loadProjectHistory,
   shortCommit,
-  type ProjectRef,
-} from '~/lib/cloudflare/projects.client';
-import {
-  carriedVersions,
-  loadMainPublishes,
   type MainPublishes,
+  type ProjectCommit,
   type PublishState,
-} from '~/lib/cloudflare/project-presence.client';
+} from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
-import { projectRevertStore } from '~/lib/stores/project-actions.client';
 
 /**
- * A project's commits, newest first, with who published each and which is live where CloudChef knows, and what can
- * be done from each: revert the open workspace to it, or download its files.
+ * A project's commits, newest first, with who published each and which is live where CloudChef knows, and a
+ * download button for any version.
  */
 export function ProjectHistoryDialog({
-  project,
+  projectId,
   name,
-  canRevert,
   onClose,
 }: {
-  project: ProjectRef;
+  projectId: string;
   /** The project's name, for the dialog and the ZIP's file name. */
   name: string;
-  /** Whether this person may change the project: their own, or a team project they can edit. */
-  canRevert: boolean;
   onClose: () => void;
 }) {
   const [commits, setCommits] = useState<ProjectCommit[] | null>(null);
@@ -46,16 +36,11 @@ export function ProjectHistoryDialog({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState<{ hash: string; action: 'revert' | 'download' } | null>(null);
-  const [confirmingRevert, setConfirmingRevert] = useState<ProjectCommit | null>(null);
+  const [busyHash, setBusyHash] = useState<string | null>(null);
   const [publishes, setPublishes] = useState<MainPublishes | null>(null);
-  // Reverting goes through the open chat's builder agent; a project not open here has none.
-  const revert = useStore(projectRevertStore);
-  const ref = 'chatInitialId' in project ? project.chatInitialId : project.orgProjectId;
-  // Another project shown in this dialog starts from nothing, as a new one would.
-  const [shownRef, setShownRef] = useState(ref);
-  if (shownRef !== ref) {
-    setShownRef(ref);
+  const [shownId, setShownId] = useState(projectId);
+  if (shownId !== projectId) {
+    setShownId(projectId);
     setCommits(null);
     setLoadError(null);
     setPublishes(null);
@@ -68,7 +53,7 @@ export function ProjectHistoryDialog({
 
   useEffect(() => {
     const controller = new AbortController();
-    loadProjectHistory(project, 0, controller.signal)
+    loadProjectHistory(projectId, 0, controller.signal)
       .then((page) => {
         setCommits(page);
         setHasOlder(page.length === HISTORY_PAGE_SIZE);
@@ -79,12 +64,8 @@ export function ProjectHistoryDialog({
         }
       });
     return () => controller.abort();
-    // `project` is a fresh object each render; what it names is `ref`.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [ref, attempt]);
+  }, [projectId, attempt]);
 
-  // Who published each version and which is live, from the control plane, asked once the versions are here; they
-  // show without it.
   const historyLoaded = commits !== null;
   const carriedBy = useMemo(
     () =>
@@ -96,15 +77,13 @@ export function ProjectHistoryDialog({
         : null,
     [commits, publishes],
   );
+
   useEffect(() => {
     if (!historyLoaded) {
       return undefined;
     }
     const controller = new AbortController();
-    (async () => {
-      const projectId = 'orgProjectId' in project ? project.orgProjectId : await loadGitProjectId(project);
-      return loadMainPublishes(projectId, controller.signal);
-    })()
+    loadMainPublishes(projectId, controller.signal)
       .then((loaded) => {
         if (!controller.signal.aborted) {
           setPublishes(loaded);
@@ -112,9 +91,7 @@ export function ProjectHistoryDialog({
       })
       .catch(() => undefined);
     return () => controller.abort();
-    // As above, what `project` names is `ref`.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [ref, historyLoaded]);
+  }, [projectId, historyLoaded]);
 
   const loadOlder = useCallback(async () => {
     if (!commits) {
@@ -122,7 +99,7 @@ export function ProjectHistoryDialog({
     }
     setLoadingOlder(true);
     try {
-      const page = await loadProjectHistory(project, commits.length);
+      const page = await loadProjectHistory(projectId, commits.length);
       setCommits([...commits, ...page]);
       setHasOlder(page.length === HISTORY_PAGE_SIZE);
     } catch (error) {
@@ -130,158 +107,98 @@ export function ProjectHistoryDialog({
     } finally {
       setLoadingOlder(false);
     }
-  }, [commits, project]);
+  }, [commits, projectId]);
 
-  const run = async (commit: ProjectCommit, action: 'revert' | 'download', work: () => Promise<void>) => {
-    setBusy({ hash: commit.hash, action });
+  const download = async (commit: ProjectCommit) => {
+    setBusyHash(commit.hash);
     try {
-      await work();
+      await downloadProjectArchive(projectId, archiveName(name), commit.hash);
     } catch (error) {
       toast.error(messageOf(error, 'That did not work. Try again.'));
     } finally {
-      setBusy(null);
+      setBusyHash(null);
     }
   };
-
-  const confirmRevert = (commit: ProjectCommit) => {
-    setConfirmingRevert(null);
-    if (!revert) {
-      return;
-    }
-    void run(commit, 'revert', async () => {
-      const { changed } = await revert(commit.hash);
-      toast.success(
-        !changed
-          ? `This chat's copy already matches version ${shortCommit(commit.hash)}, so nothing changed.`
-          : `This chat's copy is back to version ${shortCommit(commit.hash)}. Ask the agent to publish it to put it live.`,
-      );
-      onClose();
-    });
-  };
-
-  const download = (commit: ProjectCommit) =>
-    void run(commit, 'download', () => downloadProjectArchive(project, archiveName(name), commit.hash));
 
   return (
-    <>
-      <Modal onClose={onClose} title="History" description={name}>
-        {loadError !== null ? (
-          <div role="alert" className="grid gap-2 text-sm text-content-secondary">
-            <p>{loadError}</p>
-            <Button className="justify-self-start" size="xs" variant="neutral" onClick={retry}>
-              Try again
-            </Button>
-          </div>
-        ) : commits === null ? (
-          <p className="text-sm text-content-tertiary" role="status">
-            Loading history…
-          </p>
-        ) : commits.length === 0 ? (
-          <p className="text-sm text-content-secondary">
-            No saved versions yet. A version is saved each time a change is published.
-          </p>
-        ) : (
-          <>
-            {canRevert && !revert ? (
-              <p className="mb-3 text-xs text-content-tertiary">Open the project to restore a version.</p>
-            ) : null}
-            <ol className="grid gap-2" aria-label="Versions">
-              {commits.map((commit) => {
-                const title = commitTitle(commit.message);
-                const pending = busy?.hash === commit.hash ? busy.action : null;
-                const publisher = publishes?.by.get(commit.hash) ?? null;
-                const state = publishes?.states.get(commit.hash) ?? null;
-                const carried = publisher ? null : (carriedBy?.get(commit.hash) ?? null);
-                return (
-                  <li
-                    key={commit.hash}
-                    className="grid min-w-0 gap-2 rounded-lg border border-bolt-elements-borderColor p-3 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 items-start justify-between gap-2">
-                        <p className="min-w-0 font-medium text-content-primary wrap-anywhere">{title}</p>
-                        {state ? <PublishBadge state={state} /> : null}
-                      </div>
-                      <p className="text-xs text-content-tertiary wrap-anywhere">
-                        {commit.author.name || commit.author.email} ·{' '}
-                        <time dateTime={new Date(commit.committedAt * 1_000).toISOString()}>
-                          {formatDistanceToNowStrict(commit.committedAt * 1_000, { addSuffix: true })}
-                        </time>{' '}
-                        · <code className="font-mono">{shortCommit(commit.hash)}</code>
+    <Modal onClose={onClose} title="History" description={name}>
+      {loadError !== null ? (
+        <div role="alert" className="grid gap-2 text-sm text-content-secondary">
+          <p>{loadError}</p>
+          <Button className="justify-self-start" size="xs" variant="neutral" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : commits === null ? (
+        <p className="text-sm text-content-tertiary" role="status">
+          Loading history…
+        </p>
+      ) : commits.length === 0 ? (
+        <p className="text-sm text-content-secondary">
+          No saved versions yet. Push commits to <code className="font-mono">main</code> to publish.
+        </p>
+      ) : (
+        <>
+          <ol className="grid gap-2" aria-label="Versions">
+            {commits.map((commit) => {
+              const title = commitTitle(commit.message);
+              const publisher = publishes?.by.get(commit.hash) ?? null;
+              const state = publishes?.states.get(commit.hash) ?? null;
+              const carried = publisher ? null : (carriedBy?.get(commit.hash) ?? null);
+              return (
+                <li
+                  key={commit.hash}
+                  className="grid min-w-0 gap-2 rounded-lg border border-bolt-elements-borderColor p-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-start justify-between gap-2">
+                      <p className="min-w-0 font-medium text-content-primary wrap-anywhere">{title}</p>
+                      {state ? <PublishBadge state={state} /> : null}
+                    </div>
+                    <p className="text-xs text-content-tertiary wrap-anywhere">
+                      {commit.author.name || commit.author.email} ·{' '}
+                      <time dateTime={new Date(commit.committedAt * 1_000).toISOString()}>
+                        {formatDistanceToNowStrict(commit.committedAt * 1_000, { addSuffix: true })}
+                      </time>{' '}
+                      · <code className="font-mono">{shortCommit(commit.hash)}</code>
+                    </p>
+                    {publisher ? (
+                      <p className="text-xs text-content-secondary wrap-anywhere">
+                        Published by {publisher.name ?? 'someone no longer on CloudChef'}{' '}
+                        <time dateTime={new Date(publisher.at).toISOString()}>
+                          {formatDistanceToNowStrict(publisher.at, { addSuffix: true })}
+                        </time>
                       </p>
-                      {publisher ? (
-                        <p className="text-xs text-content-secondary wrap-anywhere">
-                          Published by {publisher.name ?? 'someone no longer on CloudChef'}{' '}
-                          <time dateTime={new Date(publisher.at).toISOString()}>
-                            {formatDistanceToNowStrict(publisher.at, { addSuffix: true })}
-                          </time>
-                        </p>
-                      ) : carried ? (
-                        <p className="text-xs text-content-tertiary">
-                          {carried === 'live' ? 'Went live with a later version' : 'Published with a later version'}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {canRevert && revert ? (
-                        <Button
-                          size="xs"
-                          variant="neutral"
-                          aria-label={`Restore ${shortCommit(commit.hash)}`}
-                          disabled={busy !== null}
-                          loading={pending === 'revert'}
-                          onClick={() => setConfirmingRevert(commit)}
-                        >
-                          Restore
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        aria-label={`Download ZIP of ${shortCommit(commit.hash)}`}
-                        disabled={busy !== null}
-                        loading={pending === 'download'}
-                        onClick={() => download(commit)}
-                      >
-                        Download ZIP
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-            {hasOlder ? (
-              <Button
-                className="mt-3"
-                size="xs"
-                variant="subtle"
-                loading={loadingOlder}
-                onClick={() => void loadOlder()}
-              >
-                Show older versions
-              </Button>
-            ) : null}
-          </>
-        )}
-      </Modal>
-      {confirmingRevert ? (
-        <ConfirmationDialog
-          onClose={() => setConfirmingRevert(null)}
-          onConfirm={() => confirmRevert(confirmingRevert)}
-          confirmText="Restore"
-          dialogTitle={`Restore ${shortCommit(confirmingRevert.hash)}?`}
-          dialogBody={
-            <div className="grid gap-2">
-              <p className="wrap-anywhere">{commitTitle(confirmingRevert.message)}</p>
-              <p>
-                This chat&apos;s copy of the project goes back to this version, and files added since are removed.
-                Nothing goes live until you ask the agent to publish, and every version stays in the history.
-              </p>
-            </div>
-          }
-        />
-      ) : null}
-    </>
+                    ) : carried ? (
+                      <p className="text-xs text-content-tertiary">
+                        {carried === 'live' ? 'Went live with a later version' : 'Published with a later version'}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      aria-label={`Download ZIP of ${shortCommit(commit.hash)}`}
+                      disabled={busyHash !== null}
+                      loading={busyHash === commit.hash}
+                      onClick={() => void download(commit)}
+                    >
+                      Download ZIP
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {hasOlder ? (
+            <Button className="mt-3" size="xs" variant="subtle" loading={loadingOlder} onClick={() => void loadOlder()}>
+              Show older versions
+            </Button>
+          ) : null}
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -289,11 +206,9 @@ const PUBLISH_BADGES = {
   live: { label: 'Live', className: 'border-accent-500 text-content-primary' },
   publishing: { label: 'Publishing…', className: 'border-bolt-elements-borderColor text-content-secondary' },
   failed: { label: "Didn't publish", className: 'border-bolt-elements-borderColor text-bolt-elements-icon-error' },
-  // Live before a newer version: its "Published by" line says enough.
   published: null,
 } satisfies Record<PublishState, { label: string; className: string } | null>;
 
-/** Beside a version's title, whether it is the one live now, on its way, or didn't publish. */
 function PublishBadge({ state }: { state: PublishState }) {
   const badge = PUBLISH_BADGES[state];
   return badge ? (

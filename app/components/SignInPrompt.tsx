@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { Button } from '@ui/Button';
-import { Modal } from '@ui/Modal';
 import { TextInput } from '@ui/TextInput';
 import {
   authClient,
@@ -361,11 +360,7 @@ function ChooseSpace({
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 loading={busy === 'cloudflare'}
-                onClick={() =>
-                  void run('cloudflare', () =>
-                    signInWithCloudflare(returnURLFor(returnTo), continuePrompt ? { continuePrompt } : undefined),
-                  )
-                }
+                onClick={() => void run('cloudflare', () => signInWithCloudflare(returnURLFor(returnTo)))}
               >
                 Continue to Cloudflare
               </Button>
@@ -467,22 +462,5 @@ export function SessionCheckError({ className }: { className?: string }) {
         Retry.
       </button>
     </p>
-  );
-}
-
-/**
- * Signing in, or choosing where to build, over the page someone is on: the home's prompt opens it, keeping what
- * they typed. A submit that opened it is finished once their own Cloudflare account is connected.
- */
-export function SignInDialog({ continuePrompt, onClose }: { continuePrompt?: string; onClose: () => void }) {
-  const { data: session } = authClient.useSession();
-  return (
-    <Modal title={session ? 'Where should your apps live?' : 'Sign in to CloudChef'} onClose={onClose}>
-      {session ? (
-        <ChooseSpace continuePrompt={continuePrompt} />
-      ) : (
-        <SignInOptions returnTo={window.location.pathname} />
-      )}
-    </Modal>
   );
 }

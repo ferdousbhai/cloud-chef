@@ -17,12 +17,12 @@ import {
   CORE_CLOUDFLARE_OAUTH_SCOPES,
   missingCoreOAuthScopes,
 } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
-import { listOutdatedUserWorkspaceRuntimes } from '~/lib/.server/cloudflare/user-workspace-runtime-repository';
-import { USER_WORKSPACE_RUNTIME_SHA256 } from '~/generated/user-workspace-runtime.generated';
-import { USER_WORKSPACE_IMAGE } from '~/lib/.server/cloudflare/user-workspace-image';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
+import { listConnectionsNeedingAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
+import { ACCOUNT_RUNTIME_SHA256 } from '~/generated/account-runtime.generated';
+import { ACCOUNT_RUNTIME_IMAGE } from '~/lib/.server/cloudflare/account-runtime-image';
+import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
 import { completeCloudflareConnectionAction, startCloudflareConnectionAction } from './cloudflare-integration';
-import type { startUserWorkspaceRuntimeProvisioning } from '~/workflows/user-workspace-runtime-provisioning';
+import type { startAccountRuntimeProvisioning } from '~/workflows/account-runtime-provisioning';
 
 const ORIGIN = 'https://cloudchef.build';
 const HOUR = 60 * 60_000;
@@ -96,7 +96,7 @@ async function connect(
   {
     organizationId,
     provision = vi.fn().mockResolvedValue({ status: 'preparing' }),
-  }: { organizationId?: string; provision?: typeof startUserWorkspaceRuntimeProvisioning } = {},
+  }: { organizationId?: string; provision?: typeof startAccountRuntimeProvisioning } = {},
 ) {
   const started = await startCloudflareConnectionAction({
     request: new Request(`${ORIGIN}/api/cloudflare/connection/start`, {
@@ -117,7 +117,7 @@ async function connect(
     }),
     env,
     orchestrator,
-    provision,
+    provisionAccountRuntime: provision,
   });
 }
 
@@ -223,18 +223,13 @@ describe("one Cloudflare account shared by a person's own space and their team",
         ('${ORG}', '${user.id}', 'admin', 1), ('${ORG}', '${kim.id}', 'member', 1);
     `);
     const insertRuntime = database.prepare(
-      `INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
+      `INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
          runtime_version, image_digest, protocol_version, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'https://workspace.example', ?, ?, ?, 'ready', 1, 1)`,
+       VALUES (?, ?, ?, 'https://account-runtime.example', ?, ?, ?, 'ready', 1, 1)`,
     );
-    const current = [
-      USER_WORKSPACE_RUNTIME_SHA256,
-      USER_WORKSPACE_IMAGE,
-      USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION,
-    ] as const;
-    insertRuntime.run(user.id, 'own', 5, 'sam-own', ...current);
-    insertRuntime.run(user.id, 'team', 4, 'sam-team', ...current);
-    insertRuntime.run(kim.id, 'team', 4, 'kim-team', ...current);
+    const current = [ACCOUNT_RUNTIME_SHA256, ACCOUNT_RUNTIME_IMAGE, ACCOUNT_RUNTIME_PROTOCOL_VERSION] as const;
+    insertRuntime.run('own', 5, 'cloudchef-account-own', ...current);
+    insertRuntime.run('team', 4, 'cloudchef-account-team', ...current);
     return { ...fixture, kim };
   }
 
@@ -254,20 +249,24 @@ describe("one Cloudflare account shared by a person's own space and their team",
     };
   }
 
-  it('is reauthorized once, from the team, for both spaces, and only the team space prepares its workspaces again', async () => {
-    const { database, db, env, user, cookie, kim } = await sharedAccount();
+  it('is reauthorized once, from the team, for both spaces, and prepares the team account runtime again', async () => {
+    const { database, db, env, user, cookie } = await sharedAccount();
     const before = await findCloudflareConnectionForPerson(db, user.id);
     expect(missingCoreOAuthScopes(before?.grantedOAuthScopes ?? [])).not.toEqual([]);
 
     const provision = vi.fn().mockResolvedValue({ status: 'preparing' });
-    const response = await connect(env, cookie, reauthorizedAs('cf-sam'), { organizationId: ORG, provision });
+    // SAFETY: `provisionAccountRuntime` is injected in this test, so the binding is only checked for truthiness.
+    const provisioningBinding = {} as Env['ACCOUNT_RUNTIME_PROVISIONING'];
+    const response = await connect(
+      envWith({ ...env, ACCOUNT_RUNTIME_PROVISIONING: provisioningBinding }),
+      cookie,
+      reauthorizedAs('cf-sam'),
+      { organizationId: ORG, provision },
+    );
     expect(response.status).toBe(303);
     expect(new URL(response.headers.get('location') ?? '').searchParams.get('cloudflare_message')).toBeNull();
-    // Every member's workspace in the team's account starts preparing at once, not only the admin's.
     const teamConnection = await findCloudflareConnectionForOrganization(db, ORG);
-    expect(provision.mock.calls.map(([call]) => `${call.userId}@${call.connectionId}`).sort()).toEqual(
-      [`${user.id}@${teamConnection?.id}`, `${kim.id}@${teamConnection?.id}`].sort(),
-    );
+    expect(provision.mock.calls.map(([call]) => call.connectionId)).toEqual([teamConnection?.id]);
 
     const own = await findCloudflareConnectionForPerson(db, user.id);
     const team = await findCloudflareConnectionForOrganization(db, ORG);
@@ -280,15 +279,14 @@ describe("one Cloudflare account shared by a person's own space and their team",
     expect(missingCoreOAuthScopes(team?.grantedOAuthScopes ?? [])).toEqual([]);
     // The replaced credential is gone.
     expect(database.prepare(`SELECT handle FROM cloudflare_credentials WHERE handle = 'old'`).get()).toBeUndefined();
-    // Sam's own space keeps its generation, so their own workspace carries on; the team space moved on to a new
-    // one, so the upgrade sweep prepares both team workspaces again before they are next opened.
+    // Sam's own space keeps its generation; the team space moved on to a new one, so the upgrade sweep updates it.
     expect(own?.generation).toBe(5);
     expect(team?.generation).toBe(5);
-    const outdated = await listOutdatedUserWorkspaceRuntimes(db, {
-      runtimeVersion: USER_WORKSPACE_RUNTIME_SHA256,
-      imageDigest: USER_WORKSPACE_IMAGE,
+    const outdated = await listConnectionsNeedingAccountRuntime(db, {
+      runtimeVersion: ACCOUNT_RUNTIME_SHA256,
+      imageDigest: ACCOUNT_RUNTIME_IMAGE,
     });
-    expect(outdated.map((runtime) => runtime.connectionId)).toEqual(['team', 'team']);
+    expect(outdated.map((runtime) => runtime.connectionId)).toEqual(['team']);
     expect(outdated.every((runtime) => runtime.connectionGeneration === 5)).toBe(true);
   });
 
@@ -479,7 +477,7 @@ describe("one Cloudflare account shared by a person's own space and their team",
   it('removes the credential it replaces when a team first connects to the account', async () => {
     const { database, db, env, cookie } = await sharedAccount();
     database.exec(`
-      DELETE FROM user_computer_runtimes WHERE connection_id = 'team';
+      DELETE FROM account_runtimes WHERE connection_id = 'team';
       DELETE FROM cloudflare_connections WHERE id = 'team';
     `);
 

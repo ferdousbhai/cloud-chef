@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { env as processEnvironment } from 'node:process';
@@ -12,9 +11,10 @@ import {
   productionModuleSecurityPlugin,
 } from '../template/scripts/lib/runtime-module-security';
 
-/** The template's Agent capability installs the latest Agents release, which the root also uses. */
-const packageRequire = createRequire(import.meta.url);
-// Where @cloudflare/ai-chat's entries sit in a generated app that installs it; CloudChef itself no longer does.
+// Where Agent packages' entries sit in a generated app that installs them; CloudChef itself no longer does.
+const AGENTS_ENTRY = resolve('template/node_modules/agents/dist/index.js');
+const AGENTS_REACT_ENTRY = resolve('template/node_modules/agents/dist/react.js');
+const AGENTS_CLIENT_ENTRY = resolve('template/node_modules/agents/dist/client.js');
 const AI_CHAT_ENTRY = resolve('template/node_modules/@cloudflare/ai-chat/dist/index.js');
 const AI_CHAT_REACT_ENTRY = resolve('template/node_modules/@cloudflare/ai-chat/dist/react.js');
 
@@ -221,7 +221,7 @@ describe('generated app production module security', { timeout: 30_000 }, () => 
   });
 
   test('rejects unreviewed imports of mutable Agent runtime package entries', () => {
-    for (const target of [packageRequire.resolve('agents'), AI_CHAT_ENTRY]) {
+    for (const target of [AGENTS_ENTRY, AI_CHAT_ENTRY]) {
       expect(
         findRuntimeModuleImportViolation(resolve('template/src/routes/index.tsx'), target, resolve('template')),
       ).toEqual(expect.objectContaining({ importer: 'project:src/routes/index.tsx' }));
@@ -236,24 +236,17 @@ describe('generated app production module security', { timeout: 30_000 }, () => 
   });
 
   test('lets application UI import the Agent browser entries and Agent packages import each other', () => {
-    const agentsEntry = packageRequire.resolve('agents');
     const route = resolve('template/src/routes/index.tsx');
-    for (const clientEntry of [
-      packageRequire.resolve('agents/react'),
-      packageRequire.resolve('agents/client'),
-      AI_CHAT_REACT_ENTRY,
-    ]) {
+    for (const clientEntry of [AGENTS_REACT_ENTRY, AGENTS_CLIENT_ENTRY, AI_CHAT_REACT_ENTRY]) {
       expect(findRuntimeModuleImportViolation(route, clientEntry, resolve('template'))).toBeNull();
     }
-    expect(findRuntimeModuleImportViolation(AI_CHAT_ENTRY, agentsEntry, resolve('template'))).toBeNull();
+    expect(findRuntimeModuleImportViolation(AI_CHAT_ENTRY, AGENTS_ENTRY, resolve('template'))).toBeNull();
     expect(
-      findRuntimeModuleImportViolation(resolve('template/src/server.ts'), agentsEntry, resolve('template')),
+      findRuntimeModuleImportViolation(resolve('template/src/server.ts'), AGENTS_ENTRY, resolve('template')),
     ).toBeNull();
   });
 
-  test('admits the current Agents runtime, whose modules may use Worker primitives', () => {
-    const agentsEntry = packageRequire.resolve('agents');
-    expect(() => transformResolvedModule(readFileSync(agentsEntry, 'utf8'), agentsEntry)).not.toThrow();
+  test('admits the Agents runtime, whose modules may use Worker primitives', () => {
     expect(() =>
       transformResolvedModule(
         `import { env } from "cloudflare:workers"; export const DB = env.DB;`,

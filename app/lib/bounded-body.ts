@@ -55,41 +55,6 @@ export async function readBodyBytesWithLimit(
   return body;
 }
 
-/** The first `limit` bytes of a body as text, and whether it had more, which is left unread. */
-export async function readBodyTextPrefix(
-  message: Pick<Response, 'body'>,
-  limit: number,
-): Promise<{ text: string; truncated: boolean }> {
-  if (!message.body) {
-    return { text: '', truncated: false };
-  }
-  const reader = message.body.getReader();
-  const bytes = new Uint8Array(limit);
-  let length = 0;
-  let truncated = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      const kept = Math.min(value.byteLength, limit - length);
-      bytes.set(value.subarray(0, kept), length);
-      length += kept;
-      if (kept < value.byteLength || length === limit) {
-        truncated = kept < value.byteLength || !(await reader.read()).done;
-        break;
-      }
-    }
-  } finally {
-    if (truncated) {
-      await reader.cancel().catch(() => undefined);
-    }
-    reader.releaseLock();
-  }
-  return { text: new TextDecoder().decode(bytes.subarray(0, length)), truncated };
-}
-
 export async function readJsonBodyWithLimit(
   request: Pick<Request, 'body' | 'headers'>,
   maximumBytes: number,

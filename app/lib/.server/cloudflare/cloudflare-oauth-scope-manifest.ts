@@ -21,23 +21,23 @@ export const CORE_CLOUDFLARE_OAUTH_SCOPES = [
   'queues.write',
   'vectorize.write',
   'query-cache.write',
-  'ai.read',
-  // Linking an account's own Anthropic key to its AI Gateway (BYOK), from Settings: the gateway's
-  // provider keys, and the Secrets Store secrets they are kept in.
-  'aig.write',
-  'secrets-store.write',
-  // Giving a project's site a domain of the account's own (Workers Custom Domains), which the agent asks for and an
-  // admin approves request by request: finding the domain's zone, and attaching it to the site's Worker.
+  // Giving a project's site a domain of the account's own (Workers Custom Domains): finding the domain's zone and
+  // attaching it to the site's Worker.
   'zone.read',
   'workers-routes.write',
 ] as const;
 
 /**
  * Scopes CloudChef no longer asks for or requires, accepted only when Cloudflare reports them for a grant made
- * before they were dropped (a reported scope that is in neither list is refused as unknown). Workers Builds: every
- * project is published by CloudChef's own builder.
+ * before they were dropped (a reported scope that is in neither list is refused as unknown).
  */
-export const LEGACY_TOLERATED_OAUTH_SCOPES = ['workers-ci.read', 'workers-ci.write'] as const;
+export const LEGACY_TOLERATED_OAUTH_SCOPES = [
+  'workers-ci.read',
+  'workers-ci.write',
+  'ai.read',
+  'aig.write',
+  'secrets-store.write',
+] as const;
 
 /**
  * Normalize a provider-reported scope string. `offline_access` is the refresh-token grant, not a

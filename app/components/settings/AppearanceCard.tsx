@@ -1,5 +1,4 @@
-import { useStore } from '@nanostores/react';
-import { setThemePreference, themePreferenceStore, type ThemePreference } from '~/lib/stores/theme';
+import { setThemePreference, useThemePreference, type ThemePreference } from '~/lib/theme';
 import { classNames } from '~/utils/classNames';
 import { SettingsCard } from './SettingsLayout';
 
@@ -11,7 +10,7 @@ const CHOICES: { value: ThemePreference; label: string }[] = [
 
 /** Light or dark (the default), or following the device's setting. Kept in this browser. */
 export function AppearanceCard() {
-  const preference = useStore(themePreferenceStore);
+  const preference = useThemePreference();
   return (
     <SettingsCard id="appearance" title="Appearance" description="System follows your device's light or dark setting.">
       <div

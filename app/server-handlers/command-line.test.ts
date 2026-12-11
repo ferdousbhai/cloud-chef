@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
-import { USER_WORKSPACE_RUNTIME_SHA256 } from '~/generated/user-workspace-runtime.generated';
-import { USER_WORKSPACE_IMAGE } from '~/lib/.server/cloudflare/user-workspace-image';
+import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
+import { ACCOUNT_RUNTIME_SHA256 } from '~/generated/account-runtime.generated';
+import { ACCOUNT_RUNTIME_IMAGE } from '~/lib/.server/cloudflare/account-runtime-image';
 import { createCommandLineToken } from '~/lib/cloudflare/data/command-line-tokens.server';
 import { controlPlaneDatabase, envWith } from '~/test/control-plane-d1';
 import { createAuthSession } from '~/lib/.server/auth';
@@ -223,24 +223,22 @@ describe('public projects', () => {
     expect(pack.status).toBe(403);
   });
 
-  it('stay readable through a teammate’s runtime after whoever made them leaves the team', async () => {
+  it('stay readable through the account runtime even after whoever made them leaves the team', async () => {
     const { database, db } = controlPlaneDatabase();
     database.exec(`
       INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, username) VALUES
         ('ada', 'Ada', 'ada@example.com', 1, 1, 1, 'ada'), ('bo', 'Bo', 'bo@example.com', 1, 1, 1, 'bo'),
-        ('cy', 'Cy', 'cy@example.com', 1, 1, 1, 'cy'), ('di', 'Di', 'di@example.com', 1, 1, 1, 'di');
+        ('cy', 'Cy', 'cy@example.com', 1, 1, 1, 'cy');
       INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('team', 'Sites', 1, 1);
-      INSERT INTO organization_members (org_id, user_id, role, joined_at) VALUES
-        ('team', 'di', 'member', 1), ('team', 'cy', 'admin', 2);
+      INSERT INTO organization_members (org_id, user_id, role, joined_at) VALUES ('team', 'cy', 'admin', 2);
       INSERT INTO cloudflare_connections (id, org_id, account_id, status, created_at, updated_at)
         VALUES ('team-connection', 'team', 'account', 'active', 1, 1);
       INSERT INTO org_projects (id, connection_id, org_id, name, slug, artifact_repo, created_from,
         created_by, created_at, visibility)
         VALUES ('${SITE}', 'team-connection', 'team', 'Site', 'site', 't-site', 'zip', 'ada', 1, 'public');
-      INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
-        runtime_version, status, last_error, created_at, updated_at, protocol_version) VALUES
-        ('di', 'team-connection', 1, 'di-worker', 'https://di-runtime.test', 'old', 'ready', NULL, 1, 1, ${USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION}),
-        ('cy', 'team-connection', 1, 'cy-worker', 'https://cy-runtime.test', 'old', 'ready', NULL, 1, 1, ${USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION});
+      INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
+        runtime_version, image_digest, protocol_version, status, created_at, updated_at) VALUES
+        ('team-connection', 1, 'team-account-worker', 'https://team-runtime.test', '${ACCOUNT_RUNTIME_SHA256}', '${ACCOUNT_RUNTIME_IMAGE}', ${ACCOUNT_RUNTIME_PROTOCOL_VERSION}, 'ready', 1, 1);
     `);
     const env = envWith({ DB: db, CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa('k'.repeat(32)) });
     const bo = (await createCommandLineToken(db, 'bo', 'Laptop')).token;
@@ -257,18 +255,8 @@ describe('public projects', () => {
         env,
       });
 
-    // Ada made it and has left: an admin's runtime reads it, ahead of a member's who wasn't given it.
     expect((await clone()).status).toBe(200);
-    expect(forwarded).toEqual(['https://cy-runtime.test']);
-
-    database.exec(`DELETE FROM organization_members WHERE user_id = 'cy'`);
-    const nobody = await clone();
-    expect(nobody.status).toBe(409);
-    database.exec(
-      `INSERT INTO org_project_access (project_id, user_id, role, granted_at) VALUES ('${SITE}', 'di', 'view', 1)`,
-    );
-    expect((await clone()).status).toBe(200);
-    expect(forwarded).toEqual(['https://cy-runtime.test', 'https://di-runtime.test']);
+    expect(forwarded).toEqual(['https://team-runtime.test']);
   });
 
   it('can be copied only by someone who may read them', async () => {
@@ -316,17 +304,13 @@ describe('copying a public project', () => {
         VALUES ('${SITE}', 'ada-own', 'Site', 'site', 't-site', 'zip', 'ada', 1, 'public');
     `);
     const runtime = database.prepare(
-      `INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
+      `INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
          runtime_version, image_digest, protocol_version, status, created_at, updated_at)
-       VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'ready', 1, 1)`,
+       VALUES (?, 1, ?, ?, ?, ?, ?, 'ready', 1, 1)`,
     );
-    const current = [
-      USER_WORKSPACE_RUNTIME_SHA256,
-      USER_WORKSPACE_IMAGE,
-      USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION,
-    ] as const;
-    runtime.run('ada', 'ada-own', 'ada-runtime', 'https://ada.runtime.test', ...current);
-    runtime.run('bo', 'bo-own', 'bo-runtime', 'https://bo.runtime.test', ...current);
+    const current = [ACCOUNT_RUNTIME_SHA256, ACCOUNT_RUNTIME_IMAGE, ACCOUNT_RUNTIME_PROTOCOL_VERSION] as const;
+    runtime.run('ada-own', 'ada-runtime', 'https://ada.runtime.test', ...current);
+    runtime.run('bo-own', 'bo-runtime', 'https://bo.runtime.test', ...current);
     const calls: { url: string; body: unknown }[] = [];
     vi.stubGlobal(
       'fetch',

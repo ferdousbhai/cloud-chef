@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { abortableSleep } from '~/lib/abortable-sleep';
 import { bytesToHex } from '~/lib/hex-digest';
 import {
-  BUILDER_WORKSPACE_MAX_FILE_BYTES,
-  BUILDER_WORKSPACE_MAX_FILES,
-  BUILDER_WORKSPACE_MAX_TOTAL_BYTES,
-} from '@cloudchef/user-workspace-runtime/protocol';
+  ACCOUNT_RUNTIME_MAX_FILE_BYTES as BUILDER_WORKSPACE_MAX_FILE_BYTES,
+  ACCOUNT_RUNTIME_MAX_FILES as BUILDER_WORKSPACE_MAX_FILES,
+  ACCOUNT_RUNTIME_MAX_UPLOADED_FILES_BYTES as BUILDER_WORKSPACE_MAX_TOTAL_BYTES,
+} from '@cloudchef/account-runtime/protocol';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
 import {
   concatBytes,

@@ -333,21 +333,20 @@ describe('control-plane account erasure', () => {
     expect(database.prepare("SELECT org_id FROM organization_members WHERE user_id = 'admin'").all()).toEqual([]);
   });
 
-  it("deletes the person's workspace in each team's account before they leave, and names the teams where it couldn't be", async () => {
+  it('deletes the account runtime of spaces going with them, and leaves shared team runtimes untouched', async () => {
     const { database, db } = controlPlaneDatabase();
     for (const userId of ['user-1', 'admin']) {
       seedAccount(database, null, userId);
     }
     database.exec(`
       INSERT INTO organizations (id, name, created_at, updated_at)
-        VALUES ('acme', 'Acme', 1, 1), ('side', 'Side', 1, 1), ('idle', 'Idle', 1, 1);
+        VALUES ('acme', 'Acme', 1, 1), ('solo', 'Solo', 1, 1);
       INSERT INTO organization_members (org_id, user_id, role, joined_at) VALUES
         ('acme', 'user-1', 'member', 1), ('acme', 'admin', 'admin', 1),
-        ('side', 'user-1', 'member', 1), ('side', 'admin', 'admin', 1),
-        ('idle', 'user-1', 'member', 1), ('idle', 'admin', 'admin', 1);
+        ('solo', 'user-1', 'admin', 1);
     `);
     const env = vaultEnv(db);
-    for (const orgId of ['acme', 'side', 'idle']) {
+    for (const orgId of ['acme', 'solo']) {
       database
         .prepare(
           `INSERT INTO cloudflare_connections (id, org_id, account_id, status, created_at, updated_at)
@@ -355,52 +354,25 @@ describe('control-plane account erasure', () => {
         )
         .run(`${orgId}-connection`, orgId, `${orgId}-account`);
       authorize(database, `${orgId}-account`, await storeGrant(env, orgId));
+      insertAccountRuntime(database, `${orgId}-connection`);
     }
-    for (const connectionId of ['acme-connection', 'side-connection']) {
-      database
-        .prepare(
-          `INSERT INTO user_computer_runtimes
-             (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-              last_error, created_at, updated_at)
-           VALUES ('user-1', ?, 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
-        )
-        .run(connectionId);
-    }
-    const cloudflare = stubCloudflare({
-      unavailable: ['side-account'],
-      onDelete: (accountId) => {
-        // Still in the team, with the team's connection in place, when it's asked: leaving comes last.
-        expect(
-          database
-            .prepare(
-              "SELECT COUNT(*) AS count FROM organization_members WHERE user_id = 'user-1' AND org_id IN ('acme', 'side', 'idle')",
-            )
-            .get(),
-        ).toEqual({ count: 3 });
-        expect(
-          database.prepare('SELECT status FROM cloudflare_connections WHERE account_id = ?').get(accountId),
-        ).toEqual({ status: 'active' });
-      },
-    });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const cloudflare = stubCloudflare();
 
     const erasure = await eraseControlPlaneAccount({ env, userId: 'user-1' });
-    warn.mockRestore();
 
-    // Idle has no workspace of theirs to delete.
-    expect(cloudflare.deletedIn).toEqual(['acme-account']);
-    expect(erasure.workspacesLeftIn).toEqual(['Side']);
-    expect(
-      database.prepare("SELECT COUNT(*) AS count FROM user_computer_runtimes WHERE user_id = 'user-1'").get(),
-    ).toEqual({
-      count: 0,
-    });
+    // Only the sole-member space's runtime is deleted; Acme's shared account runtime stays for its remaining members.
+    expect(cloudflare.deletedIn).toEqual(['solo-account']);
+    expect(erasure.workspacesLeftIn).toEqual([]);
+    expect(database.prepare('SELECT connection_id FROM account_runtimes ORDER BY connection_id').all()).toEqual([
+      { connection_id: 'acme-connection' },
+      { connection_id: 'connection-admin' },
+    ]);
     expect(
       database.prepare("SELECT COUNT(*) AS count FROM organization_members WHERE user_id = 'user-1'").get(),
     ).toEqual({ count: 0 });
   });
 
-  it('deletes no workspace when the erasure is refused for a team left without an admin', async () => {
+  it('deletes no runtime when the erasure is refused for a team left without an admin', async () => {
     const { database, db } = controlPlaneDatabase();
     for (const userId of ['user-1', 'member']) {
       seedAccount(database, null, userId);
@@ -411,11 +383,8 @@ describe('control-plane account erasure', () => {
         ('acme', 'user-1', 'admin', 1), ('acme', 'member', 'member', 1);
       INSERT INTO cloudflare_connections (id, org_id, account_id, status, created_at, updated_at)
         VALUES ('acme-connection', 'acme', 'acme-account', 'active', 1, 1);
-      INSERT INTO user_computer_runtimes
-        (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-         last_error, created_at, updated_at)
-        VALUES ('user-1', 'acme-connection', 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1);
     `);
+    insertAccountRuntime(database, 'acme-connection');
     const cloudflare = stubCloudflare();
 
     await expect(eraseControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' })).rejects.toBeInstanceOf(
@@ -426,30 +395,6 @@ describe('control-plane account erasure', () => {
     expect(database.prepare("SELECT COUNT(*) AS count FROM organization_members WHERE org_id = 'acme'").get()).toEqual({
       count: 2,
     });
-  });
-
-  it('names a team whose connection is no longer active as left behind, but not a team going with them', async () => {
-    const { database, db } = controlPlaneDatabase();
-    for (const userId of ['user-1', 'admin']) {
-      seedAccount(database, null, userId);
-    }
-    database.exec(`
-      INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('acme', 'Acme', 1, 1), ('solo', 'Solo', 1, 1);
-      INSERT INTO organization_members (org_id, user_id, role, joined_at) VALUES
-        ('acme', 'user-1', 'member', 1), ('acme', 'admin', 'admin', 1), ('solo', 'user-1', 'admin', 1);
-      INSERT INTO cloudflare_connections (id, org_id, account_id, status, created_at, updated_at) VALUES
-        ('acme-connection', 'acme', 'acme-account', 'revoked', 1, 1),
-        ('solo-connection', 'solo', 'solo-account', 'revoked', 1, 1);
-    `);
-    for (const connectionId of ['acme-connection', 'solo-connection']) {
-      insertRuntime(database, 'user-1', connectionId);
-    }
-    const cloudflare = stubCloudflare();
-
-    const erasure = await eraseControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
-
-    expect(cloudflare.deletedIn).toEqual([]);
-    expect(erasure.workspacesLeftIn).toEqual(['Acme']);
   });
 
   it('refuses at the write if another admin stepped down meanwhile, and a retry then finishes', async () => {
@@ -481,15 +426,11 @@ describe('control-plane account erasure', () => {
   });
 
   describe.each([
-    [
-      'before revoking the teams only they belong to',
-      /SET status = 'revoked', updated_at = \? WHERE org_id = \?/,
-      ['acme', 'solo'],
-    ],
-    ['before leaving their teams', /DELETE FROM organization_members/, ['acme']],
-    ['before revoking their own space', /WHERE org_id = \? AND status = 'active'/, ['acme']],
-    ['before the last write', /DELETE FROM "user"/, ['acme']],
-  ])('an erasure interrupted %s', (_stage, interruptedStatement, retriedWorkspaces) => {
+    ['before revoking the teams only they belong to', /SET status = 'revoked', updated_at = \? WHERE org_id = \?/],
+    ['before leaving their teams', /DELETE FROM organization_members/],
+    ['before revoking their own space', /WHERE org_id = \? AND status = 'active'/],
+    ['before the last write', /DELETE FROM "user"/],
+  ])('an erasure interrupted %s', (_stage, interruptedStatement) => {
     it('is finished by a retry, which reports truthfully', async () => {
       const { database, db } = controlPlaneDatabase();
       const env = vaultEnv(db);
@@ -514,13 +455,12 @@ describe('control-plane account erasure', () => {
           )
           .run(`${orgId}-connection`, orgId, `${orgId}-account`);
         authorize(database, `${orgId}-account`, handle);
-        insertRuntime(database, 'user-1', `${orgId}-connection`);
+        insertAccountRuntime(database, `${orgId}-connection`);
       }
 
       await expect(
         eraseControlPlaneAccount({ env: { ...env, DB: interruptedAt(db, interruptedStatement) }, userId: 'user-1' }),
       ).rejects.toThrow('interrupted');
-      cloudflare.deletedIn.length = 0;
       const erasure = await eraseControlPlaneAccount({ env, userId: 'user-1' });
 
       expect(erasure).toEqual({
@@ -528,7 +468,6 @@ describe('control-plane account erasure', () => {
         cloudflareAuthorizationsKept: [],
         workspacesLeftIn: [],
       });
-      expect(cloudflare.deletedIn).toEqual(retriedWorkspaces.map((orgId) => `${orgId}-account`));
       expect(database.prepare('SELECT id FROM "user"').all()).toEqual([{ id: 'admin' }]);
       // The space made for them is gone with the one only they were in; the admin's own is untouched.
       expect(database.prepare('SELECT id FROM organizations ORDER BY id').all()).toEqual([
@@ -539,7 +478,10 @@ describe('control-plane account erasure', () => {
         database.prepare("SELECT org_id, user_id FROM organization_members WHERE user_id = 'user-1'").all(),
       ).toEqual([]);
       expect(database.prepare('SELECT handle FROM cloudflare_credentials').all()).toEqual([{ handle: acme }]);
-      expect(rowCount(database, 'user_computer_runtimes')).toBe(1);
+      expect(database.prepare('SELECT connection_id FROM account_runtimes ORDER BY connection_id').all()).toEqual([
+        { connection_id: 'acme-connection' },
+        { connection_id: 'connection-admin' },
+      ]);
       const revokedTokens = cloudflare.revoked.join(' ');
       expect(revokedTokens).toContain('token=own');
       expect(revokedTokens).toContain('token=solo');
@@ -557,15 +499,15 @@ function interruptedAt(db: D1Database, statement: RegExp): D1Database {
   });
 }
 
-function insertRuntime(database: DatabaseSyncInstance, userId: string, connectionId: string): void {
+function insertAccountRuntime(database: DatabaseSyncInstance, connectionId: string): void {
   database
     .prepare(
-      `INSERT INTO user_computer_runtimes
-         (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-          last_error, created_at, updated_at)
-       VALUES (?, ?, 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
+      `INSERT INTO account_runtimes
+         (connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest,
+          protocol_version, status, created_at, updated_at)
+       VALUES (?, 1, 'cloudchef-account-test', 'https://runtime.example', 'sha', 'img', 1, 'ready', 1, 1)`,
     )
-    .run(userId, connectionId);
+    .run(connectionId);
 }
 
 /** Gives `accountId` its one authorization, the stored credential `credentialHandle`. */
@@ -608,14 +550,7 @@ function seedAccount(database: DatabaseSyncInstance, credentialHandle: string | 
        VALUES (?, ?, '/', 'completed', 9999999999999, ?, 1, 1)`,
     )
     .run(`state-${userId}`, `provider-${userId}`, userId);
-  database
-    .prepare(
-      `INSERT INTO user_computer_runtimes
-        (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-         last_error, created_at, updated_at)
-       VALUES (?, ?, 1, 'worker', 'https://runtime.example', 'sha', 'ready', NULL, 1, 1)`,
-    )
-    .run(userId, `connection-${userId}`);
+  insertAccountRuntime(database, `connection-${userId}`);
 }
 
 function rowCount(database: DatabaseSyncInstance, table: string): number {

@@ -27,8 +27,6 @@ type OrganizationMember = {
   role: OrganizationRole;
   joinedAt: number;
   pausedAt: number | null;
-  /** This calendar month's Workers AI use in the organization's account (UTC). */
-  usage: { turns: number; inputTokens: number; outputTokens: number };
 };
 
 type OrganizationSummary = Membership & {
@@ -107,28 +105,6 @@ export async function prepareOrganizationDeletion(
   }
 }
 
-/**
- * Who has a workspace in the team's Cloudflare account, whatever the state of the team's connection,
- * and whether CloudChef can reach it: only while the connection is active. One it can't reach is a
- * workspace left behind there, not one that isn't.
- */
-export async function organizationWorkspaceOwners(
-  db: D1Database,
-  orgId: string,
-): Promise<{ userId: string; reachable: boolean }[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT DISTINCT runtimes.user_id, connections.status = 'active' AS reachable
-       FROM cloudflare_connections AS connections
-       JOIN user_computer_runtimes AS runtimes ON runtimes.connection_id = connections.id
-       WHERE connections.org_id = ?
-       ORDER BY runtimes.user_id`,
-    )
-    .bind(orgId)
-    .all<{ user_id: string; reachable: number }>();
-  return results.map((row) => ({ userId: row.user_id, reachable: row.reachable === 1 }));
-}
-
 /** Whoever runs the team `orgId`: one of its admins who isn't paused. Throws for anyone else. */
 export async function requireAdmin(db: D1Database, orgId: string, userId: string): Promise<Membership> {
   const membership = await findMembership(db, orgId, userId);
@@ -167,7 +143,6 @@ export async function listOrganizations(db: D1Database, userId: string): Promise
       owner_username: string | null;
       owner_image: string | null;
     }>();
-  const now = Date.now();
   return Promise.all(
     results.map(async (row) => {
       const admin = isActiveAdmin({ role: row.role, pausedAt: row.paused_at });
@@ -185,30 +160,23 @@ export async function listOrganizations(db: D1Database, userId: string): Promise
           row.connection_status === null
             ? null
             : { accountName: row.account_name, active: row.connection_status === 'active' },
-        members: admin ? await listMembers(db, row.org_id, now) : null,
+        members: admin ? await listMembers(db, row.org_id) : null,
       };
     }),
   );
 }
 
-async function listMembers(db: D1Database, orgId: string, now: number): Promise<OrganizationMember[]> {
-  const monthStart = `${new Date(now).toISOString().slice(0, 7)}-01`;
+async function listMembers(db: D1Database, orgId: string): Promise<OrganizationMember[]> {
   const { results } = await db
     .prepare(
       `SELECT members.user_id, users.name, users.email, users.image, members.role, members.joined_at,
-              members.paused_at,
-              COALESCE(SUM(usage.turns), 0) AS turns,
-              COALESCE(SUM(usage.input_tokens), 0) AS input_tokens,
-              COALESCE(SUM(usage.output_tokens), 0) AS output_tokens
+              members.paused_at
        FROM organization_members AS members
        JOIN "user" AS users ON users.id = members.user_id
-       LEFT JOIN organization_usage_daily AS usage
-         ON usage.org_id = members.org_id AND usage.user_id = members.user_id AND usage.day >= ?
        WHERE members.org_id = ?
-       GROUP BY members.user_id
        ORDER BY members.joined_at, users.email`,
     )
-    .bind(monthStart, orgId)
+    .bind(orgId)
     .all<{
       user_id: string;
       name: string;
@@ -217,9 +185,6 @@ async function listMembers(db: D1Database, orgId: string, now: number): Promise<
       role: OrganizationRole;
       joined_at: number;
       paused_at: number | null;
-      turns: number;
-      input_tokens: number;
-      output_tokens: number;
     }>();
   return results.map((row) => ({
     userId: row.user_id,
@@ -229,7 +194,6 @@ async function listMembers(db: D1Database, orgId: string, now: number): Promise<
     role: row.role,
     joinedAt: row.joined_at,
     pausedAt: row.paused_at,
-    usage: { turns: row.turns, inputTokens: row.input_tokens, outputTokens: row.output_tokens },
   }));
 }
 
@@ -317,20 +281,12 @@ export async function updateMember(
               [args.action === 'make_admin' ? 'admin' : 'member', args.orgId, args.userId],
             ];
   const membershipWrite = db.prepare(write + keepsAnAdmin).bind(...values);
-  // Their workspace locator in the space's account and their access to its projects go with them.
-  // All in the one write that removes them, and only once they're gone, so a refused removal keeps
-  // everything and an interrupted one leaves no grant behind to come back if they're invited again.
+  // Their access to the space's projects goes with them, only once they're gone.
   const gone = 'AND NOT EXISTS (SELECT 1 FROM organization_members WHERE org_id = ? AND user_id = ?)';
   const [result] = await db.batch(
     args.action === 'remove'
       ? [
           membershipWrite,
-          db
-            .prepare(
-              `DELETE FROM user_computer_runtimes
-               WHERE user_id = ? AND connection_id IN (SELECT id FROM cloudflare_connections WHERE org_id = ?) ${gone}`,
-            )
-            .bind(args.userId, args.orgId, args.orgId, args.userId),
           db
             .prepare(
               `DELETE FROM org_project_access

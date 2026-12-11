@@ -2,13 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ProjectCard, type CardDeploy } from './ProjectCard';
 
-function card(thumbnailProjectId: string | null) {
+function card(screenshotUrl: string | null) {
   return renderToStaticMarkup(
     <ProjectCard
       title="ff"
       updatedAt={null}
       siteUrl="https://theforbiddenfeminine.com/"
-      thumbnailProjectId={thumbnailProjectId}
+      screenshotUrl={screenshotUrl}
       primary={null}
       menuItems={null}
     />,
@@ -31,9 +31,9 @@ describe('a project card', () => {
     expect(markup).toContain('Open site');
   });
 
-  it('names the site until its picture arrives, and never frames it', () => {
-    const markup = card('project-id');
-    expect(markup).toContain('>theforbiddenfeminine.com<');
+  it('renders a screenshot when available, and never frames the site', () => {
+    const markup = card('/media/shot-1');
+    expect(markup).toContain('src="/media/shot-1"');
     expect(markup).not.toContain('<iframe');
   });
 

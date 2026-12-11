@@ -53,7 +53,7 @@ function onlyBody(args, bodyAt) {
 }
 
 /** Refuse anything but a read: a misuse of an ops script must never change production. */
-export function assertReadOnlyCf(args) {
+function assertReadOnlyCf(args) {
   const command = READ_ONLY_CF_COMMANDS.find((name) => args.slice(0, name.split(' ').length).join(' ') === name);
   if (!command) {
     throw new Error(`The ops scripts run only read-only cf commands; refused \`cf ${args.slice(0, 3).join(' ')}\`.`);

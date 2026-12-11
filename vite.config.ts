@@ -1,5 +1,4 @@
 import { cloudflare } from '@cloudflare/vite-plugin';
-import agents from 'agents/vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import react from '@vitejs/plugin-react';
 import { configDefaults, defineConfig } from 'vitest/config';
@@ -31,8 +30,6 @@ export default defineConfig((config) => {
             output: {
               codeSplitting: {
                 groups: [
-                  // Keep the Markdown renderer out of the chat bundle so neither chunk crosses the 400 kB
-                  // raw budget, while leaving Shiki language grammars in their own dynamic chunks.
                   {
                     name: 'markdown',
                     test: /node_modules[\\/].*(react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|parse5|unist-|property-information|vfile)[\\/]/,
@@ -55,19 +52,11 @@ export default defineConfig((config) => {
       tsconfigPaths: true,
       alias: isTest ? { 'cloudflare:workers': fromRoot('./app/test/cloudflare-workers-shim.ts') } : undefined,
     },
-    ssr: {
-      noExternal: isTest ? ['@cloudflare/computer', '@cloudflare/containers', 'agents'] : undefined,
-    },
     test: {
-      // Agent worktrees are whole checkouts of this repository; their tests belong to their own runs.
       exclude: [...configDefaults.exclude, '.claude/worktrees/**'],
     },
     plugins: [
-      !isTest && agents(),
       !isTest && cloudflare({ viteEnvironment: { name: 'ssr' } }),
-      // This plugin's codegen is the only writer of `app/routeTree.gen.ts`. Its route-tree hook
-      // runs on vite's `configResolved`, so `scripts/generate-route-tree.mjs` can refresh the tree
-      // outside a build by resolving this very config — see that script.
       !isTest &&
         tanstackStart({
           srcDirectory: 'app',

@@ -11,7 +11,6 @@ vi.mock('@tanstack/react-router', () => ({
 const mocks = vi.hoisted(() => ({
   createCloudflareReturnURL: vi.fn(() => 'https://cloudchef.build/settings'),
   signInWithCloudflare: vi.fn(),
-  resetUserRuntimeSession: vi.fn(),
 }));
 
 vi.mock('~/lib/auth-client', () => ({
@@ -41,21 +40,16 @@ vi.mock('~/lib/auth-client', () => ({
   signInWithCloudflare: mocks.signInWithCloudflare,
   signInWithGoogle: vi.fn(),
 }));
-vi.mock('~/lib/cloudflare/runtime-session', () => ({ resetUserRuntimeSession: mocks.resetUserRuntimeSession }));
-
 import { ACCOUNT_DELETION_CONFIRMATION } from '~/lib/account-data';
-import { queryClient } from '~/lib/stores/reactQueryClient';
 import { AccountDataCard } from './AccountDataCard.client';
 
 let root: Root | undefined;
 const fetchMock = vi.fn();
 const savedDownloads: Array<{ blob: Blob; filename: string }> = [];
-let clearQueries: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
-  clearQueries = vi.spyOn(queryClient, 'clear');
   savedDownloads.length = 0;
   vi.stubGlobal('fetch', fetchMock);
   const blobs = new Map<string, Blob>();
@@ -230,8 +224,6 @@ describe('AccountDataCard', () => {
       confirmation: ACCOUNT_DELETION_CONFIRMATION,
       acknowledgeCloudflareResourcesRetained: true,
     });
-    expect(clearQueries).toHaveBeenCalledOnce();
-    expect(mocks.resetUserRuntimeSession).toHaveBeenCalledOnce();
     expect(document.body.textContent).toContain('Cloudflare did not confirm that CloudChef’s access was removed');
     expect(document.body.textContent).toContain('still in the Cloudflare accounts they were deployed to');
   });

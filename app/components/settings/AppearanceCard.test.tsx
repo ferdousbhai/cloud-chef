@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { THEME_KEY, setThemePreference, themeStore } from '~/lib/stores/theme';
+import { THEME_KEY, setThemePreference, themeStore } from '~/lib/theme';
 import { AppearanceCard } from './AppearanceCard';
 
 let root: Root | undefined;

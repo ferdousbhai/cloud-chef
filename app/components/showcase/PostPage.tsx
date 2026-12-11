@@ -184,8 +184,9 @@ function PostApp({ post }: { post: PostView }) {
       ) : null}
       {!post.siteFrameable && manages(post.id) ? (
         <p className="absolute inset-x-3 bottom-3 rounded-md bg-black/70 px-3 py-2 text-xs text-white backdrop-blur-sm">
-          Your app doesn’t let other sites show it, so people see this picture. Ask @cloudchef to let cloudchef.build
-          show it, and the next update puts the working app here.
+          Your app doesn’t let other sites show it in a frame, so people see this picture. Allow{' '}
+          <code className="font-mono">cloudchef.build</code> in its <code className="font-mono">frame-ancestors</code>{' '}
+          header and push an update to embed the live app here.
         </p>
       ) : null}
     </div>

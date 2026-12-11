@@ -80,26 +80,6 @@ export async function findCloudflareConnectionForPerson(
   return row ? connectionFromRow(row) : null;
 }
 
-/**
- * Whether `userId`'s workspace in `connection`'s account is the one they had when the account was theirs alone:
- * it keeps the name and secret it always had, and its runtime answers as the account's owner, which they remain.
- */
-function isFoundersWorkspace(connection: Pick<CloudflareConnection, 'personalUserId'>, userId: string): boolean {
-  return connection.personalUserId === userId;
-}
-
-/**
- * The connection a workspace's name and secret are bound to beside its person and account, so the workspaces one
- * person has in two spaces of the same Cloudflare account never share either; null for the workspace they had
- * when the account was theirs alone, which keeps the name and secret it always had.
- */
-export function workspaceBindingConnectionId(
-  connection: Pick<CloudflareConnection, 'id' | 'personalUserId'>,
-  userId: string,
-): string | null {
-  return isFoundersWorkspace(connection, userId) ? null : connection.id;
-}
-
 export async function findActiveCloudflareConnection(
   db: D1Database,
   connectionId: string,

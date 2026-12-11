@@ -3,7 +3,7 @@ import { publicOrigin } from '~/lib/.server/public-origin';
 import { hasSameOrigin, readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import { getAuthSession, setSessionContext } from '~/lib/.server/auth';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
-import { prepareWorkspaceInBackground } from './cloudflare-integration';
+import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { listSharedProjects, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
 import { shownName } from '~/lib/shown-name';
@@ -216,11 +216,11 @@ export async function describeProjectInvitationAction({ request, env }: { reques
 export async function acceptProjectInvitationAction({
   request,
   env,
-  prepareWorkspace = prepareWorkspaceInBackground,
+  prepareAccountRuntime = prepareAccountRuntimeInBackground,
 }: {
   request: Request;
   env: Env;
-  prepareWorkspace?: typeof prepareWorkspaceInBackground;
+  prepareAccountRuntime?: typeof prepareAccountRuntimeInBackground;
 }) {
   if (!hasSameOrigin(request)) {
     return Response.json({ error: 'Invalid request origin.' }, { status: 403 });
@@ -241,8 +241,7 @@ export async function acceptProjectInvitationAction({
     const connection = await findActiveCloudflareConnection(env.DB, connectionId);
     if (connection) {
       await setSessionContext(env, request, connection.id);
-      // Their workspace in the project's account starts preparing now, so its first setup is done when they open it.
-      await prepareWorkspace(env, session.user.id, connection);
+      await prepareAccountRuntime(env, connection);
     }
     return Response.json({ projectId }, { headers: NO_STORE });
   } catch (error) {

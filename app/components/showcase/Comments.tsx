@@ -27,7 +27,6 @@ import {
   type OfferedChange,
   setThreadFollowing,
   startThread,
-  type MentionAnswer,
   type ThreadChange,
 } from '~/lib/showcase-api';
 import { COMMENT_MAX, timeAgo, type PostComment, type PostThread } from '~/lib/showcase';
@@ -53,15 +52,11 @@ function CommentBody({ text, goTo }: { text: string; goTo: (number: number) => v
   );
 }
 
-/** While CloudChef answers in a thread, the list is read again this often to show its reply. */
-const WORKING_REFRESH_MS = 8_000;
-
 /**
  * A post's comment threads (docs/proposals/comment-threads.md): each top-level comment starts a thread, numbered on
  * the post, with replies under it. A thread is open, on its way, or closed with a reason; pinned threads come first
- * and closed ones fold to a line. Anyone may read them; commenting needs sign-in and a username. `@cloudchef` in a
- * comment asks CloudChef, which answers in the thread. The list and the box are separate parts, so a post's page can
- * put the box at the bottom, under its actions.
+ * and closed ones fold to a line. Anyone may read them; commenting needs sign-in and a username. The list and the box
+ * are separate parts, so a post's page can put the box at the bottom, under its actions.
  */
 export function useThreads(postId: string, onCount?: (change: number) => void) {
   const { viewer, signedIn } = useShowcaseViewer();
@@ -93,15 +88,6 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
     // Signing in changes what each thread lets the viewer do.
   }, [refresh, signedInId]);
 
-  const working = threads?.some((thread) => thread.working) ?? false;
-  useEffect(() => {
-    if (!working) {
-      return;
-    }
-    const timer = setInterval(() => void refresh(), WORKING_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [working, refresh]);
-
   const replace = (thread: PostThread) => {
     setThreads(
       (current) =>
@@ -111,18 +97,6 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
             : each,
         ) ?? null,
     );
-  };
-
-  const tellMention = (mention: MentionAnswer) => {
-    if (mention?.status === 'no_space') {
-      lazyToast.error(mention.message ?? 'Choose where to build first, so CloudChef can work in your own space.', {
-        action: { label: 'Choose', onClick: () => window.location.assign('/') },
-      });
-    } else if (mention?.status === 'failed') {
-      lazyToast.error(mention.message ?? 'CloudChef couldn’t start. Try again.');
-    } else if (mention?.status === 'queued') {
-      lazyToast.message(mention.message ?? 'CloudChef will answer this once it finishes what it’s working on now.');
-    }
   };
 
   /** Posts `body` as a new thread, or as a reply in the thread being replied to. */
@@ -135,7 +109,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
       setSending(true);
       const thread = replyingTo;
       const posting = thread
-        ? addReply(thread.id, body).then(({ comment, mention }) => {
+        ? addReply(thread.id, body).then(({ comment }) => {
             setThreads(
               (current) =>
                 current?.map((each) =>
@@ -145,23 +119,20 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
                         ...each,
                         replies: [...each.replies, comment],
                         replyCount: each.replyCount + 1,
-                        working: each.working || mention?.status === 'working' || mention?.status === 'queued',
                       }
                     : each,
                 ) ?? null,
             );
             setAdded(comment.id);
-            tellMention(mention);
           })
-        : startThread(postId, body).then(({ thread: started, mention }) => {
+        : startThread(postId, body).then(({ thread: started }) => {
             setThreads((current) => [
               ...(current ?? []).filter((each) => each.pinned && each.id !== started.id),
-              { ...started, working: started.working || mention?.status === 'working' || mention?.status === 'queued' },
+              started,
               ...(current ?? []).filter((each) => !each.pinned && each.id !== started.id),
             ]);
             setOpen((count) => count + 1);
             setAdded(started.id);
-            tellMention(mention);
           });
       posting
         .then(() => {
@@ -515,7 +486,7 @@ function Thread({
         }
         menu={<ThreadMenuItems thread={thread} state={state} onSameAs={onSameAs} />}
       />
-      {thread.replies.length > 0 || hidden > 0 || thread.working ? (
+      {thread.replies.length > 0 || hidden > 0 ? (
         <ol className="ml-10 grid grid-cols-[minmax(0,1fr)] gap-2.5" aria-label={`Replies to #${thread.number}`}>
           {hidden > 0 ? (
             <li>
@@ -533,11 +504,6 @@ function Thread({
               <Comment comment={reply} thread={thread} state={state} goTo={goTo} onReport={onReport} size={26} />
             </li>
           ))}
-          {thread.working ? (
-            <li>
-              <CloudChefWorking />
-            </li>
-          ) : null}
         </ol>
       ) : null}
     </li>
@@ -635,21 +601,6 @@ function OfferedChangeDecision({ thread, state }: { thread: PostThread; state: T
       <Button size="xs" variant="neutral" disabled={step === 'loading'} onClick={() => setStep('declining')}>
         Decline
       </Button>
-    </div>
-  );
-}
-
-/** Where CloudChef's reply will be, while it works on it: its picture and three dots that rise in turn. */
-function CloudChefWorking() {
-  return (
-    <div className="flex items-center gap-2.5" role="status">
-      <img src="/cloudchef-logo.svg" alt="" width={26} height={26} className="shrink-0 rounded-full" />
-      <span className="text-sm font-semibold text-content-primary">CloudChef</span>
-      <span className="showcase-working" aria-label="is working on this">
-        <span />
-        <span />
-        <span />
-      </span>
     </div>
   );
 }
@@ -860,10 +811,8 @@ function useSuggestions(state: ThreadsState, text: string, cursor: number) {
         people.set(comment.author.username, comment.author.name);
       }
     }
-    const options: Suggestion[] = [
-      { insert: '@cloudchef', label: '@cloudchef', hint: 'Ask CloudChef' },
-      ...[...people].map(([username, name]) => ({ insert: `@${username}`, label: `@${username}`, hint: name })),
-    ]
+    const options: Suggestion[] = [...people]
+      .map(([username, name]) => ({ insert: `@${username}`, label: `@${username}`, hint: name }))
       .filter((option) => option.insert.slice(1).startsWith(lower))
       .slice(0, 6);
     return options.length > 0 ? { start, options } : null;
@@ -978,7 +927,7 @@ export function CommentForm({
               submit(event);
             }
           }}
-          placeholder={replying ? 'Reply, or ask @cloudchef…' : 'Add a comment, or ask @cloudchef…'}
+          placeholder={replying ? 'Write a reply…' : 'Add a comment…'}
           aria-label={replying ? `Reply to #${replying.number}` : 'Add a comment'}
           className="max-h-32 min-h-10 flex-1 resize-none bg-transparent py-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:outline-hidden"
         />

@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import { executeDataOperation } from './client';
-import { api } from './data-api';
 import { getJson, postJson } from '~/lib/json-request';
-import { leavePage } from '~/lib/hooks/useUnsavedEditsGuard';
 
 export const projectRoleSchema = z.enum(['view', 'edit']);
 export type ProjectRole = z.infer<typeof projectRoleSchema>;
@@ -42,12 +39,14 @@ const teamProjectsSchema = z.object({
       id: z.string(),
       name: z.string(),
       role: projectRoleSchema,
-      /** The project's Artifacts repository; null until the first person to open it has imported it. */
+      /** The project's Artifacts repository; null until imported. */
       repo: z.string().nullable(),
       /** The live site's address, once a publish has given it. */
       siteUrl: z.url({ protocol: /^https$/ }).nullish(),
       /** Whether the site lets CloudChef show it in a frame; unknown until checked. */
       siteFrameable: z.boolean().nullish(),
+      /** Public post screenshot URL (`/media/<id>`), when public and photographed. */
+      screenshotUrl: z.string().nullish(),
       /** When it was added to CloudChef. */
       createdAt: z.iso.datetime().nullish(),
       /** Its newest publish of main, however it went; null before the first. */
@@ -70,24 +69,9 @@ export type ProjectPerson = z.infer<typeof projectPersonSchema>;
 
 export type TeamProject = z.infer<typeof teamProjectsSchema>['projects'][number];
 
-/** The team projects this person may view or edit in the team they are working in now. */
+/** The projects this person may view or edit in the account they are working in now. */
 export async function loadTeamProjects(signal?: AbortSignal): Promise<TeamProject[]> {
   return (await getJson('/api/org-projects', teamProjectsSchema, undefined, signal)).projects;
-}
-
-/**
- * Opens a team project's workspace, in the project's chat (made the first time it's opened). Returns false
- * when the person chose to stay for edits not yet saved.
- */
-export function openTeamProject(project: Pick<TeamProject, 'id'>, onNavigate?: () => void) {
-  return leavePage(async () => {
-    const { initialId } = await executeDataOperation(api.messages.openLinkedChat, {
-      id: crypto.randomUUID(),
-      orgProjectId: project.id,
-    });
-    onNavigate?.();
-    window.location.assign(`/chat/${encodeURIComponent(initialId)}`);
-  });
 }
 
 /** Makes a project public or private; refused for someone who may not manage it. */
@@ -99,35 +83,10 @@ export async function setProjectVisibility(
   return (await postJson('/api/projects/visibility', { projectId, visibility }, schema)).visibility;
 }
 
-const exploreSchema = z.object({
-  projects: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      fullName: z.string().nullable(),
-      owner: z.object({ username: z.string().nullable(), name: z.string() }),
-      siteUrl: z.url({ protocol: /^https$/ }).nullable(),
-      siteFrameable: z.boolean().nullable(),
-      createdAt: z.iso.datetime(),
-      /** The public project this one was copied from, when it was. */
-      copiedFrom: z.object({ fullName: z.string().nullable() }).nullable(),
-    }),
-  ),
-});
-
-export type PublicProject = z.infer<typeof exploreSchema>['projects'][number];
-
-/** Every public project, newest first. */
-export async function loadPublicProjects(signal?: AbortSignal): Promise<PublicProject[]> {
-  return (await getJson('/api/explore', exploreSchema, 'Public projects could not be loaded. Try again.', signal))
-    .projects;
-}
-
 const copySchema = z.object({ projectId: z.string(), initialId: z.string(), fullName: z.string().nullable() });
 
 /**
- * Copies a project, with its whole history, into the account the person is working in now. The copy is
- * published like an uploaded project; `initialId` is its chat.
+ * Copies a project, with its whole history, into the account the person is working in now.
  */
 export async function copyProject(projectId: string, name?: string): Promise<z.infer<typeof copySchema>> {
   return postJson('/api/projects/copy', { projectId, name }, copySchema, 'The copy could not be made. Try again.');

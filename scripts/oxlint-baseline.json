@@ -1,73 +1,12 @@
 {
-  "total": 673,
+  "total": 234,
   "counts": {
-    "app/agents/builder-request-policy.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/agents/builder-request-policy.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/agents/builder-workspace-api.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 12,
-      "anti-slop/no-unknown-returns": 1
-    },
-    "app/agents/builder-workspace-seed.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/agents/conversation-agent-identity.test.ts": {
-      "anti-slop/no-unsafe-dictionary-type": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 5
-    },
-    "app/components/chat/SubchatBar.test.tsx": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/components/chat/ToolCall.test.tsx": {
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/components/chat/useBuildProgress.ts": {
-      "anti-slop/no-runtime-typeof": 1
-    },
-    "app/components/chat/useChatMessageSubmission.ts": {
-      "anti-slop/no-unknown-returns": 1
-    },
-    "app/components/chat/useConversationAgentChat.test.tsx": {
-      "anti-slop/no-known-value-widening": 1,
-      "anti-slop/no-module-mocking": 17,
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 4
-    },
-    "app/components/chat/useMessageInputController.continue.test.tsx": {
-      "anti-slop/no-module-mocking": 4,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/components/chat/useMessageInputController.lifecycle.test.tsx": {
-      "anti-slop/no-module-mocking": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/components/launch-route-states.test.tsx": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
     "app/components/settings/AccountDataCard.client.test.tsx": {
-      "anti-slop/no-module-mocking": 3,
+      "anti-slop/no-module-mocking": 2,
       "anti-slop/require-safety-comment-for-type-assertion": 1
     },
     "app/components/ui/primitives/Modal.tsx": {
       "anti-slop/no-runtime-typeof": 1
-    },
-    "app/components/workbench/useWorkbenchController.test.tsx": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/.server/agent-request-identity.test.ts": {
-      "anti-slop/no-chained-type-assertions": 4,
-      "anti-slop/no-module-mocking": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 19
     },
     "app/lib/.server/auth.test.ts": {
       "anti-slop/no-chained-type-assertions": 3,
@@ -92,54 +31,17 @@
       "anti-slop/no-unsafe-dictionary-type": 1
     },
     "app/lib/.server/cloudflare/user-account-api.test.ts": {
-      "anti-slop/no-unsafe-dictionary-type": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 8
+      "anti-slop/no-unsafe-dictionary-type": 1,
+      "anti-slop/require-safety-comment-for-type-assertion": 5
     },
     "app/lib/.server/cloudflare/user-account-api.ts": {
-      "anti-slop/no-runtime-typeof": 11,
+      "anti-slop/no-runtime-typeof": 8,
       "anti-slop/no-unknown-parameters": 7,
       "anti-slop/no-unsafe-dictionary-type": 3,
       "anti-slop/require-safety-comment-for-type-assertion": 4
     },
-    "app/lib/.server/cloudflare/user-workspace-runtime-client.test.ts": {
-      "anti-slop/no-chained-type-assertions": 5,
-      "anti-slop/no-runtime-typeof": 1,
-      "anti-slop/no-unknown-parameters": 5,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/no-unsafe-dictionary-type": 3,
-      "anti-slop/require-safety-comment-for-type-assertion": 11
-    },
-    "app/lib/.server/cloudflare/user-workspace-runtime-client.ts": {
-      "anti-slop/no-reflect-apply": 1,
-      "anti-slop/no-reflect-get": 1,
-      "anti-slop/no-runtime-typeof": 6,
-      "anti-slop/no-unknown-parameters": 14,
-      "anti-slop/no-unknown-returns": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/.server/cloudflare/workers-ai-billing-context.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 5
-    },
     "app/lib/.server/env.ts": {
       "anti-slop/no-runtime-typeof": 1
-    },
-    "app/lib/.server/llm/builder-skills.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/.server/llm/builder-skills.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/lib/.server/llm/workers-ai-tools.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/lib/.server/llm/workers-ai-tools.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 2
     },
     "app/lib/bounded-body.test.ts": {
       "anti-slop/require-safety-comment-for-type-assertion": 2
@@ -147,105 +49,20 @@
     "app/lib/bounded-body.ts": {
       "anti-slop/no-unknown-returns": 1
     },
-    "app/lib/cloudflare/chat-transcript-db.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/lib/cloudflare/client.test.ts": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/no-unknown-parameters": 3,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/cloudflare/client.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/lib/cloudflare/data-hooks.test.ts": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/cloudflare/data.server.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/lib/cloudflare/data/agent-gc.server.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 6
-    },
     "app/lib/cloudflare/data/cloudflare-auth-retention.server.test.ts": {
       "anti-slop/no-chained-type-assertions": 2,
       "anti-slop/no-known-value-widening": 1,
       "anti-slop/require-safety-comment-for-type-assertion": 8
     },
-    "app/lib/cloudflare/data/http.server.ts": {
-      "anti-slop/no-unknown-parameters": 2
-    },
-    "app/lib/cloudflare/data/workspace-repository.server.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/lib/cloudflare/data/workspace-service.server.test.ts": {
-      "anti-slop/no-chained-type-assertions": 4,
-      "anti-slop/no-known-value-widening": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 7
-    },
-    "app/lib/cloudflare/durable-object-rpc.server.ts": {
-      "anti-slop/no-unknown-parameters": 2
-    },
-    "app/lib/cloudflare/runtime-session.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
     "app/lib/hex-digest.ts": {
       "anti-slop/no-runtime-typeof": 1
-    },
-    "app/lib/hooks/useEditChatDescription.test.tsx": {
-      "anti-slop/no-module-mocking": 5,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/hooks/useProcessedMessages.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/lib/hooks/useViewport.ts": {
-      "anti-slop/no-runtime-typeof": 1
-    },
-    "app/lib/stores/builder-workspace-collection.client.ts": {
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1
-    },
-    "app/lib/stores/builder-workspace-sync.client.test.ts": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/no-unknown-parameters": 1,
-      "anti-slop/no-unknown-returns": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 14
-    },
-    "app/lib/stores/builder-workspace-sync.client.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "app/lib/stores/startup/useInitialMessages.test.tsx": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "app/lib/stores/tool-activity.client.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 12
-    },
-    "app/lib/stores/workbench.client.test.ts": {
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "app/lib/stores/workbench.client.ts": {
-      "unicorn/no-useless-spread": 1
     },
     "app/lib/telemetry.client.ts": {
       "anti-slop/no-unknown-parameters": 1
     },
-    "app/lib/workers-paid.ts": {
-      "anti-slop/no-unknown-parameters": 2
-    },
-    "app/routes/-index.test.tsx": {
-      "anti-slop/no-module-mocking": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
     "app/routes/__root.tsx": {
-      "anti-slop/no-runtime-typeof": 3,
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unsafe-dictionary-type": 1
+      "anti-slop/no-runtime-typeof": 2,
+      "anti-slop/no-unknown-parameters": 2
     },
     "app/server-handlers/account-deletion.test.ts": {
       "anti-slop/no-module-mocking": 2,
@@ -266,13 +83,10 @@
     "app/server-handlers/cloudflare-integration.test.ts": {
       "anti-slop/no-chained-type-assertions": 4,
       "anti-slop/no-module-mocking": 3,
-      "anti-slop/require-safety-comment-for-type-assertion": 20
+      "anti-slop/require-safety-comment-for-type-assertion": 19
     },
     "app/server-handlers/cloudflare-integration.ts": {
       "anti-slop/no-unknown-parameters": 2
-    },
-    "app/server-handlers/runtime-credential.test.ts": {
-      "anti-slop/no-module-mocking": 2
     },
     "app/server-handlers/version.test.ts": {
       "anti-slop/no-chained-type-assertions": 1,
@@ -285,38 +99,7 @@
     "app/utils/classNames.ts": {
       "anti-slop/no-runtime-typeof": 2
     },
-    "cloudchef-agent/ai-compat.ts": {
-      "anti-slop/no-runtime-typeof": 4,
-      "anti-slop/no-unsafe-dictionary-type": 2
-    },
-    "cloudchef-agent/cloudflare-computer.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "cloudchef-agent/cloudflare-computer.ts": {
-      "anti-slop/no-runtime-typeof": 5,
-      "anti-slop/no-unknown-parameters": 8,
-      "anti-slop/no-unknown-returns": 1
-    },
-    "cloudchef-agent/tool-result.ts": {
-      "anti-slop/no-runtime-typeof": 7,
-      "anti-slop/no-unknown-parameters": 3
-    },
-    "cloudchef-agent/tool.ts": {
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1
-    },
-    "cloudchef-agent/utils/isRecord.ts": {
-      "anti-slop/no-runtime-typeof": 1,
-      "anti-slop/no-unknown-parameters": 1,
-      "anti-slop/no-unsafe-dictionary-type": 1
-    },
     "scripts/check-oxlint-baseline.mjs": {
-      "anti-slop/no-runtime-typeof": 1
-    },
-    "scripts/check-runtime-artifacts.mjs": {
-      "anti-slop/no-runtime-typeof": 2
-    },
-    "scripts/check-runtime-artifacts.spec.ts": {
       "anti-slop/no-runtime-typeof": 1
     },
     "scripts/check-workers-builds-environment.mjs": {
@@ -337,7 +120,7 @@
       "anti-slop/no-shape-in-symbol-names": 2
     },
     "scripts/ops-report.mjs": {
-      "anti-slop/no-runtime-typeof": 7
+      "anti-slop/no-runtime-typeof": 6
     },
     "scripts/record-d1-time-travel-bookmark.mjs": {
       "anti-slop/no-runtime-typeof": 2
@@ -387,71 +170,6 @@
     "tests/workerd/server.integration.ts": {
       "anti-slop/no-chained-type-assertions": 2,
       "anti-slop/require-safety-comment-for-type-assertion": 4
-    },
-    "user-workspace-runtime/src/atomic-workspace-changes.test.ts": {
-      "anti-slop/no-chained-type-assertions": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 6
-    },
-    "user-workspace-runtime/src/atomic-workspace-changes.ts": {
-      "anti-slop/no-runtime-typeof": 1,
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "user-workspace-runtime/src/command-termination.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 3,
-      "anti-slop/no-unknown-returns": 2
-    },
-    "user-workspace-runtime/src/container-toolchain.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "user-workspace-runtime/src/index.ts": {
-      "anti-slop/no-chained-type-assertions": 2,
-      "anti-slop/no-conditional-empty-object-spread": 1,
-      "anti-slop/no-runtime-typeof": 9,
-      "anti-slop/no-unknown-parameters": 43,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/no-unsafe-dictionary-type": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "user-workspace-runtime/src/mutation-receipt.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 4,
-      "anti-slop/no-unsafe-dictionary-type": 1
-    },
-    "user-workspace-runtime/src/operation-lease-heartbeat.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "user-workspace-runtime/src/operation-lease-policy.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 4
-    },
-    "user-workspace-runtime/src/readiness-route.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 3
-    },
-    "user-workspace-runtime/src/scheduled-maintenance.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "user-workspace-runtime/src/tool-operation-journal.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 4
-    },
-    "user-workspace-runtime/src/tool-operation-journal.ts": {
-      "anti-slop/no-runtime-typeof": 2,
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "user-workspace-runtime/src/workspace-discovery.ts": {
-      "anti-slop/no-runtime-typeof": 4,
-      "anti-slop/no-unknown-parameters": 4,
-      "anti-slop/no-unsafe-dictionary-type": 2,
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
-    "user-workspace-runtime/src/workspace-input.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
-    "user-workspace-runtime/src/workspace-operation-lane.test.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 8
     }
   }
 }

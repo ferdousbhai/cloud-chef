@@ -1,93 +1,50 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CheckIcon, CopyIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
-import { loadGitProjectId, type ProjectRef } from '~/lib/cloudflare/projects.client';
-import { messageOf } from '~/lib/json-request';
 
 /**
  * How to clone a project: through CloudChef's own git address, which checks the person's access on every request,
  * with the `cloudchef` command or plain git. `fullName` (`owner/name`) names it when it has one; its id otherwise.
  */
 export function CloneDialog({
-  project,
+  projectId,
   name,
   fullName = null,
   onClose,
 }: {
-  project: ProjectRef;
+  projectId: string;
   name: string;
   fullName?: string | null;
   onClose: () => void;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const ref = 'chatInitialId' in project ? project.chatInitialId : project.orgProjectId;
-  // What was found, for the project and attempt it was found for: anything else is still being looked up.
-  const [found, setFound] = useState<{ key: string; projectId: string | null; error: string | null } | null>(null);
-  const key = `${ref}#${attempt}`;
-  const projectId = found?.key === key ? found.projectId : null;
-  const error = found?.key === key ? found.error : null;
-
-  useEffect(() => {
-    let cancelled = false;
-    loadGitProjectId(project)
-      .then((loaded) => {
-        if (!cancelled) {
-          setFound({ key, projectId: loaded, error: null });
-        }
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          setFound({ key, projectId: null, error: messageOf(cause, 'Its address could not be found.') });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-    // `project` is a fresh object each render; what it names is `ref`, which `key` carries.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [key]);
-
   const origin = window.location.origin;
   const gitUrl = fullName ? `${origin}/${fullName}.git` : `${origin}/git/${projectId}.git`;
 
   return (
     <Modal onClose={onClose} title="Clone" description={name}>
-      {error !== null ? (
-        <div role="alert" className="grid gap-2 text-sm text-content-secondary">
-          <p>{error}</p>
-          <Button className="justify-self-start" size="xs" variant="neutral" onClick={() => setAttempt((n) => n + 1)}>
-            Try again
-          </Button>
+      <div className="grid gap-4 text-sm">
+        <p className="text-content-secondary">Get the code, with its whole history, on your own computer.</p>
+        <div className="grid gap-2">
+          <p className="font-medium text-content-primary">With the cloudchef command</p>
+          <CopyableCommand label="cloudchef command" command={`cloudchef repo clone ${fullName ?? projectId}`} />
+          <p className="text-content-secondary">
+            Install it once with <code className="font-mono text-xs">curl -fsSL {origin}/install.sh | bash</code>, then
+            sign in with <code className="font-mono text-xs">cloudchef auth login</code>.
+          </p>
         </div>
-      ) : projectId === null ? (
-        <p className="text-sm text-content-tertiary" role="status">
-          Finding its address…
-        </p>
-      ) : (
-        <div className="grid gap-4 text-sm">
-          <p className="text-content-secondary">Get the code, with its whole history, on your own computer.</p>
-          <div className="grid gap-2">
-            <p className="font-medium text-content-primary">With the cloudchef command</p>
-            <CopyableCommand label="cloudchef command" command={`cloudchef repo clone ${fullName ?? projectId}`} />
-            <p className="text-content-secondary">
-              Install it once with <code className="font-mono text-xs">curl -fsSL {origin}/install.sh | bash</code>,
-              then sign in with <code className="font-mono text-xs">cloudchef auth login</code>.
-            </p>
-          </div>
-          <div className="grid gap-2 border-t border-bolt-elements-borderColor pt-3">
-            <p className="font-medium text-content-primary">With git</p>
-            <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
-            <p className="text-content-secondary">
-              When git asks for a password, use a command-line token from{' '}
-              <a className="underline" href="/settings#command-line">
-                Settings
-              </a>
-              . If you can edit the project, pushing main publishes it.
-            </p>
-          </div>
+        <div className="grid gap-2 border-t border-bolt-elements-borderColor pt-3">
+          <p className="font-medium text-content-primary">With git</p>
+          <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
+          <p className="text-content-secondary">
+            When git asks for a password, use a command-line token from{' '}
+            <a className="underline" href="/settings#command-line">
+              Settings
+            </a>
+            . If you can edit the project, pushing main publishes it.
+          </p>
         </div>
-      )}
+      </div>
     </Modal>
   );
 }

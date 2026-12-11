@@ -861,7 +861,6 @@ describe('projects', () => {
         orgId,
         userId: member.userId,
         action: 'remove',
-        deleteWorkspace: false,
       }),
       env,
     });

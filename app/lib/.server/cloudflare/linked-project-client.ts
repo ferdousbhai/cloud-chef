@@ -1,14 +1,9 @@
 import { z } from 'zod';
 import { readJsonBodyWithLimit } from '~/lib/bounded-body';
-import {
-  runtimeConnectionIdentity,
-  type RuntimeConnectionEnv,
-  type RuntimeConnectionIdentity,
-} from './cloudflare-api-runtime-identity';
+import type { RuntimeConnectionIdentity } from './cloudflare-api-runtime-identity';
 import { importedProjectRepo } from './project-repo-name';
 import type { ProjectRepositories, RepositoryAuthor } from './project-repository';
-import { postRuntimeRoute } from './user-workspace-cloudflare-credential';
-import type { ReelBundle } from '~/lib/reel';
+import { postRuntimeRoute } from './account-runtime-client';
 
 /**
  * A workspace runtime's side of working on a project the control plane keeps (a team's, or one imported
@@ -20,7 +15,10 @@ const OPEN_TIMEOUT_MS = 60_000;
 const STATUS_TIMEOUT_MS = 30_000;
 const MAX_JSON_RESPONSE_BYTES = 64 * 1024;
 
-type RuntimeEnv = Pick<Env, 'CLOUDCHEF_CONTROL_PLANE_ENDPOINT' | 'CONTROL_PLANE_SECRET'>;
+type RuntimeEnv = {
+  CLOUDCHEF_CONTROL_PLANE_ENDPOINT: string;
+  CONTROL_PLANE_SECRET: string;
+};
 type Identity = Pick<RuntimeConnectionIdentity, 'userId' | 'connectionId' | 'connectionGeneration' | 'runtimeKind'>;
 
 const importSourceSchema = z.object({
@@ -51,22 +49,6 @@ const openedProjectSchema = z.object({
   addedTo: z.string().max(256).nullable().optional().catch(null),
 });
 type OpenedProject = z.infer<typeof openedProjectSchema>;
-
-const buildStatusSchema = z.object({
-  state: z.enum(['none', 'queued', 'building', 'succeeded', 'failed', 'cancelled']),
-  /** Why it didn't go live, when the build says. */
-  reason: z.string().nullable().optional(),
-  url: z.string().nullable().optional(),
-  previewUrl: z.string().nullable().optional(),
-});
-export type ProjectBuildStatus = z.infer<typeof buildStatusSchema>;
-
-const projectSiteSchema = z.object({
-  origins: z.array(z.string()).max(16),
-  live: z.url({ protocol: /^https$/ }).nullable(),
-  frameable: z.boolean().nullable(),
-});
-type ProjectSite = z.infer<typeof projectSiteSchema>;
 
 const registeredImportSchema = z.object({
   projectId: z.string().min(1),
@@ -199,24 +181,6 @@ export async function reportMainPushed(
   await response.body?.cancel().catch(() => undefined);
 }
 
-const deletedProjectsSchema = z.object({ deleted: z.array(z.string()) });
-
-/**
- * Those of `orgProjectIds` (the projects this runtime holds workspaces of) that were deleted: no project has their
- * id now (`runtime-projects/deleted`).
- */
-export async function deletedProjects(
-  env: RuntimeEnv,
-  identity: Identity,
-  orgProjectIds: readonly string[],
-): Promise<string[]> {
-  const response = await postRuntimeRoute(env, identity, 'runtime-projects/deleted', {
-    orgProjectIds: [...orgProjectIds],
-  });
-  return (await readAnswer(response, deletedProjectsSchema, 'CloudChef could not say which projects were deleted.'))
-    .deleted;
-}
-
 const accessMemberSchema = z.object({ member: memberSchema.nullable().optional().catch(null) });
 
 /**
@@ -228,7 +192,7 @@ async function readMemberIdentity(
   identity: Identity,
 ): Promise<{ name: string; email: string } | null> {
   try {
-    const response = await postRuntimeRoute(env, identity, 'runtime-access');
+    const response = await postRuntimeRoute(env, identity, 'runtime-projects/member');
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       return null;
@@ -246,15 +210,6 @@ async function readMemberIdentity(
 export async function commitAuthorFor(env: RuntimeEnv, identity: Identity): Promise<RepositoryAuthor> {
   const member = await readMemberIdentity(env, identity);
   return member ?? { name: 'CloudChef member', email: `${identity.userId}@users.noreply.cloudchef.build` };
-}
-
-/** Who commits made in this runtime are by: the person as the control plane names them, else by user id. */
-export async function commitAuthor(env: RuntimeEnv & RuntimeConnectionEnv): Promise<RepositoryAuthor> {
-  const identity = runtimeConnectionIdentity(env);
-  if (!identity) {
-    return { name: 'CloudChef member', email: `${env.CLOUDCHEF_USER_ID}@users.noreply.cloudchef.build` };
-  }
-  return commitAuthorFor(env, identity);
 }
 
 /** Records that the project's repository now exists (idempotent); refused if another one is recorded. */
@@ -308,88 +263,6 @@ export async function registerUploadedProject(
 ): Promise<void> {
   const response = await postRuntimeRoute(env, identity, 'runtime-projects/register-upload', body, OPEN_TIMEOUT_MS);
   await readAnswer(response, z.object({ projectId: z.string() }), 'CloudChef could not add the project.');
-}
-
-/** Names a project made in a chat after what the chat is about, once the agent has a title for it. */
-export async function nameChatProject(
-  env: RuntimeEnv,
-  identity: Identity,
-  body: { orgProjectId: string; name: string },
-): Promise<void> {
-  const response = await postRuntimeRoute(env, identity, 'runtime-projects/name', body, STATUS_TIMEOUT_MS);
-  await readAnswer(response, z.object({ name: z.string() }), 'CloudChef could not name the project.');
-}
-
-/** The post a clip of the project would go on; a ProjectRefusalError when it has none the person may change. */
-export async function reelTarget(
-  env: RuntimeEnv,
-  identity: Identity,
-  orgProjectId: string,
-): Promise<{ postId: string; path: string; title: string }> {
-  const response = await postRuntimeRoute(
-    env,
-    identity,
-    'runtime-projects/reel/target',
-    { orgProjectId },
-    STATUS_TIMEOUT_MS,
-  );
-  return readAnswer(
-    response,
-    z.object({ postId: z.string(), path: z.string().min(1).max(200), title: z.string() }),
-    'CloudChef could not find the project’s post.',
-  );
-}
-
-/** Puts a clip the person approved on the project's post: whether it shows at once, or waits for a review. */
-export async function postReel(
-  env: RuntimeEnv,
-  identity: Identity,
-  orgProjectId: string,
-  reel: ReelBundle,
-): Promise<{ path: string; shown: boolean }> {
-  const response = await postRuntimeRoute(
-    env,
-    identity,
-    'runtime-projects/reel',
-    { orgProjectId, reel },
-    OPEN_TIMEOUT_MS,
-  );
-  return readAnswer(
-    response,
-    z.object({ path: z.string(), shown: z.boolean() }),
-    'CloudChef could not put the clip on the post. Try again.',
-  );
-}
-
-/** How the build and deploy of a commit of the project is going. */
-export async function projectBuildStatus(
-  env: RuntimeEnv,
-  identity: Identity,
-  orgProjectId: string,
-  commit: string,
-): Promise<ProjectBuildStatus> {
-  const response = await postRuntimeRoute(
-    env,
-    identity,
-    'runtime-projects/status',
-    { orgProjectId, commit },
-    STATUS_TIMEOUT_MS,
-  );
-  return readAnswer(response, buildStatusSchema, 'CloudChef could not read the build status.');
-}
-
-/**
- * The project's site as the control plane reports it: the https origins of its production and preview URLs, the
- * live address, and whether that may be shown in a frame (null until checked).
- */
-export async function projectSite(
-  env: RuntimeEnv,
-  identity: Identity,
-  orgProjectId: string,
-  timeoutMs = STATUS_TIMEOUT_MS,
-): Promise<ProjectSite> {
-  const response = await postRuntimeRoute(env, identity, 'runtime-projects/site', { orgProjectId }, timeoutMs);
-  return readAnswer(response, projectSiteSchema, "CloudChef could not look up the project's site.");
 }
 
 /**

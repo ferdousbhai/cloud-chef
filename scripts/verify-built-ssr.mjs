@@ -28,7 +28,6 @@ const builtServerPath = resolve(rootDir, '.cloudflare/output/v1/workers/default/
 const routeCases = [
   { path: '/', status: 200, content: 'What do you want to make?' },
   { path: '/settings', status: 200, content: 'Settings | CloudChef' },
-  { path: '/chat/ssr-smoke-project', status: 200, content: 'Project | CloudChef' },
   { path: '/does-not-exist', status: 404, content: 'This page does not exist' },
   { path: '/explore', status: 200, content: 'Explore | CloudChef' },
   { path: '/nobody/no-project', status: 404, content: 'This page does not exist' },

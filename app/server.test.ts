@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as RuntimeProjects from './server-handlers/runtime-projects';
 
 const tanstackFetch = vi.hoisted(() => vi.fn<(request: Request, env: Env) => Promise<Response>>());
 const getAuthSession = vi.hoisted(() => vi.fn());
@@ -7,7 +8,7 @@ const completeCloudflareConnectionAction = vi.hoisted(() => vi.fn());
 const cloudflareConnectionStatusAction = vi.hoisted(() => vi.fn());
 const startCloudflareConnectionAction = vi.hoisted(() => vi.fn());
 const pruneCloudflareAuthDataBestEffort = vi.hoisted(() => vi.fn());
-const runtimeCredentialAction = vi.hoisted(() => vi.fn());
+const runtimeOpenProjectAction = vi.hoisted(() => vi.fn());
 const clientTelemetryAction = vi.hoisted(() => vi.fn());
 
 vi.mock('@tanstack/react-start/server-entry', () => ({ default: { fetch: tanstackFetch } }));
@@ -15,17 +16,14 @@ vi.mock('./lib/.server/auth', () => ({ getAuthSession }));
 vi.mock('./server-handlers/auth', () => ({ authSessionAction: vi.fn(), signOutAction: vi.fn() }));
 vi.mock('./server-handlers/cloudflare-integration', () => ({
   cloudflareConnectionStatusAction,
-  cloudflareRuntimeSessionAction: vi.fn(),
   completeCloudflareConnectionAction,
   startCloudflareConnectionAction,
 }));
 vi.mock('./server-handlers/health', () => ({ healthAction }));
 vi.mock('./server-handlers/version', () => ({ versionAction: vi.fn() }));
-vi.mock('./server-handlers/runtime-credential', () => ({
-  runtimeAccessAction: vi.fn(),
-  runtimeCredentialAction,
-  runtimeModelsAction: vi.fn(),
-  runtimeUsageAction: vi.fn(),
+vi.mock('./server-handlers/runtime-projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof RuntimeProjects>()),
+  runtimeOpenProjectAction,
 }));
 vi.mock('./server-handlers/client-telemetry', () => ({ clientTelemetryAction }));
 vi.mock('./lib/cloudflare/data/cloudflare-auth-retention.server', () => ({ pruneCloudflareAuthDataBestEffort }));
@@ -62,7 +60,7 @@ describe('server Agent routing boundary', () => {
       .mockReset()
       .mockResolvedValue(Response.json({ error: 'Invalid request.' }, { status: 400 }));
     pruneCloudflareAuthDataBestEffort.mockReset().mockResolvedValue(undefined);
-    runtimeCredentialAction.mockReset().mockResolvedValue(Response.json({ accessToken: 'fresh' }));
+    runtimeOpenProjectAction.mockReset().mockResolvedValue(Response.json({ repo: 't-site' }));
     clientTelemetryAction.mockReset().mockResolvedValue(new Response(null, { status: 202 }));
   });
 
@@ -234,7 +232,7 @@ describe('server Agent routing boundary', () => {
     });
     const ask = (secret: string) =>
       server.fetch(
-        new Request('https://cloudchef.build/api/cloudflare/runtime-credential', {
+        new Request('https://cloudchef.build/api/cloudflare/runtime-projects/open', {
           method: 'POST',
           headers: { Authorization: `Bearer ${secret}` },
         }),
@@ -248,25 +246,27 @@ describe('server Agent routing boundary', () => {
     expect(limited.headers.get('Retry-After')).toBe('60');
     // Another runtime's secret has its own allowance.
     expect((await ask('b'.repeat(43))).status).toBe(200);
-    expect(runtimeCredentialAction).toHaveBeenCalledTimes(3);
-    // The browser's runtime-session route is not a runtime's call.
+    expect(runtimeOpenProjectAction).toHaveBeenCalledTimes(3);
     expect([...allowance.keys()].every((key) => key.startsWith('runtime:'))).toBe(true);
     expect(allowance.size).toBe(2);
   });
 
-  it('routes only POST requests to the private runtime credential broker', async () => {
+  it('routes only POST requests to the private runtime project routes', async () => {
     const env = testEnv({ RUNTIME_RATE_LIMITER: { limit: async () => ({ success: true }) } });
-    const request = new Request('https://cloudchef.build/api/cloudflare/runtime-credential', { method: 'POST' });
+    const request = new Request('https://cloudchef.build/api/cloudflare/runtime-projects/open', { method: 'POST' });
 
     const response = await server.fetch(request, env);
 
     expect(response.status).toBe(200);
-    expect(runtimeCredentialAction).toHaveBeenCalledWith({ request, env });
+    expect(runtimeOpenProjectAction).toHaveBeenCalledWith({ request, env });
 
-    const rejected = await server.fetch(new Request('https://cloudchef.build/api/cloudflare/runtime-credential'), env);
+    const rejected = await server.fetch(
+      new Request('https://cloudchef.build/api/cloudflare/runtime-projects/open'),
+      env,
+    );
     expect(rejected.status).toBe(405);
     expect(rejected.headers.get('Allow')).toBe('POST');
-    expect(runtimeCredentialAction).toHaveBeenCalledOnce();
+    expect(runtimeOpenProjectAction).toHaveBeenCalledOnce();
   });
 
   it('routes only POST requests to privacy-safe client telemetry ingestion', async () => {
@@ -338,10 +338,6 @@ describe('server Agent routing boundary', () => {
     // No RPC entrypoint is exported, so nothing outside this Worker can reach its credentials.
     const exported = await import('./server');
 
-    expect(Object.keys(exported).sort()).toEqual([
-      'AccountRuntimeProvisioningWorkflow',
-      'UserWorkspaceRuntimeProvisioningWorkflow',
-      'default',
-    ]);
+    expect(Object.keys(exported).sort()).toEqual(['AccountRuntimeProvisioningWorkflow', 'default']);
   });
 });

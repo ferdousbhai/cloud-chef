@@ -13,7 +13,6 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CLOUDFLARE_WORKERS_AI_MODELS } from '@earendil-works/pi-ai/providers/cloudflare-workers-ai.models';
 import {
   attempt,
   bounded,
@@ -29,28 +28,8 @@ import {
 
 const DATABASE_NAME = 'cloudchef';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const RUNTIME_BUNDLE_PATH = resolve(ROOT, 'app/generated/user-workspace-runtime.generated.ts');
-const RUNTIME_SHA_PATTERN = /USER_WORKSPACE_RUNTIME_SHA256 = "([a-f0-9]{64})"/;
-/**
- * The builder model pin, read from the module that declares it rather than copied here. A second
- * copy of the id is exactly the drift this check exists to catch, so it must not be one more.
- */
-const WORKERS_AI_MODEL_PATH = resolve(ROOT, 'app/lib/workers-ai-model.ts');
-const PINNED_BUILDER_MODEL_PATTERN = /CLOUDFLARE_WORKERS_AI_MODEL = '(@cf\/[^']+)'/;
-const BUILDER_CONTEXT_FLOOR_PATTERN = /MINIMUM_BUILDER_MODEL_CONTEXT_TOKENS = ([\d_]+)/;
-/**
- * The Workers AI models Pi lists as chat models, from the same Pi catalog the runtime filters on
- * (`app/lib/.server/llm/pi-model-catalog.ts`): a model Pi does not list is never offered, since
- * CloudChef would have to guess its request shape, so it is never a candidate here either.
- * @type {ReadonlySet<string>}
- */
-export const PI_WORKERS_AI_MODEL_IDS = new Set(
-  Object.values(CLOUDFLARE_WORKERS_AI_MODELS).flatMap((model) =>
-    model.api === 'openai-completions' ? [model.id] : [],
-  ),
-);
-/** One page covers the Workers AI text-generation catalog with room to spare. */
-const MODEL_CATALOG_PAGE_SIZE = 100;
+const RUNTIME_BUNDLE_PATH = resolve(ROOT, 'app/generated/account-runtime.generated.ts');
+const RUNTIME_SHA_PATTERN = /ACCOUNT_RUNTIME_SHA256 = "([a-f0-9]{64})"/;
 
 /** How many connected accounts one report inspects. */
 const RUNTIME_ROW_LIMIT = 200;
@@ -151,16 +130,15 @@ function describeValue(value) {
  * @param {Record<string, unknown>} row
  * @param {{ now: number; desiredRuntimeVersion: string | null }} context
  */
-function describeWorkspaceRuntime(row, { now, desiredRuntimeVersion }) {
-  const person = typeof row.email === 'string' && row.email ? row.email : 'an unidentified account';
-  const who = row.organization ? `${person} in ${row.organization}` : person;
+function describeAccountRuntime(row, { now, desiredRuntimeVersion }) {
+  const who = String(row.organization || row.account_name || '') || 'an unidentified account';
   const at = Number.isFinite(row.updated_at) ? Number(row.updated_at) : null;
   const when = formatRelativeTime(at, now, { missing: 'at an unrecorded time' });
   const version = typeof row.runtime_version === 'string' ? row.runtime_version : null;
-  const base = { email: who, status: row.status ?? null, runtimeVersion: version, at };
+  const base = { account: who, status: row.status ?? null, runtimeVersion: version, at };
 
   if (!row.status) {
-    return { ...base, level: 'attention', sentence: `${who} has an active connection but no workspace runtime yet.` };
+    return { ...base, level: 'attention', sentence: `${who} has an active connection but no account runtime yet.` };
   }
   if (desiredRuntimeVersion === null) {
     return {
@@ -176,7 +154,7 @@ function describeWorkspaceRuntime(row, { now, desiredRuntimeVersion }) {
       sentence: `${who} is on runtime ${shortHash(version)}, not this checkout's ${shortHash(desiredRuntimeVersion)} (updated ${when}).`,
     };
   }
-  return { ...base, level: 'ok', sentence: `${who} is on the current workspace runtime (updated ${when}).` };
+  return { ...base, level: 'ok', sentence: `${who} is on the current account runtime (updated ${when}).` };
 }
 
 /**
@@ -332,17 +310,14 @@ export function coreStatements(now) {
       LEFT JOIN cloudflare_authorizations AS authorizations ON authorizations.account_id = connections.account_id
       GROUP BY connections.status`,
     `SELECT COUNT(*) AS unexpired FROM cloudflare_auth_sessions WHERE expires_at > ${now}`,
-    // A runtime is one person's in one space's connection, for each space they belong to.
-    `SELECT users.email AS email, organizations.name AS organization, runtimes.status AS status,
+    // One thin account runtime per active Cloudflare connection.
+    `SELECT organizations.name AS organization, connections.account_name AS account_name, runtimes.status AS status,
         runtimes.runtime_version AS runtime_version, runtimes.updated_at AS updated_at
       FROM cloudflare_connections AS connections
       LEFT JOIN organizations ON organizations.id = connections.org_id
-      JOIN "user" AS users
-        ON users.id IN (SELECT user_id FROM organization_members WHERE org_id = connections.org_id)
-      LEFT JOIN user_computer_runtimes AS runtimes
-        ON runtimes.user_id = users.id AND runtimes.connection_id = connections.id
+      LEFT JOIN account_runtimes AS runtimes ON runtimes.connection_id = connections.id
       WHERE connections.status = 'active'
-      ORDER BY users.createdAt, organizations.name
+      ORDER BY organizations.name, connections.created_at
       LIMIT ${RUNTIME_ROW_LIMIT}`,
   ];
 }
@@ -481,49 +456,8 @@ async function readDesiredRuntimeVersion(readFileImpl = readFile) {
   }
 }
 
-/**
- * The pinned builder model and the context floor it is judged against, both read from
- * `app/lib/workers-ai-model.ts`.
- *
- * @param {typeof readFile} [readFileImpl]
- * @returns {Promise<{ id: string; minimumContextTokens: number } | null>}
- */
-export async function readPinnedBuilderModel(readFileImpl = readFile) {
-  try {
-    const source = await readFileImpl(WORKERS_AI_MODEL_PATH, 'utf8');
-    const id = PINNED_BUILDER_MODEL_PATTERN.exec(source)?.[1];
-    const floor = BUILDER_CONTEXT_FLOOR_PATTERN.exec(source)?.[1];
-    return id && floor ? { id, minimumContextTokens: Number(floor.replaceAll('_', '')) } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The account-visible Workers AI text-generation catalog, read as the authenticated operator.
- *
- * @param {{ run?: typeof execFileAsync; env?: Record<string, string | undefined> }} [options]
- * @returns {Promise<Array<Record<string, unknown>>>}
- */
-export async function readWorkersAiCatalog({ run = execFileAsync, env = process.env } = {}) {
-  const payload = await cfReader({ run, env })([
-    'ai',
-    'models',
-    'list',
-    '--task',
-    'Text Generation',
-    '--hide-experimental',
-    '--per-page',
-    String(MODEL_CATALOG_PAGE_SIZE),
-  ]);
-  if (!Array.isArray(payload)) {
-    throw new Error('`cf ai models list` did not return a list of models.');
-  }
-  return payload;
-}
-
-/** Every workspace runtime's container applications are named for its Worker: `<worker>` and `<worker>-builder`. */
-const WORKSPACE_APPLICATION_PREFIX = 'cloudchef-workspace-';
+/** Every account runtime's builder container application is named `<worker>-builder`. */
+const ACCOUNT_APPLICATION_PREFIX = 'cloudchef-account-';
 /**
  * A workspace or publish container stops after 5 minutes unused, so one that has run this
  * long is either someone at work without a pause or a container nothing is stopping.
@@ -546,7 +480,7 @@ export async function readWorkspaceContainers({ run = execFileAsync, env = proce
   const read = [];
   for (const application of applications) {
     const name = String(application?.name ?? '');
-    if (!name.startsWith(WORKSPACE_APPLICATION_PREFIX)) {
+    if (!name.startsWith(ACCOUNT_APPLICATION_PREFIX)) {
       continue;
     }
     const counted = application.health?.instances;
@@ -615,90 +549,10 @@ const CONTAINERS_CHECK_HINT =
 
 function buildContainersCheck(containersAttempt, now) {
   if (!containersAttempt.ok) {
-    return unknownCheck('workspace-containers', 'Running containers', containersAttempt, CONTAINERS_CHECK_HINT);
+    return unknownCheck('account-containers', 'Running containers', containersAttempt, CONTAINERS_CHECK_HINT);
   }
   const described = describeWorkspaceContainers(containersAttempt.value, now);
-  return check('workspace-containers', 'Running containers', described.level, described.sentence, {
-    detail: described.detail,
-  });
-}
-
-function catalogProperty(entry, id) {
-  return entry?.properties?.find((property) => property.property_id === id)?.value;
-}
-
-function catalogPublishedTime(entry) {
-  const parsed = Date.parse(entry?.created_at ?? '');
-  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
-}
-
-/**
- * Whether the pinned platform default builder model is still the one to run.
- *
- * The pin (`CLOUDFLARE_WORKERS_AI_MODEL`) is the default for every account whose admin has not
- * chosen its own (`cloudflare_connections.default_builder_model`); a provider model an account runs
- * with its own key on its AI Gateway is that account's choice, not this check's concern. The filter
- * below is the one `readWorkersAiBuilderModelCatalog` applies — native source, text generation,
- * function calling, a window at or above the builder's floor, and listed in Pi's
- * `cloudflare-workers-ai` catalog — because that is the whole of what makes a Workers AI model one
- * the runtime offers. What this report deliberately does not reproduce is a ranking: candidates
- * are worth a reference build before re-pinning, not a prediction of what anyone should choose.
- *
- * @param {ReadonlySet<string>} [piModelIds] the Workers AI models Pi lists
- */
-export function describeBuilderModel(catalog, pin, piModelIds = PI_WORKERS_AI_MODEL_IDS) {
-  const usable = catalog.filter(
-    (entry) =>
-      entry.source === 1 &&
-      entry.task?.name === 'Text Generation' &&
-      piModelIds.has(entry.name) &&
-      catalogProperty(entry, 'function_calling') === 'true' &&
-      Number(catalogProperty(entry, 'context_window')) >= pin.minimumContextTokens,
-  );
-  const pinned = usable.find((entry) => entry.name === pin.id);
-  if (!pinned) {
-    const reason = piModelIds.has(pin.id)
-      ? "is no longer listed as builder-capable in this account's Workers AI catalog"
-      : "is not listed in Pi's Workers AI catalog";
-    return {
-      level: 'error',
-      sentence: `The pinned default builder model ${bounded(pin.id, 120)} ${reason}, so every account without its own default model is building on the first model the runtime offers instead of the reviewed one.`,
-      detail: { pinned: pin.id, listed: false, candidates: [] },
-    };
-  }
-  const pinnedPublished = catalogPublishedTime(pinned);
-  // An undated pin gives nothing to measure "since" from, and an unknown date is not a claim to be old.
-  const candidates =
-    pinnedPublished === Number.NEGATIVE_INFINITY
-      ? []
-      : usable
-          .filter((entry) => entry.name !== pin.id && catalogPublishedTime(entry) > pinnedPublished)
-          .map((entry) => entry.name);
-  let level = 'ok';
-  let sentence = `The pinned default builder model ${bounded(pin.id, 120)} is current; no newer builder-capable Workers AI model that Pi lists has been published to this account's catalog.`;
-  if (candidates.length > 0) {
-    level = 'attention';
-    sentence = `${candidates.length} builder-capable Workers AI ${plural(candidates.length, 'model')} that Pi lists published since the pinned default ${bounded(pin.id, 120)}: ${bounded(candidates.join(', '), 400)}. Worth a reference build before re-pinning; this report ranks nothing, so being listed here is not a recommendation.`;
-  }
-  return { level, sentence, detail: { pinned: pin.id, listed: true, candidates } };
-}
-
-const BUILDER_MODEL_CHECK_HINT = "Read with `cf ai models list` through the operator's own cf login.";
-
-function buildBuilderModelCheck(catalogAttempt, pin) {
-  if (!pin) {
-    return unknownCheck(
-      'builder-model',
-      'Builder model',
-      { ok: false, error: 'The pinned builder model could not be read from app/lib/workers-ai-model.ts.' },
-      BUILDER_MODEL_CHECK_HINT,
-    );
-  }
-  if (!catalogAttempt.ok) {
-    return unknownCheck('builder-model', 'Builder model', catalogAttempt, BUILDER_MODEL_CHECK_HINT);
-  }
-  const described = describeBuilderModel(catalogAttempt.value, pin);
-  return check('builder-model', 'Builder model', described.level, described.sentence, {
+  return check('account-containers', 'Running containers', described.level, described.sentence, {
     detail: described.detail,
   });
 }
@@ -709,45 +563,33 @@ function buildBuilderModelCheck(catalogAttempt, pin) {
  * @param {{
  *   query: (sql: string) => Promise<Array<Array<Record<string, unknown>>>>;
  *   readInvocations?: (options: { now: number }) => Promise<Array<Record<string, unknown>>>;
- *   readModelCatalog?: () => Promise<Array<Record<string, unknown>>>;
  *   readContainers?: () => Promise<Array<{ name: string; startedAt: number[] }>>;
  *   now?: number;
  *   desiredRuntimeVersion?: string | null;
- *   pinnedBuilderModel?: { id: string; minimumContextTokens: number } | null;
  * }} options
  */
 export async function collectReport({
   query,
-  // Not optional in effect: a caller that supplies no reader gets a check that says so, because
-  // a Worker nobody looked at must not be absent from a report that claims to cover the platform.
   readInvocations = () => {
     throw new Error('No Workers analytics reader was supplied to this report.');
   },
-  // Same contract as `readInvocations`: a caller that supplies no reader gets a check saying so.
-  readModelCatalog = () => {
-    throw new Error('No Workers AI catalog reader was supplied to this report.');
-  },
-  // Same contract again: containers nobody counted must not be absent from the report.
   readContainers = () => {
     throw new Error('No container reader was supplied to this report.');
   },
   now = Date.now(),
   desiredRuntimeVersion = null,
-  pinnedBuilderModel = null,
 }) {
   const statements = coreStatements(now);
-  const [core, projects, showcase, moveRequests, invocations, catalog, containers] = await Promise.all([
+  const [core, projects, showcase, moveRequests, invocations, containers] = await Promise.all([
     attempt(() => query(statements.join(';\n'))),
     attempt(() => query(PROJECTS_STATEMENT)),
     attempt(() => query(SHOWCASE_STATEMENT)),
     attempt(() => query(MOVE_REQUESTS_STATEMENT)),
     attempt(() => readInvocations({ now })),
-    attempt(() => readModelCatalog()),
     attempt(() => readContainers()),
   ]);
   const checks = [
     buildWorkerCheck(invocations, now),
-    buildBuilderModelCheck(catalog, pinnedBuilderModel),
     buildAccountsCheck(core),
     buildRuntimesCheck(core, { now, desiredRuntimeVersion }),
     buildContainersCheck(containers, now),
@@ -954,10 +796,10 @@ function buildMoveRequestsCheck(moveRequests, now) {
 
 function buildRuntimesCheck(core, { now, desiredRuntimeVersion }) {
   if (!core.ok) {
-    return unknownCheck('workspace-runtimes', 'Workspace runtimes', core);
+    return unknownCheck('account-runtimes', 'Account runtimes', core);
   }
   const rows = core.value[3] ?? [];
-  const described = rows.map((row) => describeWorkspaceRuntime(row, { now, desiredRuntimeVersion }));
+  const described = rows.map((row) => describeAccountRuntime(row, { now, desiredRuntimeVersion }));
   const level = described.reduce(
     (worst, entry) => (STATUS_RANK[entry.level] > STATUS_RANK[worst] ? entry.level : worst),
     'ok',
@@ -966,11 +808,11 @@ function buildRuntimesCheck(core, { now, desiredRuntimeVersion }) {
   const newest = described.reduce((max, entry) => (entry.at && entry.at > max ? entry.at : max), 0);
   const sentence =
     rows.length === 0
-      ? 'No connected account has a workspace runtime to report on.'
+      ? 'No connected account has an account runtime to report on.'
       : desiredRuntimeVersion === null
         ? `${rows.length} connected ${plural(rows.length, 'runtime')}; no local runtime build exists to measure staleness against (run \`pnpm run generate:artifacts\`).`
-        : `${healthy} of ${rows.length} workspace ${plural(rows.length, 'runtime')} ${plural(healthy, 'is', 'are')} on this checkout's current build ${shortHash(desiredRuntimeVersion)}.`;
-  return check('workspace-runtimes', 'Workspace runtimes', level, sentence, {
+        : `${healthy} of ${rows.length} account ${plural(rows.length, 'runtime')} ${plural(healthy, 'is', 'are')} on this checkout's current build ${shortHash(desiredRuntimeVersion)}.`;
+  return check('account-runtimes', 'Account runtimes', level, sentence, {
     at: newest || null,
     now,
     detail: {
@@ -1023,7 +865,7 @@ const GROUPS = [
 export function renderReport(report) {
   const lines = [
     `CloudChef platform — ${report.generatedAtIso.replace('T', ' ').slice(0, 16)} UTC`,
-    `read-only from control-plane D1 "${report.database}", Workers Logs, and the Workers AI catalog, via the cf CLI`,
+    `read-only from control-plane D1 "${report.database}" and Workers Logs, via the cf CLI`,
     '',
     report.headline,
   ];
@@ -1079,17 +921,12 @@ async function main(argv) {
     return 0;
   }
   const desiredRuntimeVersion = await readDesiredRuntimeVersion();
-  const pinnedBuilderModel = await readPinnedBuilderModel();
-  // One cf process at a time: concurrent ones share one OAuth login state, where one can race the
-  // other's token refresh. A failed read still lands in its own check; the next one runs regardless.
   const serially = oneAtATime();
   const report = await collectReport({
     query: (sql) => serially(() => queryProduction(sql)),
     readInvocations: ({ now }) => serially(() => readWorkerInvocations({ now })),
-    readModelCatalog: () => serially(() => readWorkersAiCatalog()),
     readContainers: () => serially(() => readWorkspaceContainers()),
     desiredRuntimeVersion,
-    pinnedBuilderModel,
   });
   console.log(argv.includes('--json') ? JSON.stringify(report, null, 2) : renderReport(report));
   return report.controlPlaneReadable ? 0 : 1;

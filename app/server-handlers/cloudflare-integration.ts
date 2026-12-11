@@ -16,7 +16,6 @@ import {
   serializeCookie,
   withinAddressRateLimit,
 } from '~/lib/.server/request-guards';
-import { WORKSPACE_HEADER } from '~/lib/cloudflare/workspace-header';
 import { canUseConnection, findMembership, isActiveAdmin } from '~/lib/cloudflare/data/organization-access.server';
 import { ensurePersonalSpace, findPersonalSpace } from '~/lib/cloudflare/data/organizations.server';
 import {
@@ -26,7 +25,6 @@ import {
   findActiveCloudflareConnection,
   findCloudflareAuthorization,
   findCloudflareConnectionForOrganization,
-  workspaceBindingConnectionId,
   runsEveryOtherSpaceInAccount,
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
@@ -39,22 +37,8 @@ import {
 } from '~/lib/.server/cloudflare/cloudflare-oauth-orchestrator';
 import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
 import { InvalidJsonBodyError, PayloadTooLargeError, readJsonBodyWithLimit } from '~/lib/bounded-body';
-import { workspaceRuntimeUpgradeAllowed } from '~/lib/.server/cloudflare/user-workspace-runtime-rollout';
-import {
-  isCurrentUserWorkspaceRuntime,
-  startUserWorkspaceRuntimeProvisioning,
-  type UserWorkspaceRuntimeProvisioningErrorCode,
-} from '~/workflows/user-workspace-runtime-provisioning';
 import { isCurrentAccountRuntime, startAccountRuntimeProvisioning } from '~/workflows/account-runtime-provisioning';
 import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
-import {
-  findUserWorkspaceRuntime,
-  recordUserWorkspaceRuntimeSession,
-  type UserWorkspaceRuntime,
-} from '~/lib/.server/cloudflare/user-workspace-runtime-repository';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
-import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
-import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
 import {
   CLOUDFLARE_AUTHORIZATION_ERROR_PARAM,
   CLOUDFLARE_AUTHORIZATION_ERROR_VALUE,
@@ -62,27 +46,14 @@ import {
   type CloudflareConnectMessage,
 } from '~/lib/cloudflare/authorization-recovery';
 
-type WorkspacePreparationFailure = {
-  code: UserWorkspaceRuntimeProvisioningErrorCode;
-  error: string;
-  upgradeUrl?: string;
-};
-
 const OAUTH_STATE_COOKIE = 'cloudchef_oauth_state';
 const OAUTH_STATE_COOKIE_MAX_AGE_SECONDS = 10 * 60;
 const OAUTH_START_RATE_LIMIT_RETRY_SECONDS = 60;
 const MAX_OAUTH_START_REQUEST_BYTES = 4 * 1024;
 const MAX_OAUTH_CALLBACK_CODE_LENGTH = 4_096;
 const MAX_OAUTH_CALLBACK_TEXT_LENGTH = 2_048;
-const RUNTIME_PROVISIONING_RETRY_HEADER = 'CloudChef-Runtime-Provisioning-Retry';
-const WORKSPACE_PLAN_REQUIRED_MESSAGE =
-  'Cloudflare Containers requires the Workers Paid plan. Enable Workers Paid in Cloudflare, then return here and try again. CloudChef does not change your plan automatically.';
-const WORKSPACE_PREPARATION_FAILED_MESSAGE =
-  'Cloudflare could not create your workspace. Check the Workers settings for this Cloudflare account, then try again.';
-const WORKSPACE_ELIGIBILITY_UNKNOWN_MESSAGE =
-  'CloudChef could not reach Cloudflare to confirm that this account can run Containers, so it did not start creating your workspace. Nothing changed in your Cloudflare account. Try again in a moment.';
 const CLOUDFLARE_REAUTHORIZATION_REQUIRED_MESSAGE =
-  'CloudChef needs updated Cloudflare permissions for this workspace. Reauthorize Cloudflare, approve the requested permissions, then try again.';
+  'CloudChef needs updated Cloudflare permissions for this account. Reauthorize Cloudflare, approve the requested permissions, then try again.';
 
 /** The answer to a request a connection can't make until its person approves CloudChef's newer Cloudflare permissions. */
 export function cloudflareReauthorizationRequired(): Response {
@@ -147,183 +118,12 @@ export async function cloudflareConnectionStatusAction({
  * The Cloudflare account the session builds in, while the person may still use it: their own active
  * connection, or an active one of an organization they are an unpaused member of.
  */
-export async function sessionConnection(
-  db: D1Database,
-  session: CloudflareAuthSession,
-): Promise<CloudflareConnection | null> {
+async function sessionConnection(db: D1Database, session: CloudflareAuthSession): Promise<CloudflareConnection | null> {
   if (!session.context) {
     return null;
   }
   const connection = await findActiveCloudflareConnection(db, session.context.connectionId);
   return connection && (await canUseConnection(db, session.user.id, connection)) ? connection : null;
-}
-
-export async function cloudflareRuntimeSessionAction({
-  request,
-  env,
-  provision = startUserWorkspaceRuntimeProvisioning,
-}: {
-  request: Request;
-  env: Env;
-  provision?: typeof startUserWorkspaceRuntimeProvisioning;
-}): Promise<Response> {
-  if (!hasSameOrigin(request)) {
-    return Response.json({ error: 'Invalid request origin.' }, { status: 403 });
-  }
-  const session = await getAuthSession(env, request);
-  if (!session) {
-    return Response.json({ error: 'Cloudflare authentication required.' }, { status: 401 });
-  }
-  const connection = await sessionConnection(env.DB, session);
-  if (!connection) {
-    return Response.json({ error: 'Connect Cloudflare before opening a project.' }, { status: 409 });
-  }
-  // The tab opened in another account than the session now uses (switched in another tab): it reloads
-  // rather than send its work into an account it isn't showing.
-  const expected = request.headers.get(WORKSPACE_HEADER);
-  if (expected && expected !== connection.id) {
-    return Response.json(
-      { code: 'workspace_switched', error: 'You switched accounts in another tab.' },
-      { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
-    );
-  }
-  if (!env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY) {
-    return Response.json({ error: 'Runtime authorization is unavailable.' }, { status: 503 });
-  }
-  if (missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0) {
-    return cloudflareReauthorizationRequired();
-  }
-  const found = await findUserWorkspaceRuntime(env.DB, session.user.id, connection.id);
-  const usable = usableWorkspaceRuntime(found, connection);
-  const provisioning = {
-    env,
-    userId: session.user.id,
-    connectionId: connection.id,
-    connectionGeneration: connection.generation,
-    retry: request.headers.get(RUNTIME_PROVISIONING_RETRY_HEADER) === '1',
-    isReady: async () =>
-      isCurrentWorkspaceRuntime(await findUserWorkspaceRuntime(env.DB, session.user.id, connection.id), connection),
-  };
-  if (!usable) {
-    try {
-      const started = await provision(provisioning);
-      if (started.status === 'error') {
-        return workspaceProvisioningFailureResponse(started.errorCode, started.upgradeUrl);
-      }
-    } catch (error) {
-      console.error('Unable to submit the workspace provisioning Workflow', error);
-      return workspaceProvisioningFailureResponse('workspace_preparation_failed', null);
-    }
-    return Response.json(
-      {
-        code: 'workspace_preparing',
-        error: 'CloudChef is still preparing your workspace.',
-        // An existing workspace is being upgraded to this CloudChef release, not set up for the first time.
-        upgrading: found !== null,
-      },
-      {
-        status: 409,
-        headers: {
-          'Cache-Control': 'private, no-store',
-        },
-      },
-    );
-  }
-  const { runtime, upgradePending } = usable;
-  // During a canary only the named people's runtimes are upgraded; everyone else's keeps serving as it is.
-  if (upgradePending && workspaceRuntimeUpgradeAllowed(env, session.user.id)) {
-    // The runtime is from an earlier release but speaks this one's protocol: the browser keeps working
-    // with it while the upgrade waits, in the background, for a moment nothing is running in it.
-    await provision(provisioning).then(
-      (started) => {
-        if (started.status === 'error') {
-          console.warn({ event: 'runtime_upgrade_unavailable', errorCode: started.errorCode });
-        }
-      },
-      (error: Error) => console.error('Unable to submit the workspace upgrade Workflow', error.message),
-    );
-  }
-  await recordUserWorkspaceRuntimeSession(env.DB, { userId: session.user.id, connectionId: connection.id });
-  const secret = await deriveUserWorkspaceRuntimeSecret({
-    encryptionKeyBase64: env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY,
-    userId: session.user.id,
-    accountId: connection.accountId,
-    connectionGeneration: connection.generation,
-    organizationConnectionId: workspaceBindingConnectionId(connection, session.user.id),
-  });
-  // The control plane owns the browser/server join key. Minting it here and
-  // logging it beside this grant lets an incident responder line up opted-in
-  // browser funnel events with the request that issued the runtime session,
-  // without the browser's journey ID ever reaching the server as an identifier.
-  const correlationId = crypto.randomUUID();
-  console.info({
-    event: 'runtime_session_issued',
-    correlationId,
-    connectionGeneration: connection.generation,
-    runtimeVersion: runtime.runtimeVersion,
-    upgradePending,
-  });
-  const capability = await mintRuntimeCapability({
-    secret,
-    subject: session.user.id,
-    origin: new URL(request.url).origin,
-  });
-  return Response.json(
-    { endpoint: runtime.endpoint, ...capability, correlationId },
-    { headers: { 'Cache-Control': 'private, no-store' } },
-  );
-}
-
-function workspaceProvisioningFailureResponse(
-  code: UserWorkspaceRuntimeProvisioningErrorCode,
-  upgradeUrl: string | null,
-): Response {
-  if (code === 'workspace_eligibility_unknown') {
-    return Response.json(
-      { code, error: WORKSPACE_ELIGIBILITY_UNKNOWN_MESSAGE },
-      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
-    );
-  }
-  const body: WorkspacePreparationFailure = {
-    code,
-    error: code === 'workspace_plan_required' ? WORKSPACE_PLAN_REQUIRED_MESSAGE : WORKSPACE_PREPARATION_FAILED_MESSAGE,
-  };
-  if (code === 'workspace_plan_required' && upgradeUrl) {
-    body.upgradeUrl = upgradeUrl;
-  }
-  return Response.json(body, { status: 502, headers: { 'Cache-Control': 'private, no-store' } });
-}
-
-/**
- * The runtime a session can be issued for: the current one, or one from an earlier release that serves
- * this connection generation and speaks this release's protocol, whose upgrade then waits for a safe
- * moment. A runtime for another connection generation holds a secret that no longer authenticates, and
- * one that speaks another protocol cannot serve this release's browser: both are prepared again first.
- */
-export function usableWorkspaceRuntime(
-  runtime: UserWorkspaceRuntime | null,
-  connection: CloudflareConnection,
-): { runtime: UserWorkspaceRuntime; upgradePending: boolean } | null {
-  if (
-    runtime === null ||
-    runtime.connectionId !== connection.id ||
-    runtime.connectionGeneration !== connection.generation
-  ) {
-    return null;
-  }
-  if (isCurrentWorkspaceRuntime(runtime, connection)) {
-    return { runtime, upgradePending: false };
-  }
-  return runtime.protocolVersion === USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION ? { runtime, upgradePending: true } : null;
-}
-
-function isCurrentWorkspaceRuntime(runtime: UserWorkspaceRuntime | null, connection: CloudflareConnection): boolean {
-  return (
-    runtime !== null &&
-    runtime.connectionId === connection.id &&
-    runtime.connectionGeneration === connection.generation &&
-    isCurrentUserWorkspaceRuntime(runtime)
-  );
 }
 
 export async function startCloudflareConnectionAction(args: {
@@ -415,7 +215,7 @@ export async function completeCloudflareConnectionAction(args: {
   request: Request;
   env: Env;
   orchestrator?: Pick<CloudflareOAuthOrchestrator, 'completeConnection'>;
-  provision?: typeof startUserWorkspaceRuntimeProvisioning;
+  provisionAccountRuntime?: typeof startAccountRuntimeProvisioning;
 }): Promise<Response> {
   let returnTo: string | null = null;
   try {
@@ -579,10 +379,10 @@ export async function completeCloudflareConnectionAction(args: {
       .bind(connectedSpaceId, sessionId)
       .run();
     await settleOAuthState(args.env.DB, state, 'completed', userId);
-    await prepareWorkspacesAfterConnecting(
+    await prepareAccountRuntimeAfterConnecting(
       args.env,
       connectedSpaceId,
-      args.provision ?? startUserWorkspaceRuntimeProvisioning,
+      args.provisionAccountRuntime ?? startAccountRuntimeProvisioning,
     );
     const headers = new Headers({
       Location: new URL(
@@ -613,35 +413,32 @@ export async function completeCloudflareConnectionAction(args: {
   }
 }
 
-/**
- * Starts preparing workspaces in a space as soon as its connection is saved, in the background, so each one's
- * first start (installing the container's tools and saving them as its snapshot, a few minutes) is done before
- * anyone opens a project: every member's who may use it.
- */
-async function prepareWorkspacesAfterConnecting(
+/** Starts preparing the space's single account runtime right after connecting Cloudflare. */
+async function prepareAccountRuntimeAfterConnecting(
   env: Env,
   orgId: string,
-  provision: typeof startUserWorkspaceRuntimeProvisioning,
+  provision: typeof startAccountRuntimeProvisioning,
 ): Promise<void> {
   try {
     const connection = await findCloudflareConnectionForOrganization(env.DB, orgId);
     if (!connection) {
       return;
     }
-    await prepareAccountRuntimeInBackground(env, connection);
-    for (const userId of await listOrganizationMemberIds(env.DB, orgId)) {
-      await prepareWorkspaceInBackground(env, userId, connection, provision);
-    }
+    await prepareAccountRuntimeInBackground(env, connection, provision);
   } catch (error) {
     console.warn({
-      event: 'workspace_preparation_after_connect_failed',
+      event: 'account_runtime_preparation_after_connect_failed',
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 }
 
 /** Starts preparing the connected account's single thin runtime in the background if missing or outdated. */
-export async function prepareAccountRuntimeInBackground(env: Env, connection: CloudflareConnection): Promise<void> {
+export async function prepareAccountRuntimeInBackground(
+  env: Env,
+  connection: CloudflareConnection,
+  provision: typeof startAccountRuntimeProvisioning = startAccountRuntimeProvisioning,
+): Promise<void> {
   try {
     if (
       connection.status !== 'active' ||
@@ -654,7 +451,7 @@ export async function prepareAccountRuntimeInBackground(env: Env, connection: Cl
     if (existing && existing.connectionGeneration === connection.generation && isCurrentAccountRuntime(existing)) {
       return;
     }
-    const started = await startAccountRuntimeProvisioning({
+    const started = await provision({
       env,
       connectionId: connection.id,
       connectionGeneration: connection.generation,
@@ -674,53 +471,6 @@ export async function prepareAccountRuntimeInBackground(env: Env, connection: Cl
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
-}
-
-/**
- * Starts preparing `userId`'s workspace in `connection`'s account, unless it is ready already or they may not use
- * it. Opening a project later finds the same Workflow. A failure is only logged: the first session request
- * starts or reports it as before.
- */
-export async function prepareWorkspaceInBackground(
-  env: Env,
-  userId: string,
-  connection: CloudflareConnection,
-  provision: typeof startUserWorkspaceRuntimeProvisioning = startUserWorkspaceRuntimeProvisioning,
-): Promise<void> {
-  try {
-    if (
-      connection.status !== 'active' ||
-      missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0 ||
-      !(await canUseConnection(env.DB, userId, connection)) ||
-      isCurrentWorkspaceRuntime(await findUserWorkspaceRuntime(env.DB, userId, connection.id), connection)
-    ) {
-      return;
-    }
-    const started = await provision({
-      env,
-      userId,
-      connectionId: connection.id,
-      connectionGeneration: connection.generation,
-      isReady: async () =>
-        isCurrentWorkspaceRuntime(await findUserWorkspaceRuntime(env.DB, userId, connection.id), connection),
-    });
-    if (started.status === 'error') {
-      console.warn({ event: 'workspace_preparation_in_background_unavailable', errorCode: started.errorCode });
-    }
-  } catch (error) {
-    console.warn({
-      event: 'workspace_preparation_in_background_failed',
-      message: error instanceof Error ? error.message : 'Unknown error',
-    });
-  }
-}
-
-async function listOrganizationMemberIds(db: D1Database, orgId: string): Promise<string[]> {
-  const { results } = await db
-    .prepare('SELECT user_id FROM organization_members WHERE org_id = ? ORDER BY joined_at')
-    .bind(orgId)
-    .all<{ user_id: string }>();
-  return results.map((row) => row.user_id);
 }
 
 /** The active admin of the team `orgId` who is connecting it; refuses anyone else. */

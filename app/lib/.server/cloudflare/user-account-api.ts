@@ -14,11 +14,26 @@ import {
   DEPLOYMENT_PREVIEW_URLS_ENABLED,
   DEPLOYMENT_SECURITY_CLEANUP_CRON,
 } from './deployment-runtime-policy';
-import { WORKSPACE_CONTAINER_SCHEDULING_POLICY } from './user-workspace-image';
-import { CLOUDCHEF_CONTROL_PLANE_ENDPOINT, USER_WORKSPACE_RUNTIME_GC_CRON } from './user-workspace-runtime-policy';
+import { ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY } from './account-runtime-image';
 import { bytesToBase64, sha256Hex } from '~/lib/hex-digest';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '~/lib/bounded-body';
-import { isRecord } from 'cloudchef-agent/utils/isRecord';
+
+const CLOUDCHEF_CONTROL_PLANE_ENDPOINT = 'https://cloudchef.build';
+
+const plainObjectSchema = z.looseObject({});
+const containersEntitledSchema = z.looseObject({
+  success: z.literal(true),
+  result: z.looseObject({ limits: plainObjectSchema }),
+});
+const r2ObjectSchema = z.looseObject({ key: z.string().min(1).max(1_024) });
+const cloudflareErrorPayloadSchema = z.looseObject({
+  message: z.string().min(1).optional(),
+  error: z.string().min(1).optional(),
+  errors: z.array(z.looseObject({ message: z.string().min(1).optional() })).optional(),
+});
+const singleAssetUploadClaimsSchema = z.looseObject({
+  wrangler_single_asset_uploads: z.unknown().optional(),
+});
 
 const API_ROOT = 'https://api.cloudflare.com/client/v4';
 const CLOUDFLARE_API_TIMEOUT_MS = 30_000;
@@ -186,7 +201,7 @@ const containerApplicationSchema = z.looseObject({
 const createdContainerApplicationSchema = z.looseObject({
   name: z.string().min(1),
   durable_objects: z.looseObject({ namespace_id: z.string().min(1) }),
-  scheduling_policy: z.literal(WORKSPACE_CONTAINER_SCHEDULING_POLICY).optional(),
+  scheduling_policy: z.literal(ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY).optional(),
 });
 
 /** An AI Gateway's settings as Cloudflare returns them, each kept so an update can write it back. */
@@ -981,7 +996,7 @@ export class UserCloudflareAccountApi {
     }
     const payload = await readBoundedJson<CloudflareEnvelope<unknown>>(response).catch(() => null);
     if (response.ok) {
-      if (payload?.success === true && isRecord(payload.result) && isRecord(payload.result.limits)) {
+      if (containersEntitledSchema.safeParse(payload).success) {
         return { status: 'entitled' };
       }
       return {
@@ -1151,111 +1166,6 @@ export class UserCloudflareAccountApi {
     return result.subdomain;
   }
 
-  async deployWorkspaceRuntimeWorker(args: {
-    workerName: string;
-    source: string;
-    controlPlaneSecret: string;
-    runtimeVersion: string;
-    databaseId: string;
-    userId: string;
-    connectionId: string;
-    connectionGeneration: number;
-    endpoint: string;
-    /** An organization's account, shared with the other members' workspaces. */
-    sharedAccount: boolean;
-  }): Promise<{ namespaceId: string; builderNamespaceId: string }> {
-    requireWorkerName(args.workerName);
-    if (!/^[a-f0-9]{64}$/.test(args.runtimeVersion) || args.controlPlaneSecret.length < 32) {
-      throw new CloudflareAccountApiError('The workspace runtime identity is invalid.');
-    }
-    if (!args.userId) {
-      throw new CloudflareAccountApiError('Workspace runtime credentials are required.');
-    }
-    const metadata = {
-      main_module: 'workspace-runtime.mjs',
-      compatibility_date: '2026-07-27',
-      compatibility_flags: ['nodejs_compat'],
-      containers: [{ class_name: 'ProjectWorkspace' }, { class_name: 'ProjectBuilder' }],
-      bindings: [
-        { type: 'durable_object_namespace', name: 'PROJECT_WORKSPACE', class_name: 'ProjectWorkspace' },
-        // Builds and deploys each project CloudChef deploys itself, in a container of its own.
-        { type: 'durable_object_namespace', name: 'PROJECT_BUILDER', class_name: 'ProjectBuilder' },
-        { type: 'durable_object_namespace', name: 'ConversationAgent', class_name: 'ConversationAgent' },
-        { type: 'd1', name: 'DB', id: args.databaseId },
-        { type: 'ai', name: 'AI' },
-        // Pictures of the account's own sites for their project cards (project-thumbnails.server.ts).
-        { type: 'browser', name: 'BROWSER' },
-        // Every project's code and history, in this account's `cloudchef` namespace (created on first use).
-        { type: 'artifacts', name: 'ARTIFACTS', namespace: 'cloudchef' },
-        { type: 'secret_text', name: 'CONTROL_PLANE_SECRET', text: args.controlPlaneSecret },
-        { type: 'plain_text', name: 'CLOUDFLARE_ACCOUNT_ID', text: this.accountId },
-        { type: 'plain_text', name: 'CLOUDCHEF_USER_ID', text: args.userId },
-        { type: 'plain_text', name: 'CLOUDCHEF_CONNECTION_ID', text: args.connectionId },
-        {
-          type: 'plain_text',
-          name: 'CLOUDCHEF_CONNECTION_GENERATION',
-          text: String(args.connectionGeneration),
-        },
-        { type: 'plain_text', name: 'CLOUDCHEF_USER_RUNTIME_ENDPOINT', text: args.endpoint },
-        { type: 'plain_text', name: 'CLOUDCHEF_CONTROL_PLANE_ENDPOINT', text: CLOUDCHEF_CONTROL_PLANE_ENDPOINT },
-        { type: 'plain_text', name: 'CLOUDCHEF_USER_RUNTIME', text: '1' },
-        { type: 'plain_text', name: 'CLOUDCHEF_SHARED_ACCOUNT', text: args.sharedAccount ? '1' : '0' },
-        { type: 'plain_text', name: 'CLOUDCHEF_RUNTIME_VERSION', text: args.runtimeVersion },
-      ],
-      exports: {
-        ProjectWorkspace: {
-          type: 'durable-object',
-          storage: 'sqlite',
-        },
-        ConversationAgent: {
-          type: 'durable-object',
-          storage: 'sqlite',
-        },
-        // The class's name until 2026-10-28: renaming keeps every conversation's stored messages, now ConversationAgent's.
-        BuilderAgent: {
-          type: 'durable-object',
-          state: 'renamed',
-          renamed_to: 'ConversationAgent',
-        },
-        ProjectBuilder: {
-          type: 'durable-object',
-          storage: 'sqlite',
-        },
-      },
-      observability: { enabled: true, logs: { enabled: true, head_sampling_rate: 0.6 } },
-      annotations: {
-        'workers/message': `CloudChef user-owned workspace runtime ${args.runtimeVersion.slice(0, 12)}`,
-        'workers/tag': args.runtimeVersion.slice(0, 64),
-      },
-    };
-    const form = new FormData();
-    form.set('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-    form.set(
-      'workspace-runtime.mjs',
-      new Blob([args.source], { type: 'application/javascript+module' }),
-      'workspace-runtime.mjs',
-    );
-    await this.uploadWorkerDirectly(args.workerName, form);
-    const namespaces = await this.call<DurableObjectNamespaceReadback[]>(
-      '/workers/durable_objects/namespaces?per_page=1000',
-      { method: 'GET' },
-    );
-    const namespaceOf = (className: string) =>
-      namespaces.find(
-        (candidate) =>
-          candidate.script === args.workerName &&
-          candidate.class === className &&
-          candidate.use_sqlite === true &&
-          candidate.id,
-      )?.id;
-    const namespaceId = namespaceOf('ProjectWorkspace');
-    const builderNamespaceId = namespaceOf('ProjectBuilder');
-    if (!namespaceId || !builderNamespaceId) {
-      throw new CloudflareAccountApiError('Cloudflare did not provision the workspace runtime’s namespaces.');
-    }
-    return { namespaceId, builderNamespaceId };
-  }
-
   /**
    * Deploy the thin per-account runtime Worker (`cloudchef-account-<hash>`): Artifacts + ProjectBuilder
    * container DO + singleton AccountCoordinator SQLite DO, with zero D1 databases or AI bindings.
@@ -1397,7 +1307,7 @@ export class UserCloudflareAccountApi {
         'The workspace container name is already attached to a different Durable Object namespace.',
       );
     }
-    if (existing?.scheduling_policy === WORKSPACE_CONTAINER_SCHEDULING_POLICY) {
+    if (existing?.scheduling_policy === ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY) {
       return;
     }
     if (existing) {
@@ -1410,7 +1320,7 @@ export class UserCloudflareAccountApi {
         method: 'POST',
         body: JSON.stringify({
           name: args.applicationName,
-          scheduling_policy: WORKSPACE_CONTAINER_SCHEDULING_POLICY,
+          scheduling_policy: ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY,
           durable_objects: { namespace_id: args.namespaceId },
           observability: { logs: { enabled: true } },
         }),
@@ -1556,11 +1466,6 @@ export class UserCloudflareAccountApi {
     requireServedWorkerSubdomain(await this.call<WorkerSubdomainState>(path, { method: 'GET' }));
   }
 
-  /** Replace every trigger with CloudChef's single deterministic runtime-GC schedule. */
-  async configureWorkspaceRuntimeGcSchedule(workerName: string): Promise<void> {
-    await this.replaceWorkerSchedules(workerName, [USER_WORKSPACE_RUNTIME_GC_CRON]);
-  }
-
   private async call<T>(path: string, init: RequestInit): Promise<T> {
     const result = await this.callOptional<T>(path, init);
     if (result === null) {
@@ -1581,10 +1486,11 @@ export class UserCloudflareAccountApi {
       throw new CloudflareAccountApiError('Cloudflare returned an invalid R2 object list.');
     }
     return listed.map((value) => {
-      if (!isRecord(value) || typeof value.key !== 'string' || value.key.length === 0 || value.key.length > 1_024) {
+      const parsed = r2ObjectSchema.safeParse(value);
+      if (!parsed.success) {
         throw new CloudflareAccountApiError('Cloudflare returned an invalid R2 object list.');
       }
-      return value.key;
+      return parsed.data.key;
     });
   }
 
@@ -1844,7 +1750,13 @@ function requireCloudflareResourceName(name: string): void {
 }
 
 function d1ResultsContain(results: D1QueryResult[], predicate: (row: Record<string, unknown>) => boolean): boolean {
-  return results.some((result) => result.results?.some((row) => isRecord(row) && predicate(row)) === true);
+  return results.some(
+    (result) =>
+      result.results?.some((row) => {
+        const parsed = plainObjectSchema.safeParse(row);
+        return parsed.success && predicate(parsed.data);
+      }) === true,
+  );
 }
 
 function d1MigrationReceipt(results: D1QueryResult[], name: string): { name: string; digest: string | null } | null {
@@ -1860,22 +1772,17 @@ function d1MigrationReceipt(results: D1QueryResult[], name: string): { name: str
 }
 
 function cloudflareErrorMessage(value: unknown): string | undefined {
-  if (!isRecord(value)) {
+  const parsed = cloudflareErrorPayloadSchema.safeParse(value);
+  if (!parsed.success) {
     return undefined;
   }
-  for (const key of ['message', 'error'] as const) {
-    if (typeof value[key] === 'string' && value[key].length > 0) {
-      return value[key];
-    }
+  if (parsed.data.message) {
+    return parsed.data.message;
   }
-  if (Array.isArray(value.errors)) {
-    for (const error of value.errors) {
-      if (isRecord(error) && typeof error.message === 'string' && error.message.length > 0) {
-        return error.message;
-      }
-    }
+  if (parsed.data.error) {
+    return parsed.data.error;
   }
-  return undefined;
+  return parsed.data.errors?.find((error) => error.message)?.message;
 }
 
 async function parseCloudflareEnvelope<T>(response: Response): Promise<T> {
@@ -1940,10 +1847,11 @@ function hasSingleAssetUploadProtocol(jwt: string): boolean {
   } catch {
     throw new CloudflareAccountApiError('Cloudflare returned an invalid current asset upload identity.');
   }
-  if (!isRecord(claims)) {
+  const parsed = singleAssetUploadClaimsSchema.safeParse(claims);
+  if (!parsed.success) {
     throw new CloudflareAccountApiError('Cloudflare returned an invalid current asset upload identity.');
   }
-  return claims.wrangler_single_asset_uploads === true;
+  return parsed.data.wrangler_single_asset_uploads === true;
 }
 
 function requireExactDeploymentVersion(

@@ -1,8 +1,12 @@
-import { atom } from 'nanostores';
 import type { toast as SonnerToast } from 'sonner';
+import { createAtom, useAtom } from './observable';
 
 /** Flipped true the first time a lazy toast fires so public pages never load `sonner` on initial paint. */
-export const toasterRequestedStore = atom(false);
+const toasterRequestedStore = createAtom(false);
+
+export function useToasterRequested(): boolean {
+  return useAtom(toasterRequestedStore);
+}
 
 let readyResolve: (() => void) | null = null;
 let readyPromise: Promise<void> | null = null;

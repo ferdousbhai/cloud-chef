@@ -6,9 +6,7 @@ import { buttonClassNames } from '~/components/ui/primitives/Button';
 import { TextInput } from '@ui/TextInput';
 import { ACCOUNT_DELETION_CONFIRMATION, accountExportSectionLabel } from '~/lib/account-data';
 import { authClient } from '~/lib/auth-client';
-import { resetUserRuntimeSession } from '~/lib/cloudflare/runtime-session';
-import { queryClient } from '~/lib/stores/reactQueryClient';
-import { forgetReauthenticatingUser, reauthenticationSwitchedAccount } from '~/lib/stores/reauthentication';
+import { forgetReauthenticatingUser, reauthenticationSwitchedAccount } from '~/lib/reauthentication';
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { errorFeedback, FeedbackLine } from './Feedback';
 import { SettingsCard } from './SettingsLayout';
@@ -88,8 +86,6 @@ export function AccountDataCard() {
         accountDeletionSchema,
         'Unable to delete.',
       );
-      queryClient.clear();
-      resetUserRuntimeSession();
       setRevoked(deleted.cloudflareAuthorizationRevoked ?? null);
       setWorkspacesLeftIn(deleted.workspacesLeftIn ?? []);
       setKept(deleted.cloudflareAuthorizationsKept ?? []);

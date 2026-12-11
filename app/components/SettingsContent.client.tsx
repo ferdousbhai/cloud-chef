@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouterState } from '@tanstack/react-router';
-import { ArrowLeftIcon, AvatarIcon, IdCardIcon, LockClosedIcon, MagicWandIcon } from '@radix-ui/react-icons';
+import { ArrowLeftIcon, AvatarIcon, IdCardIcon, LockClosedIcon } from '@radix-ui/react-icons';
 import { ProfileCard } from '~/components/settings/ProfileCard';
 import { AppearanceCard } from '~/components/settings/AppearanceCard';
 import { Toaster } from '~/components/ui/Toaster';
@@ -9,18 +9,15 @@ import { BrandLink } from '~/components/BrandLink';
 import { CloudflareCard } from '~/components/settings/CloudflareCard.client';
 import { AccountDataCard } from '~/components/settings/AccountDataCard.client';
 import { CommandLineCard } from '~/components/settings/CommandLineCard.client';
-import { AiRequestLogsCard } from '~/components/settings/AiRequestLogsCard.client';
-import { ModelsCard } from '~/components/settings/ModelsCard.client';
 import { OrganizationsCard } from '~/components/settings/OrganizationsCard.client';
 import { TrustFooter } from '~/components/trust/TrustLinks';
 import { classNames } from '~/utils/classNames';
 
-type Tab = 'account' | 'teams' | 'models' | 'data';
+type Tab = 'account' | 'teams' | 'data';
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'account', label: 'Account', icon: <IdCardIcon aria-hidden /> },
   { id: 'teams', label: 'People', icon: <AvatarIcon aria-hidden /> },
-  { id: 'models', label: 'Models', icon: <MagicWandIcon aria-hidden /> },
   { id: 'data', label: 'Privacy & data', icon: <LockClosedIcon aria-hidden /> },
 ];
 
@@ -33,10 +30,8 @@ const TAB_FOR_HASH = {
   appearance: 'account',
   teams: 'teams',
   organizations: 'teams',
-  models: 'models',
   data: 'data',
   'your-data': 'data',
-  'ai-request-logs': 'data',
 } satisfies Record<string, Tab>;
 
 /** The tab the address names; Settings renders in the browser only, so the address is there. */
@@ -46,7 +41,6 @@ function tabFromLocation(): Tab | null {
   if (hashTab) {
     return hashTab;
   }
-  // A return from GitHub has something to say about a team.
   return new URL(window.location.href).searchParams.has('github_message') ? 'teams' : null;
 }
 
@@ -55,7 +49,6 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
   const routerHash = useRouterState({ select: (state) => state.location.hash });
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>());
 
-  // A link followed while Settings is open (the model picker's, a team deleted) picks its tab.
   useEffect(() => {
     const follow = () => {
       const linked = tabFromLocation();
@@ -70,7 +63,6 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
 
   const choose = (next: Tab, focus = false) => {
     setTab(next);
-    // The address names the tab, so a reload or a shared link opens it again.
     const url = new URL(window.location.href);
     url.hash = next;
     window.history.replaceState(window.history.state, '', url);
@@ -114,8 +106,8 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
         <nav className="app-page-nav mb-6!" aria-label="Settings navigation">
           <BrandLink />
           <LinkButton to="/" variant="neutral" size="sm" icon={<ArrowLeftIcon aria-hidden />}>
-            <span className="sm:hidden">Builder</span>
-            <span className="hidden sm:inline">Back to builder</span>
+            <span className="sm:hidden">Home</span>
+            <span className="hidden sm:inline">Back to projects</span>
           </LinkButton>
         </nav>
 
@@ -148,8 +140,6 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
           </div>
 
           <div className="min-w-0">
-            {/* Every panel stays mounted, so each card loads once and a return from Cloudflare or
-                GitHub is read whichever tab is open. */}
             {panel(
               'account',
               <>
@@ -160,14 +150,7 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
               </>,
             )}
             {panel('teams', <OrganizationsCard />)}
-            {panel('models', <ModelsCard />)}
-            {panel(
-              'data',
-              <>
-                <AiRequestLogsCard />
-                <AccountDataCard />
-              </>,
-            )}
+            {panel('data', <AccountDataCard />)}
           </div>
         </div>
       </div>

@@ -592,7 +592,21 @@ export async function openProject<T extends z.infer<typeof projectSchema>>(
   return { project, body, connection, identity, credentialHandle };
 }
 
-const INVALID_REQUEST = 'Invalid workspace runtime project request.';
+const INVALID_REQUEST = 'Invalid account runtime project request.';
+
+/** `POST /api/cloudflare/runtime-projects/member`: the actor's name and email for git commits made in their name. */
+export async function runtimeMemberAction(args: { request: Request; env: Env }): Promise<Response> {
+  const authenticated = await readAuthenticatedRuntimeRequest(args.env, args.request, z.strictObject({}), {
+    maxBytes: 1024,
+    label: 'Account runtime member request',
+    invalid: INVALID_REQUEST,
+  });
+  if (authenticated instanceof Response) {
+    return authenticated;
+  }
+  const member = await memberIdentity(args.env.DB, authenticated.identity.userId);
+  return json({ member }, 200);
+}
 
 /** A JSON answer to the runtime. */
 export function json<Answer>(body: Answer, status: number): Response {

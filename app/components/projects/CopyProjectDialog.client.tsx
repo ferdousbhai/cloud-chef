@@ -18,8 +18,8 @@ export function CopyProjectDialog({
   onClose,
 }: {
   project: { id: string; name: string };
-  /** Opens the copy's chat. */
-  onOpenProject: (initialId: string) => void;
+  /** Opens the new copy's project page (`/<owner>/<slug>`), or home if unnamed. */
+  onOpenProject: (fullName: string | null) => void;
   onClose: () => void;
 }) {
   const session = authClient.useSession().data;
@@ -34,7 +34,7 @@ export function CopyProjectDialog({
     setCopying(true);
     try {
       const copy = await copyProject(project.id, name.trim() || project.name);
-      onOpenProject(copy.initialId);
+      onOpenProject(copy.fullName);
     } catch (cause) {
       setError(messageOf(cause, 'The copy could not be made. Try again.'));
       setCopying(false);

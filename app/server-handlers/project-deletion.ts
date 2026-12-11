@@ -15,7 +15,7 @@ import { deleteProjectRecord, requireManagedProject, type Project } from '~/lib/
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { projectWorkerNames } from '~/lib/cloudflare/data/project-deployments.server';
 import { cloudflareReauthorizationRequired } from './cloudflare-integration';
-import { accountRuntimeFor, runtimeFor } from './command-line';
+import { accountRuntimeFor } from './command-line';
 import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
 import { json } from './runtime-projects';
 import { signedIn } from './signed-in';
@@ -25,13 +25,7 @@ type OpenDeletionAccountApi = (
   connection: Pick<CloudflareConnection, 'accountId' | 'credentialHandle'>,
 ) => Promise<ProjectDeletionApi>;
 
-/**
- * Removes every workspace of a project from the runtimes of the people who work in its account, so none is left
- * that can't open a project that no longer exists.
- */
-export type RemoveProjectWorkspaces = (args: { request: Request; env: Env; project: Project }) => Promise<void>;
-
-/** Deletes a project's repository in its account: through the deleting person's runtime, which holds Artifacts. */
+/** Deletes a project's repository in its account: through the account runtime, which holds Artifacts. */
 export type DeleteProjectRepository = (args: {
   request: Request;
   env: Env;
@@ -109,13 +103,11 @@ export function deleteProjectAction({
   env,
   openAccount = openConnectionAccountApi,
   deleteRepository = deleteRepositoryThroughRuntime,
-  removeWorkspaces = removeWorkspacesThroughRuntimes,
 }: {
   request: Request;
   env: Env;
   openAccount?: OpenDeletionAccountApi;
   deleteRepository?: DeleteProjectRepository;
-  removeWorkspaces?: RemoveProjectWorkspaces;
 }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, deleteSchema, 'Choose a project.');
@@ -135,7 +127,7 @@ export function deleteProjectAction({
         api,
         plan,
         () => deleteRepository({ request, env, userId: session.user.id, project }),
-        () => removeWorkspaces({ request, env, project }),
+        async () => undefined,
       );
       if (result.failed) {
         return Response.json(
@@ -177,41 +169,6 @@ const deleteRepositoryThroughRuntime: DeleteProjectRepository = async ({ request
     throw new Error(refusal.data?.error ?? 'Try again.');
   }
   await answer.body?.cancel();
-};
-
-/**
- * Asks the runtime of each person with one in the project's account to remove their workspace of it. Someone who
- * may no longer use the account, or whose runtime isn't ready, is skipped: that runtime removes its workspace of the
- * project itself on its next maintenance sweep once the project's record is gone (`sweepDeletedProjectWorkspaces`),
- * and until then opening it says the project was deleted. A runtime that is ready and refuses stops the deletion,
- * which deleting again finishes.
- */
-const removeWorkspacesThroughRuntimes: RemoveProjectWorkspaces = async ({ request, env, project }) => {
-  const { results } = await env.DB.prepare(
-    `SELECT user_id FROM user_computer_runtimes WHERE connection_id = ? AND status = 'ready' ORDER BY user_id`,
-  )
-    .bind(project.connectionId)
-    .all<{ user_id: string }>();
-  for (const { user_id: userId } of results) {
-    const runtime = await runtimeFor(request, env, userId, project.connectionId);
-    if ('refusal' in runtime) {
-      continue;
-    }
-    const answer = await fetch(new URL('/v1/projects/remove-workspace', runtime.endpoint), {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${runtime.token}`,
-        origin: publicOrigin(request),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ orgProjectId: project.id }),
-    });
-    if (!answer.ok) {
-      const refusal = z.object({ error: z.string() }).safeParse(await answer.json().catch(() => null));
-      throw new Error(refusal.data?.error ?? 'A workspace couldn’t be reached. Try again.');
-    }
-    await answer.body?.cancel();
-  }
 };
 
 const deletableSchema = z.object({ orgProjectId: z.string().uuid() }).strict();

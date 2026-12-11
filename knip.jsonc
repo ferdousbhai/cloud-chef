@@ -6,45 +6,19 @@
     ".": {
       "entry": [
         "app/router.tsx",
-        // The Worker entrypoint and its config, both read by cf and the Cloudflare Vite plugin.
         "app/server.ts",
         "cloudflare.config.ts",
-        // Test entrypoints are explicit because the repository has separate
-        // Node/jsdom and workerd Vitest configurations.
         "**/*.test.{ts,tsx}",
         "**/*.spec.{ts,tsx}",
         "tests/workerd/**/*.integration.ts",
-        "tests/conversation-agent/**/*.integration.ts",
         "tests/workerd/server-dependencies.stub.ts",
-        // The Worker of the pi-durable workerd test and its config, which vitest.workerd.config.ts names by path.
-        "tests/workerd/pi/worker.ts",
-        "tests/workerd/pi/cloudflare.config.ts",
-        // Child processes invoked by the canonical generated-artifact command.
-        "make-bootstrap-snapshot.js",
-        "scripts/build-user-workspace-runtime.mjs",
         "scripts/build-account-runtime.mjs",
-        // Child process spawned by `pnpm run validate` (scripts/validate.mjs) for each template profile.
         "scripts/verify-template.mjs",
       ],
       "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}!"],
-      "ignore": [
-        "template/**",
-        "app/test/cloudflare-workers-shim.ts",
-        // Reached only through vitest.conversation-agent.config.ts's `cloudflare:email` alias.
-        "tests/conversation-agent/cloudflare-email-shim.ts",
-        // Lint input for the anti-slop plugin's fixture tests (test:lint-rules), never imported.
-        "tools/oxlint/anti-slop/tests/fixtures/**",
-      ],
-    },
-    "cloudchef-agent": {
-      "entry": ["**/*.test.ts"],
-      "project": ["**/*.{ts,mts}"],
+      "ignore": ["template/**", "app/test/cloudflare-workers-shim.ts", "tools/oxlint/anti-slop/tests/fixtures/**"],
     },
     "account-runtime": {
-      "entry": ["src/index.ts", "src/**/*.test.ts"],
-      "project": ["src/**/*.ts"],
-    },
-    "user-workspace-runtime": {
       "entry": ["src/index.ts", "src/**/*.test.ts"],
       "project": ["src/**/*.ts"],
     },
@@ -56,10 +30,6 @@
 
   // A system tool the CLI spec runs only where it is installed; it isn't an npm package.
   "ignoreBinaries": ["shellcheck"],
-
-  "ignoreDependencies": [
-    // satisfies the Cloudflare Agents decorator transform peer dependency
-    "@babel/core",
-    "@babel/plugin-proposal-decorators",
-  ],
+  // Used by scripts/verify-template.mjs to typecheck generated projects until template/ is retired.
+  "ignoreDependencies": ["@cloudflare/workers-types"],
 }

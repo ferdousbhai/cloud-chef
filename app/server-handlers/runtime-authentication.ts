@@ -4,11 +4,9 @@ import { canUseConnection } from '~/lib/cloudflare/data/organization-access.serv
 import { constantTimeEqual } from '~/lib/constant-time-equal';
 import {
   findActiveCloudflareConnection,
-  workspaceBindingConnectionId,
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
-import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
 import { readRuntimeIdentityHeaders, type RuntimeIdentity } from '~/lib/.server/cloudflare/runtime-identity-headers';
 
 type AuthenticatedRuntimeRequest<T> = {
@@ -19,8 +17,8 @@ type AuthenticatedRuntimeRequest<T> = {
 };
 
 /**
- * A runtime route's request, once the runtime has proven who it is. A runtime names itself in headers
- * (`runtimeIdentityHeaders`) and is authenticated before its body, up to `maxBytes`, is read.
+ * A runtime route's request, once the account runtime has proven who it is. The runtime names itself in
+ * headers (`runtimeIdentityHeaders`) and is authenticated before its body, up to `maxBytes`, is read.
  */
 export async function readAuthenticatedRuntimeRequest<T>(
   env: Env,
@@ -45,22 +43,6 @@ export async function readAuthenticatedRuntimeRequest<T>(
   return { body, identity, ...authenticated };
 }
 
-/**
- * A runtime route's request whose body isn't JSON (git's, passed on as it is): the runtime proves who it is from its
- * headers, and the body is left unread.
- */
-export async function authenticateRuntimeRequest(
-  env: Env,
-  request: Request,
-): Promise<{ identity: RuntimeIdentity; connection: CloudflareConnection } | Response> {
-  const identity = readRuntimeIdentityHeaders(request.headers);
-  if (!identity) {
-    return credentialResponse({ error: 'Unauthorized.' }, 401);
-  }
-  const authenticated = await authenticateRuntime(env, request, identity);
-  return authenticated instanceof Response ? authenticated : { identity, connection: authenticated.connection };
-}
-
 async function readRuntimeBody<T>(
   request: Request,
   schema: z.ZodType<T>,
@@ -80,10 +62,9 @@ async function readRuntimeBody<T>(
 }
 
 /**
- * A workspace runtime proving who it is: its secret, derived from the person, the account and the
- * connection generation, must match, and only then is the person asked about: they must still be the
- * connection's owner, or an unpaused member of the organization that owns it. Pausing or removing
- * them stops their runtime at its very next call.
+ * An account runtime proving who it is: its secret, derived from the account, connection, and connection
+ * generation, must match. For member actions (`allowAccountPublicReader` not set), the actor must still be
+ * an unpaused member of the connection's space.
  */
 async function authenticateRuntime(
   env: Env,
@@ -93,7 +74,7 @@ async function authenticateRuntime(
 ): Promise<{ connection: CloudflareConnection; credentialHandle: string } | Response> {
   const encryptionKey = env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY;
   const bearer = readBearerToken(request);
-  if (!encryptionKey || !bearer) {
+  if (!encryptionKey || !bearer || identity.runtimeKind !== 'account') {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
   const connection = await findActiveCloudflareConnection(env.DB, identity.connectionId);
@@ -102,21 +83,12 @@ async function authenticateRuntime(
   }
   let expected: string;
   try {
-    expected =
-      identity.runtimeKind === 'account'
-        ? await deriveAccountRuntimeSecret({
-            encryptionKeyBase64: encryptionKey,
-            accountId: connection.accountId,
-            connectionId: connection.id,
-            connectionGeneration: identity.connectionGeneration,
-          })
-        : await deriveUserWorkspaceRuntimeSecret({
-            encryptionKeyBase64: encryptionKey,
-            userId: identity.userId,
-            accountId: connection.accountId,
-            connectionGeneration: identity.connectionGeneration,
-            organizationConnectionId: workspaceBindingConnectionId(connection, identity.userId),
-          });
+    expected = await deriveAccountRuntimeSecret({
+      encryptionKeyBase64: encryptionKey,
+      accountId: connection.accountId,
+      connectionId: connection.id,
+      connectionGeneration: identity.connectionGeneration,
+    });
   } catch {
     console.error('Unable to derive the runtime credential');
     return credentialResponse({ error: 'Cloudflare connection is unavailable.' }, 503);
@@ -124,8 +96,7 @@ async function authenticateRuntime(
   if (!constantTimeEqual(bearer, expected)) {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
-  const skipMemberCheck = identity.runtimeKind === 'account' && options.allowAccountPublicReader === true;
-  if (!skipMemberCheck && !(await canUseConnection(env.DB, identity.userId, connection))) {
+  if (options.allowAccountPublicReader !== true && !(await canUseConnection(env.DB, identity.userId, connection))) {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
   return { connection, credentialHandle: connection.credentialHandle };
@@ -140,6 +111,6 @@ function readBearerToken(request: Request): string | null {
   return token.length >= 32 && token.length <= 512 ? token : null;
 }
 
-export function credentialResponse(body: Record<string, string>, status: number): Response {
+function credentialResponse(body: Record<string, string>, status: number): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }

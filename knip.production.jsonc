@@ -8,8 +8,6 @@
         "app/router.tsx",
         "app/server.ts",
         "cloudflare.config.ts",
-        "make-bootstrap-snapshot.js",
-        "scripts/build-user-workspace-runtime.mjs",
         "scripts/build-account-runtime.mjs",
         "scripts/verify-template.mjs",
       ],
@@ -18,26 +16,16 @@
         "!**/*.test.{ts,tsx}",
         "!**/*.spec.{ts,tsx}",
         "!tests/**",
-        // Development tooling, not production source: the anti-slop Oxlint plugin and its fixture tests.
         "!tools/**",
       ],
       "ignore": ["template/**", "app/test/cloudflare-workers-shim.ts"],
-    },
-    // A library the control plane and runtime import: an export only its tests read is flagged.
-    "cloudchef-agent": {
-      "project": ["**/*.{ts,mts}!", "!**/*.test.ts"],
-      "includeEntryExports": true,
     },
     "account-runtime": {
       "entry": ["src/index.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts"],
     },
-    "user-workspace-runtime": {
-      "entry": ["src/index.ts"],
-      "project": ["src/**/*.ts!", "!src/**/*.test.ts"],
-    },
   },
-  // As in knip.jsonc: a system tool, not an npm package.
   "ignoreBinaries": ["shellcheck"],
-  "ignoreDependencies": ["@babel/core", "@babel/plugin-proposal-decorators"],
+  // Used by scripts/verify-template.mjs to typecheck generated projects until template/ is retired.
+  "ignoreDependencies": ["@cloudflare/workers-types"],
 }

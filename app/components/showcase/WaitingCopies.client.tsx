@@ -13,7 +13,7 @@ type Waiting = { projectId: string; name: string; sourceName: string };
  */
 export function WaitingCopies() {
   const [making, setMaking] = useState<Waiting | null>(null);
-  const [made, setMade] = useState<{ name: string; initialId: string } | null>(null);
+  const [made, setMade] = useState<{ name: string; fullName: string | null } | null>(null);
   const [closed, setClosed] = useState(false);
   const started = useRef(false);
 
@@ -28,7 +28,7 @@ export function WaitingCopies() {
         setMaking(copy);
         try {
           const result = await makeWaitingCopy(copy.projectId);
-          setMade({ name: copy.name, initialId: result.initialId });
+          setMade({ name: copy.name, fullName: result.fullName });
         } catch (error) {
           // A space still being set up answers 503: the copy waits for next time. Anything final, it's dropped.
           if (error instanceof RequestError && error.status !== 503 && error.status !== 409 && error.status !== 502) {
@@ -58,7 +58,7 @@ export function WaitingCopies() {
         ) : made ? (
           <>
             Your copy, {made.name}, is ready.{' '}
-            <a href={`/chat/${encodeURIComponent(made.initialId)}`} className="font-medium">
+            <a href={made.fullName ? `/${made.fullName}` : '/'} className="font-medium">
               Open it
             </a>
           </>

@@ -15,18 +15,17 @@ import {
   findRemoteScriptLoads,
   findRootWorkspacePolicyErrors,
   findRuntimePinErrors,
-  findWorkspaceBasePinErrors,
-  findBuilderTemplateModuleErrors,
+  findAccountBasePinErrors,
   packageDependencyVersion,
 } from './verify-stack-alignment.mjs';
 
 describe('stack alignment verification helpers', () => {
-  it('accepts the reviewed root-only blocked dependency scripts', () => {
+  it('accepts the reviewed root-only workspace policy', () => {
     const workspace = readFileSync(new URL('../pnpm-workspace.yaml', import.meta.url), 'utf8');
 
     expect(findRootWorkspacePolicyErrors(workspace)).toEqual([]);
-    expect(findRootWorkspacePolicyErrors(workspace.replace('  protobufjs: false\n', ''))).toContain(
-      'pnpm-workspace.yaml must explicitly block protobufjs exactly once.',
+    expect(findRootWorkspacePolicyErrors(workspace.replace("  - 'account-runtime'\n", ''))).toContain(
+      'pnpm-workspace.yaml must include account-runtime.',
     );
   });
 
@@ -69,32 +68,28 @@ describe('stack alignment verification helpers', () => {
     ).toEqual(['template/package.json must align ai with package.json 7.0.48; found 7.0.49.']);
   });
 
-  it("keeps the workspace base setup's pins in step with .nvmrc, Computer and the generated projects", () => {
+  it("keeps the account runtime base setup's pins in step with .nvmrc and package.json", () => {
     const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const rootPackage = JSON.parse(read('package.json'));
     const current = {
-      baseSource: read('user-workspace-runtime/src/base-container.ts'),
+      baseSource: read('account-runtime/src/base-container.ts'),
       nvmrc: read('.nvmrc'),
-      computerSpec: '0.11.5',
-      computerInstalled: '0.11.5',
+      rootPackage,
     };
-    expect(findWorkspaceBasePinErrors(current)).toEqual([]);
+    expect(findAccountBasePinErrors(current)).toEqual([]);
 
     expect(
-      findWorkspaceBasePinErrors({
+      findAccountBasePinErrors({
         ...current,
         nvmrc: '27.0.0\n',
-        computerSpec: '^0.12.0',
-        computerInstalled: '0.12.0',
         baseSource: current.baseSource.replace(
-          'const BASE_PNPM_VERSION = GENERATED_PROJECT_PNPM_VERSION;',
-          "const BASE_PNPM_VERSION = '10.0.0';",
+          "export const BASE_PNPM_VERSION = '12.28.0';",
+          "export const BASE_PNPM_VERSION = '10.0.0';",
         ),
       }),
     ).toEqual([
       expect.stringContaining('must install Node 27.0.0'),
-      expect.stringContaining('computerd 0.11.5 must match @cloudflare/computer 0.12.0'),
-      'package.json must pin the installed @cloudflare/computer version 0.12.0 exactly.',
-      expect.stringContaining("generated projects' pnpm"),
+      expect.stringContaining('must install pnpm 12.28.0'),
     ]);
   });
 
@@ -164,15 +159,6 @@ describe('stack alignment verification helpers', () => {
       findDeploymentRuntimePolicyErrors({ ...templatePolicy, compatibilityDate: '2026-07-22' }, runtimePolicy),
     ).toEqual(['deployment compatibilityDate "2026-07-21" must match the generated template\'s "2026-07-22".']);
     expect(findDeploymentRuntimePolicyErrors(templatePolicy, 'export const other = 1;')).toHaveLength(3);
-  });
-
-  it('requires the server Builder template to match the current template source', () => {
-    expect(
-      findBuilderTemplateModuleErrors("export const BUILDER_TEMPLATE_SOURCE_SHA256 = 'source-hash';", 'source-hash'),
-    ).toEqual([]);
-    expect(findBuilderTemplateModuleErrors('', 'source-hash')).toEqual([
-      'app/agents/builder-template.generated.ts is stale; run pnpm run generate:artifacts.',
-    ]);
   });
 
   it("reports import.meta.env values that a build writes into the published files, but not Vite's build flags or process.env", () => {

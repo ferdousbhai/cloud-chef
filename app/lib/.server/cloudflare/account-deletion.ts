@@ -5,7 +5,7 @@ import {
   findCloudflareAuthorization,
   unusedCloudflareAuthorization,
 } from './cloudflare-connection-repository';
-import { deleteTeamWorkspace } from './team-workspace';
+import { deleteOrganizationAccountRuntime } from './account-runtime-cleanup';
 
 /**
  * Erase operator-held account data and revoke the OAuth grant, unless another space still builds in that
@@ -32,27 +32,12 @@ export async function eraseControlPlaneAccount(args: { env: Env; userId: string 
   workspacesLeftIn: string[];
 }> {
   const db = args.env.DB;
-  // Project resource cleanup runs in the user workspace and needs the Cloudflare authorization
-  // revoked here, so it cannot be drained from the control plane: the project GC receipts live in
-  // the workspace database, which this erasure deliberately never touches. The settings UI names
-  // the ordering this implies — delete projects and let their scheduled cleanup finish first.
-  // Organizations nobody else belongs to go with their last member, their Cloudflare grant revoked unless another
-  // space still builds in their account.
-  // A member's own erasure never touches the grant of an organization others still build in.
-  // An erasure that must be refused is refused here, before anything changes. Leaving checks again
-  // as it writes: only another admin stepping down in between can still refuse it there, after the
-  // workspaces and the teams only they belonged to are gone, and a retry then picks up from there.
   if ((await organizationsNeedingAnotherAdmin(db, args.userId)).length > 0) {
     throw new OrganizationAdminRequiredError(
       'Make someone else an admin of your account first, or remove the people you added to its projects.',
     );
   }
-  // While each team's authorization still works: nothing reaches those workspaces once it's revoked.
-  const workspacesLeftIn = await deleteTeamWorkspaces(
-    args.env,
-    args.userId,
-    await teamsWithWorkspaces(db, args.userId),
-  );
+  const workspacesLeftIn: string[] = [];
   let vault: D1CloudflareCredentialVault | null | undefined;
   const revokeGrant = (handle: string) => {
     vault = vault === undefined ? safeCredentialVault(args.env) : vault;
@@ -70,6 +55,7 @@ export async function eraseControlPlaneAccount(args: { env: Env; userId: string 
     if (spaceAccount) {
       accountsBuiltIn.add(spaceAccount.account_id);
     }
+    await deleteOrganizationAccountRuntime(args.env, orgId).catch(() => undefined);
     const revoked = await deleteOrganization(db, orgId, revokeGrant);
     if (revoked !== null && revoked !== 'kept') {
       revocations.push(revoked);
@@ -82,6 +68,9 @@ export async function eraseControlPlaneAccount(args: { env: Env; userId: string 
     }
   }
   await leaveOrganizations(db, args.userId);
+  if (ownSpace) {
+    await deleteOrganizationAccountRuntime(args.env, ownSpace).catch(() => undefined);
+  }
   // The space made for them stays in place until they have left every other, so an erasure refused there leaves
   // them where they build, and its records until the last write, so a retry finds its grant again. The grant is
   // the account's, shared with any space still building there: it is revoked only once none is.
@@ -117,7 +106,6 @@ export async function eraseControlPlaneAccount(args: { env: Env; userId: string 
          WHERE email = (SELECT email FROM "user" WHERE id = ? AND email_proven_at IS NOT NULL) COLLATE NOCASE`,
       )
       .bind(args.userId),
-    db.prepare('DELETE FROM user_computer_runtimes WHERE user_id = ?').bind(args.userId),
     db.prepare('DELETE FROM cloudflare_auth_sessions WHERE user_id = ?').bind(args.userId),
     // The space made for them goes, with its connection; one others still build in carries on without being theirs.
     ...(ownSpace ? [db.prepare('DELETE FROM organizations WHERE id = ?').bind(ownSpace)] : []),
@@ -183,60 +171,6 @@ async function revokeOrWarn(
     console.warn('Unable to revoke a Cloudflare grant');
     return false;
   });
-}
-
-/**
- * The teams this person has a workspace in, found from their runtime rows rather than their
- * memberships, so a retry after they've already left still finds them. A team whose connection isn't
- * active has a workspace CloudChef can't reach: it's named as left behind, unless only this person
- * belongs to it (it goes with them, in their own team account, its grant revoked by this erasure unless another
- * space still builds there).
- */
-async function teamsWithWorkspaces(
-  db: D1Database,
-  userId: string,
-): Promise<{ id: string; name: string; reachable: boolean }[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT DISTINCT organizations.id, organizations.name,
-         connections.status = 'active' AS reachable,
-         NOT EXISTS (
-           SELECT 1 FROM organization_members AS other WHERE other.org_id = organizations.id AND other.user_id <> ?1
-         ) AS sole
-       FROM user_computer_runtimes AS runtimes
-       JOIN cloudflare_connections AS connections ON connections.id = runtimes.connection_id
-       JOIN organizations ON organizations.id = connections.org_id
-       -- The account made for them builds in their own Cloudflare account, where what they built stays theirs.
-       WHERE runtimes.user_id = ?1 AND organizations.personal_user_id IS NOT ?1
-       ORDER BY organizations.name`,
-    )
-    .bind(userId)
-    .all<{ id: string; name: string; reachable: number; sole: number }>();
-  return results
-    .filter((team) => team.reachable === 1 || team.sole === 0)
-    .map((team) => ({ id: team.id, name: team.name, reachable: team.reachable === 1 }));
-}
-
-/** Deletes this person's workspace in each of those teams, one at a time; the names of the teams where it couldn't be. */
-async function deleteTeamWorkspaces(
-  env: Env,
-  userId: string,
-  teams: { id: string; name: string; reachable: boolean }[],
-): Promise<string[]> {
-  const left: string[] = [];
-  for (const team of teams) {
-    if (!team.reachable) {
-      left.push(team.name);
-      continue;
-    }
-    try {
-      await deleteTeamWorkspace(env, team.id, userId);
-    } catch {
-      console.warn('Unable to delete a team workspace during account erasure');
-      left.push(team.name);
-    }
-  }
-  return left;
 }
 
 /**

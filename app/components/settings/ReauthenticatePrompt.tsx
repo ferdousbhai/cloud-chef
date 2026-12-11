@@ -3,7 +3,7 @@ import { Button } from '@ui/Button';
 import { authClient, createCloudflareReturnURL, signInWithCloudflare } from '~/lib/auth-client';
 import { useGoogleOrEmailSignIn } from '~/lib/hooks/useGoogleOrEmailSignIn';
 import { messageOf } from '~/lib/json-request';
-import { recordReauthenticatingUser } from '~/lib/stores/reauthentication';
+import { recordReauthenticatingUser } from '~/lib/reauthentication';
 import { classNames } from '~/utils/classNames';
 
 /**

@@ -43,7 +43,6 @@ import {
   listReplies,
   listThreads,
   markThreadOnItsWay,
-  mentionsCloudChef,
   offeredChange,
   offeredChangeNumber,
   openThreadsOfProjects,
@@ -53,7 +52,6 @@ import {
   setThreadPinned,
   startThread,
 } from '~/lib/cloudflare/data/post-threads.server';
-import { answerMention } from '~/lib/.server/showcase/mention-runs';
 import { recordRunsInPost } from '~/lib/.server/showcase/jobs';
 import { deleteGoneMediaBestEffort, serveMediaForReview } from '~/lib/.server/showcase/media';
 import { BIO_MAX, CAPTION_MAX, COMMENT_MAX, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
@@ -351,8 +349,7 @@ const commentSchema = z.union([
 
 /**
  * `POST /api/showcase/comments/add`: a new thread on a post (`postId`, or a suggestion from a copy with
- * `suggestFrom`), or a reply in one (`threadId`). A comment that mentions `@cloudchef` starts CloudChef's answer,
- * in the writer's own space.
+ * `suggestFrom`), or a reply in one (`threadId`).
  */
 export const addCommentAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
@@ -363,10 +360,7 @@ export const addCommentAction: Handler = ({ request, env }) =>
     const userId = session.user.id;
     if ('threadId' in body.data) {
       const comment = await addReply(env.DB, { userId, threadId: body.data.threadId, body: body.data.body });
-      const working = mentionsCloudChef(comment.body)
-        ? await answerMention(env, { request, session, threadId: body.data.threadId, commentId: comment.id })
-        : null;
-      return json({ comment, mention: working }, 201);
+      return json({ comment }, 201);
     }
     const thread = await startThread(env.DB, {
       userId,
@@ -374,10 +368,7 @@ export const addCommentAction: Handler = ({ request, env }) =>
       body: body.data.body,
       suggestFrom: body.data.suggestFrom,
     });
-    const working = mentionsCloudChef(thread.first.body)
-      ? await answerMention(env, { request, session, threadId: thread.id, commentId: thread.id })
-      : null;
-    return json({ thread, mention: working }, 201);
+    return json({ thread }, 201);
   });
 
 const threadStateSchema = z.discriminatedUnion('action', [

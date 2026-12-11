@@ -2,12 +2,7 @@ import { z } from 'zod';
 import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
 import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
-import {
-  findActiveCloudflareConnection,
-  workspaceBindingConnectionId,
-} from '~/lib/.server/cloudflare/cloudflare-connection-repository';
-import { findUserWorkspaceRuntime } from '~/lib/.server/cloudflare/user-workspace-runtime-repository';
-import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
+import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { isCurrentAccountRuntime } from '~/workflows/account-runtime-provisioning';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
@@ -42,7 +37,7 @@ import {
   SHARED_WORKSPACE_HEADER,
   type SharedOp,
 } from '~/lib/.server/cloudflare/shared-project';
-import { prepareAccountRuntimeInBackground, usableWorkspaceRuntime } from './cloudflare-integration';
+import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
 import { usernameProblem } from '~/lib/usernames';
@@ -128,8 +123,7 @@ export async function tokenUser(request: Request, env: Env): Promise<string | nu
 
 /**
  * The connected account's single thin runtime (`account_runtimes`) and a signed capability for it.
- * During Phase 1 rollout, if the account runtime is not ready yet, triggers background provisioning
- * and falls back to the legacy per-user workspace runtime so live traffic never drops.
+ * If the account runtime is not ready yet or is behind the current build, triggers background provisioning.
  */
 export async function accountRuntimeFor(
   request: Request,
@@ -154,7 +148,7 @@ export async function accountRuntimeFor(
     env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY
   ) {
     if (!isCurrentAccountRuntime(accountRuntime)) {
-      void prepareAccountRuntimeInBackground(env, connection);
+      await prepareAccountRuntimeInBackground(env, connection);
     }
     const secret = await deriveAccountRuntimeSecret({
       encryptionKeyBase64: env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY,
@@ -169,49 +163,11 @@ export async function accountRuntimeFor(
     });
     return { endpoint: accountRuntime.endpoint, token: capability.token };
   }
-  void prepareAccountRuntimeInBackground(env, connection);
-  if (requireMember) {
-    return runtimeFor(request, env, userId, connectionId, options.subject ?? userId);
-  }
+  await prepareAccountRuntimeInBackground(env, connection);
   return {
     refusal: 'This project’s account runtime is being prepared. Try again in a moment.',
     status: 503,
   };
-}
-
-/**
- * The person's workspace runtime in the account `connectionId` is, and a capability for it: where a request of
- * theirs goes on to. Null when they may not use the account, or have no runtime in it yet.
- */
-export async function runtimeFor(
-  request: Request,
-  env: Env,
-  userId: string,
-  connectionId: string,
-  /** What the capability is for, when not for the person themselves: a shared project's request (`sharedCapabilitySubject`). */
-  subject: string = userId,
-): Promise<{ endpoint: string; token: string } | { refusal: string; status: number }> {
-  const connection = await findActiveCloudflareConnection(env.DB, connectionId);
-  if (!connection || !(await canUseConnection(env.DB, userId, connection))) {
-    return { refusal: 'You no longer have access to this project’s account.', status: 403 };
-  }
-  const usable = usableWorkspaceRuntime(await findUserWorkspaceRuntime(env.DB, userId, connection.id), connection);
-  if (!usable || !env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY) {
-    return {
-      refusal:
-        'Your workspace for this project’s account isn’t ready. Open the project in CloudChef once, then try again.',
-      status: 503,
-    };
-  }
-  const secret = await deriveUserWorkspaceRuntimeSecret({
-    encryptionKeyBase64: env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY,
-    userId,
-    accountId: connection.accountId,
-    connectionGeneration: connection.generation,
-    organizationConnectionId: workspaceBindingConnectionId(connection, userId),
-  });
-  const capability = await mintRuntimeCapability({ secret, subject, origin: publicOrigin(request) });
-  return { endpoint: usable.runtime.endpoint, token: capability.token };
 }
 
 /** `/git/<project id>.git/…`: git from the person's own computer, sent on to their runtime's git proxy. */
@@ -716,40 +672,28 @@ async function findReadable(
 }
 
 /**
- * A runtime that may read `target` for `userId`: their own in its account, else (a public one, read by someone
- * with no runtime there) one of its account's: any active member's who may see it, an admin's first (a team's admins see every project), whoever made it, so it stays readable after
- * they leave. It is asked only to read: the callers check that.
+ * A runtime that may read `target` for `userId`: the project account's runtime, scoped to this one project
+ * read-only when `userId` reads it as a public project rather than as a member of its account.
  */
-async function readerRuntime(request: Request, env: Env, userId: string, target: Readable) {
+export async function readerRuntime(
+  request: Request,
+  env: Env,
+  userId: string,
+  target: Pick<Readable, 'id' | 'connectionId' | 'readsAsPublic'>,
+) {
   if (!target.readsAsPublic) {
     return accountRuntimeFor(request, env, userId, target.connectionId);
   }
   const publicSubject = sharedCapabilitySubject({ projectId: target.id, role: 'view', userId });
-  const account = await accountRuntimeFor(request, env, userId, target.connectionId, {
+  return accountRuntimeFor(request, env, userId, target.connectionId, {
     subject: publicSubject,
     requireMember: false,
   });
-  if (!('refusal' in account)) {
-    return account;
-  }
-  const readers = await projectReaders(env.DB, target);
-  for (const reader of readers) {
-    const runtime = await runtimeFor(request, env, reader, target.connectionId);
-    if (!('refusal' in runtime)) {
-      return runtime;
-    }
-  }
-  return readers.length === 0
-    ? { refusal: 'This can’t be read now: nobody who works on it is here any more.', status: 409 }
-    : { refusal: 'This can’t be read until someone who works on it opens CloudChef again.', status: 503 };
 }
 
 /**
- * A request of someone a project is shared with (`role`), sent on to a runtime in the project's account, the first
- * of those who may read it there that has one (`projectReaders`), with a capability the control plane signs for this
- * one person, project and role (`sharedCapabilitySubject`): that runtime answers from its own repository and makes its
- * own checks, so no token of the project's account ever reaches theirs. `op` is a shared read or git's request
- * (`SharedOp`); its query, method, git's headers and the body pass through. The callers have checked the role.
+ * A request about `args.project` sent to the project's account runtime with a scoped capability
+ * (`sharedCapabilitySubject`) for `args.userId` and `args.role`.
  */
 export async function forwardToProjectAccount(
   request: Request,
@@ -763,30 +707,15 @@ export async function forwardToProjectAccount(
   },
 ): Promise<Response> {
   const subject = sharedCapabilitySubject({ projectId: args.project.id, role: args.role, userId: args.userId });
-  let runtime: { endpoint: string; token: string } | null = null;
-  const account = await accountRuntimeFor(request, env, args.userId, args.project.connectionId, {
+  const runtime = await accountRuntimeFor(request, env, args.userId, args.project.connectionId, {
     subject,
     requireMember: false,
   });
-  if (!('refusal' in account)) {
-    runtime = account;
-  } else {
-    const readers = await projectReaders(env.DB, args.project);
-    for (const reader of readers) {
-      const found = await runtimeFor(request, env, reader, args.project.connectionId, subject);
-      if (!('refusal' in found)) {
-        runtime = found;
-        break;
-      }
-    }
-    if (!runtime) {
-      return new Response(
-        readers.length === 0
-          ? 'This project can’t be reached now: nobody who runs it is here any more.\n'
-          : 'This project can’t be reached until its owner opens CloudChef again.\n',
-        { status: 503, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
+  if ('refusal' in runtime) {
+    return new Response(`${runtime.refusal}\n`, {
+      status: runtime.status,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
   const headers = new Headers({
     authorization: `Bearer ${runtime.token}`,
@@ -807,28 +736,6 @@ export async function forwardToProjectAccount(
     body: request.method === 'POST' ? request.body : null,
     redirect: 'manual',
   });
-}
-
-/**
- * Who may read a project in its account, best first: in a team's account its active admins, then the active
- * members given access to it; in a person's own account, that person.
- */
-async function projectReaders(db: D1Database, target: Pick<Readable, 'id' | 'connectionId'>): Promise<string[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT user_id FROM (
-         SELECT members.user_id, members.role = 'admin' AS admin, members.joined_at
-         FROM cloudflare_connections AS connections
-         JOIN organization_members AS members ON members.org_id = connections.org_id
-         WHERE connections.id = ?1 AND members.paused_at IS NULL
-           AND (members.role = 'admin' OR EXISTS (
-             SELECT 1 FROM org_project_access AS access
-             WHERE access.project_id = ?2 AND access.user_id = members.user_id))
-       ) ORDER BY admin DESC, joined_at`,
-    )
-    .bind(target.connectionId, target.id)
-    .all<{ user_id: string }>();
-  return results.map((row) => row.user_id);
 }
 
 /** A read token for one import; `tokenId` revokes it (a runtime from before it was revoked sends none). */

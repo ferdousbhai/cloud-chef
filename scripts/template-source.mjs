@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function gitListTemplateFiles(rootDir, selection) {
   return execFileSync('git', ['ls-files', ...selection, '--', 'template'], { cwd: rootDir, encoding: 'utf8' })
@@ -79,15 +78,4 @@ function listTemplateSourceFilesWithoutGit(rootDir) {
   };
   walk(templateDir);
   return files.sort((left, right) => left.localeCompare(right));
-}
-
-export function templateSourceDigest(rootDir, files = listTemplateSourceFiles(rootDir)) {
-  const hash = createHash('sha256');
-  for (const file of files) {
-    hash.update(relative(resolve(rootDir, 'template'), file).replaceAll('\\', '/'));
-    hash.update('\0');
-    hash.update(readFileSync(file));
-    hash.update('\0');
-  }
-  return hash.digest('hex');
 }

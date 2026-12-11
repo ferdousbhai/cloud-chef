@@ -30,7 +30,7 @@ export function ImportFromGitHubDialog({
 }: {
   orgId: string | null;
   /** Opens the imported project. */
-  onOpenProject: (initialId: string) => void;
+  onOpenProject: (fullName: string | null) => void;
   onClose: () => void;
 }) {
   const [address, setAddress] = useState('');
@@ -81,7 +81,7 @@ export function ImportFromGitHubDialog({
         url: `https://github.com/${repository}`,
         name: name.trim() || undefined,
       });
-      onOpenProject(result.initialId);
+      onOpenProject(result.fullName);
     } catch (cause) {
       setError(messageOf(cause, 'The repository could not be imported. Try again.'));
       setStep({ kind: 'form' });

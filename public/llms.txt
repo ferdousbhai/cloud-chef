@@ -1,8 +1,8 @@
 # CloudChef
 
-> CloudChef (https://cloudchef.build) is where people build and run their own web projects on Cloudflare by chatting with an AI agent, and share them through teams. Each project is a git repository, and everything it runs runs in the project owner's own Cloudflare account, which they connect once. AI agents on a person's computer work on CloudChef projects with the `cloudchef` command line, the way `gh` works with GitHub.
+> CloudChef (https://cloudchef.build) is where people ship and share software they build locally (with coding agents like Antigravity / Agy) into their own Cloudflare account. Each project is a git repository in Cloudflare Artifacts, and every push builds and deploys inside the project owner's own Cloudflare account. AI agents on a person's computer work on CloudChef projects with the `cloudchef` command line, the way `gh` works with GitHub.
 
-Most people using CloudChef are not developers: they describe what they want in the chat, the agent in their workspace writes the code, and CloudChef publishes the site. When you act for one of them, use everyday words in what you tell them.
+Build locally with your coding agent, push with `git` and `cloudchef`, and share public projects on CloudChef for anyone to try, discuss, and copy. When you act for a user, use clear, everyday words in what you tell them.
 
 ## Command line and agent skill
 
@@ -40,21 +40,18 @@ Most people using CloudChef are not developers: they describe what they want in 
 
 ## In the browser
 
-- [Home](https://cloudchef.build/): start a project from a message, or open one.
-- [Explore](https://cloudchef.build/explore): everyone's public projects, to open or copy.
+- [Home](https://cloudchef.build/): your projects and local CLI setup.
+- [Explore](https://cloudchef.build/explore): everyone's public projects, to try, inspect, or copy.
 - [Move your site](https://cloudchef.build/move): for someone with a Shopify shop, a WordPress site or another hosted site who wants it rebuilt as their own web app in their own Cloudflare account. Done with them by CloudChef's maintainer, not self-serve: signed in, they ask with the form there. For a shop, Shopify stays as the backend.
-- [Approvals](https://cloudchef.build/approvals): changes team members asked for that wait for a team admin.
-- [Settings](https://cloudchef.build/settings): the connected Cloudflare account, teams, AI models and provider keys, command-line tokens.
+- [Settings](https://cloudchef.build/settings): the connected Cloudflare account, spaces, and command-line tokens.
 - [Sign in](https://cloudchef.build/sign-in): with Cloudflare, Google, or a link sent by email.
-- Pages of CloudChef offer WebMCP tools (`document.modelContext`) to an agent in the person's browser: listing projects, public projects and approvals, opening a project, reading a publish and its log, and starting a project from a prompt that the person then sends. They act with the signed-in person's own permissions and never delete, publish or approve.
 
 ## How it works
 
-- Sign in, then connect a Cloudflare account. CloudChef sets up a workspace in that account where the agent works on each project.
-- A project's code and history are kept in the account's Cloudflare Artifacts. Its history is a list of versions people can restore, copy, clone, or download as a ZIP.
-- A new project starts from a message in the chat, an upload of a ZIP, a one-time import of a GitHub repository, or `cloudchef repo create`.
-- Teams share projects: an admin brings the Cloudflare account and decides which AI models the team may use; members get view or edit access to each project.
-- Models run through the account's own Workers AI and AI Gateway, with the account's own provider keys where it adds them.
+- Sign in, then connect a Cloudflare account. CloudChef provisions a single thin account runtime in that Cloudflare account to handle git storage and container builds.
+- A project's code and history are kept in the account's Cloudflare Artifacts. Anyone with access can clone it, browse its history, copy it, or download a ZIP.
+- A new project starts with `cloudchef repo create NAME --push`, an upload of a ZIP, a one-time import of a GitHub repository, or a 1-click copy from Explore.
+- Spaces share projects: an owner brings the Cloudflare account and grants view or edit access to each project.
 
 ## Optional
 

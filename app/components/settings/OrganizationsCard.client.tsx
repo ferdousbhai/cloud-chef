@@ -34,7 +34,6 @@ const organizationsSchema = z.object({
             image: z.string().nullable().catch(null),
             role: roleSchema,
             pausedAt: z.number().nullable(),
-            usage: z.object({ turns: z.number(), inputTokens: z.number(), outputTokens: z.number() }),
           }),
         )
         .nullable(),
@@ -43,10 +42,10 @@ const organizationsSchema = z.object({
     }),
   ),
 });
-const memberUpdatedSchema = z.object({ ok: z.literal(true), workspaceDeleted: z.boolean().optional() });
+const memberUpdatedSchema = z.object({ ok: z.literal(true) });
 const teamDeletedSchema = z.object({
   deleted: z.literal(true),
-  workspacesLeft: z.number(),
+  runtimeDeleted: z.boolean().optional(),
   cloudflareAuthorizationRevoked: z.boolean().nullable(),
   cloudflareAuthorizationKept: z.boolean(),
 });
@@ -339,17 +338,14 @@ function LeaveOrganization({
   return (
     <Modal title={`Leave ${orgName}?`} onClose={leaving ? undefined : onCancel}>
       <div className="grid gap-3 text-sm text-content-secondary">
-        <p>
-          Your workspace in its Cloudflare account, with your chats and project files there, is deleted. To come back,
-          someone there shares a project with you again.
-        </p>
+        <p>You will lose access to its projects. To come back, someone there shares a project with you again.</p>
         <FeedbackLine feedback={feedback} className="" />
         <div className="flex flex-wrap justify-end gap-2">
           <Button size="sm" variant="neutral" disabled={leaving} onClick={onCancel}>
             Cancel
           </Button>
           <Button size="sm" variant="danger" loading={leaving} onClick={() => void leave()}>
-            Leave and delete my workspace
+            Leave {orgName}
           </Button>
         </div>
       </div>
@@ -385,9 +381,9 @@ function DeleteTeam({
       const outcome = await postJson('/api/organizations/delete', { orgId }, teamDeletedSchema);
       const notice = [
         `Deleted ${orgName}.`,
-        ...(outcome.workspacesLeft > 0
+        ...(outcome.runtimeDeleted === false
           ? [
-              `${outcome.workspacesLeft} ${outcome.workspacesLeft === 1 ? 'workspace' : 'workspaces'} couldn't be deleted from its Cloudflare account; remove ${outcome.workspacesLeft === 1 ? 'it' : 'them'} in the Cloudflare dashboard.`,
+              "Its CloudChef runtime Worker couldn't be deleted from its Cloudflare account; remove it in the Cloudflare dashboard.",
             ]
           : []),
         ...(outcome.cloudflareAuthorizationRevoked === false
@@ -420,13 +416,13 @@ function DeleteTeam({
       <div className="grid min-w-0 gap-3 text-sm text-content-secondary">
         {intro ? <p className="text-content-primary">{intro}</p> : null}
         <p>
-          Everyone&apos;s workspace in its Cloudflare account, with their chats and project files there, is deleted. Its
-          members, projects and usage are removed from CloudChef, and CloudChef&apos;s access to the Cloudflare account
-          is revoked, unless someone still builds in it outside it. This can&apos;t be undone.
+          Its CloudChef runtime Worker is deleted from the Cloudflare account, its members and projects are removed from
+          CloudChef, and CloudChef&apos;s access to the Cloudflare account is revoked unless another space still builds
+          in it. This can&apos;t be undone.
         </p>
         <p>
-          What stays: each project&apos;s code and history, deployed apps with their databases and storage, and AI
-          Gateway keys, in the Cloudflare account; imported repositories, and CloudChef&apos;s GitHub App, on GitHub.
+          What stays: each project&apos;s code and history in Artifacts, deployed Workers with their databases and
+          storage in the Cloudflare account, and CloudChef&apos;s GitHub App on GitHub.
         </p>
         {reauthenticate ? (
           <ReauthenticatePrompt
@@ -451,12 +447,7 @@ function DeleteTeam({
 
 type Member = NonNullable<Organization['members']>[number];
 
-/** Tokens in a few characters: 950, 12k, 3.6M. */
-function compactCount(count: number): string {
-  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count);
-}
-
-/** A member in an admin's view: their role, projects and this month's use, and what the admin can change. */
+/** A member in an admin's view: their role, projects, and what the admin can change. */
 function MemberRow({
   orgId,
   member,
@@ -471,36 +462,17 @@ function MemberRow({
   onFeedback: (feedback: Feedback) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  // One change at a time: a second click while one is in flight would repeat it.
   const [busy, setBusy] = useState(false);
-  // Removing someone deletes their workspace, so it asks for a sign-in within the last few minutes, as
-  // deleting the team does.
-  const [reauthenticate, setReauthenticate] = useState(false);
   const who = member.name || member.email;
   const cancel = () => {
     setConfirming(false);
-    setReauthenticate(false);
   };
   const act = async (action: MemberAction) => {
     setBusy(true);
     onFeedback(null);
-    setReauthenticate(false);
     try {
-      const result = await updateMember(orgId, member.userId, action);
-      if (result.workspaceDeleted === false) {
-        onFeedback(
-          errorFeedback(
-            `${member.email} is removed. Their workspace couldn't be deleted from the Cloudflare account; remove it there.`,
-          ),
-        );
-      }
+      await updateMember(orgId, member.userId, action);
     } catch (actionError) {
-      if (actionError instanceof RequestError && actionError.code === 'reauthentication_required') {
-        setReauthenticate(true);
-        setBusy(false);
-        return;
-      }
-      // Already gone (removed from another tab, or by another admin): the list catches up below.
       if (!(action === 'remove' && actionError instanceof RequestError && actionError.status === 404)) {
         onFeedback(errorFeedback(messageOf(actionError, 'That did not work. Try again.')));
         setBusy(false);
@@ -511,7 +483,6 @@ function MemberRow({
     await onChanged();
     setBusy(false);
   };
-  const tokens = member.usage.inputTokens + member.usage.outputTokens;
   const everything = member.role === 'admin';
   const theirs = projects.flatMap((project) => {
     const grant = project.access.find(({ userId }) => userId === member.userId);
@@ -546,10 +517,11 @@ function MemberRow({
             <span className="px-1 py-0.5 text-content-tertiary">+{theirs.length - MEMBER_PROJECTS_SHOWN} more</span>
           ) : null}
         </p>
-        <p className="mt-1 truncate text-xs text-content-tertiary" title={member.email}>
-          {member.name ? `${member.email} · ` : ''}
-          {member.usage.turns} {member.usage.turns === 1 ? 'turn' : 'turns'}, {compactCount(tokens)} tokens this month
-        </p>
+        {member.name ? (
+          <p className="mt-1 truncate text-xs text-content-tertiary" title={member.email}>
+            {member.email}
+          </p>
+        ) : null}
       </div>
       <MoreMenu title={`Manage ${who}`}>
         <MenuItem action={() => void act(member.pausedAt ? 'resume' : 'pause')}>
@@ -566,23 +538,13 @@ function MemberRow({
       {confirming ? (
         <Modal title={`Remove ${who}?`} onClose={busy ? undefined : cancel}>
           <div className="grid gap-3 text-sm text-content-secondary">
-            <p>
-              They come off every project of yours, and their workspace in your Cloudflare account, with their chats and
-              project files there, is deleted.
-            </p>
-            {reauthenticate ? (
-              <ReauthenticatePrompt
-                reason={`Sign in again to confirm it is you, then return here and remove ${who} again.`}
-                next={`return here and remove ${who} again`}
-                onError={(message) => onFeedback(errorFeedback(message))}
-              />
-            ) : null}
+            <p>They lose access to every project in this account.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button size="sm" variant="neutral" disabled={busy} onClick={cancel}>
                 Cancel
               </Button>
               <Button size="sm" variant="danger" loading={busy} onClick={() => void act('remove')}>
-                Remove and delete their workspace
+                Remove
               </Button>
             </div>
           </div>

@@ -284,11 +284,6 @@ async function grant(
   ]);
 }
 
-/** Whether `userId` runs the project: its owner, or another active admin of its space. */
-export async function runsProject(db: D1Database, projectId: string, userId: string): Promise<boolean> {
-  return runs(db, projectId, userId);
-}
-
 async function runs(db: D1Database, projectId: string, userId: string): Promise<boolean> {
   const row = await db
     .prepare(`SELECT 1 AS yes FROM org_projects AS projects WHERE projects.id = ?1 AND ${runsProjectSql('?2')}`)

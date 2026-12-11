@@ -192,64 +192,6 @@ const migrationPolicies = [
     ],
   },
   {
-    directory: 'user-workspace-migrations',
-    checksums: {
-      '0001_user_workspace.sql': '6647c65caa6992a4f418813a5682b86e1fb65bc91fe62d1af4d81fc7482f2ed5',
-      '0002_remove_chat_url_id.sql': '0f09b6846af83b969db428ee1177d5b17fbf0210cc1c53368167d65dfb4004f1',
-      '0003_app_resource_gc.sql': 'e5fb53955e71aaf07132dab062b66cac9826755d69a729733d7ceafb11b34f2b',
-      '0004_chat_title_sources.sql': '0b0d6c74cc07870155320d75f2be2d10d8aac09090db0fbcefcfd84fe19b1af9',
-      '0005_deployment_activity.sql': 'a092ceefd76d8e0af1afd73e2d11e03ddcae1e9694fc5673a55f985d65854cbd',
-      '0006_runtime_controls.sql': '952b8c35936e312b128eda8aaaf45453a312aef4333f9812a293ef4cc79294e6',
-      '0007_builder_agent_transcript_authority.sql': 'ab725f59263f1c754bbef8b3a930bc00bcc63c2978e597b3e169a0d4c84ec616',
-      '0008_cloudflare_mcp_runtime_controls.sql': '43f98431a6cce8cdec9ff1d65d42b79aa13740e87c12278a2a134b43394761c6',
-      '0009_cloudflare_api_runtime_controls.sql': 'ba63b747dab79622f544d3379a0bae48512b5d6a6d09d67ed3dcaf83c82e46f1',
-      '0010_linked_projects.sql': '3207539eadd37e6dd7eae1e241b2924ce13400f70af79ecca57ca6840444e371',
-      '0011_linked_chat_history.sql': '48e8758a86aa97c46923d1b4170766c03d30d43f0111da9a9d057df06b4bc37e',
-      '0012_runtime_activity.sql': 'e8d8983002c40833631722252c30dab9eca7688264efbb9afa16400ae19c8339',
-      '0013_runtime_upgrade_window_holder.sql': '09abd121f50b951d6b8ab162d12f7eeb61471ef5cf72a24188d6a3dee24eeb58',
-      '0014_deployment_claim_id.sql': 'f446823bdb02790ecd961c375d3d0c9d89a922cee636f70676bffce8c384d9e5',
-      '0015_agent_gc_generation_defaults.sql': '3dbfe2491866d454319d875caa466a1099671ca6d74edbb2379a5f594d91eb7c',
-      '0016_remove_runtime_controls.sql': '2215380e3ec544cdf283ea068b67995e8887c9b1cea48a11a3da24597902d5c5',
-      '0017_drop_generation_columns.sql': 'c8d690f93662c0db7363b2b280b05d9529289426843c341732735bb5129f0ef9',
-      '0018_clone_tokens.sql': '069a24c5d65f112fe1fe7f10d90019daea73b14b870e4ecb7a47cde381f1831d',
-      '0019_workspaces_and_conversations.sql': 'b3b45dd9e17b720ff2e9fb3d8a474c887521def321066eb7453808dc93ec155a',
-      '0020_adopted_drafts.sql': '28c05df25fcfa771f969bc66896afab8ed2d1683e99bb3ee2b52816e9e01fbf8',
-      '0021_drop_clone_tokens.sql': '44a4e7fa605feb3bf838527b5404dbf97845fb0e6fc011ec8635ad958fc05104',
-      '0022_clear_project_workspace_names.sql': 'b5f24a2fb0a7653957b56a82c9db86f112ae314c2c0e4647da56d813a596c4f7',
-      '0023_base_container_snapshots.sql': '083d89491fb6721eb75f9a841de174995ded613eabfb5d75a4121a7a2f594e54',
-      '0024_legacy_chat_moves.sql': 'e08fcc7e5f79342fac866db98a2e5d62ee2a9d17d0189d079a886abd06450cef',
-      '0025_drop_legacy_chat_moves.sql': 'b823a026ca5caa3db953ad61d629b2ed0f36e305d44796b790be5b95a38b336a',
-      '0026_drop_old_app_publishing.sql': '2e2b1395878b140f967d5531592c1307e8e97b5acc67a8aa7778450dd056cb70',
-      '0027_project_thumbnails.sql': '365cc707670b2841eaa04b4005ae4bd4ad0d3fb87b46c88056e57319efc12250',
-    },
-    contractAllowlist: [
-      // Chat identity has one immutable key; remove the unused alternate URL column and index.
-      '0002_remove_chat_url_id.sql',
-      // ConversationAgent now owns transcript content and revisions. Rebuild the D1
-      // catalog table once to remove checkpoint columns that no runtime reads.
-      '0007_builder_agent_transcript_authority.sql',
-      // One conversation per GitHub project becomes one current conversation: the narrower index is
-      // created first, so the rule is never unenforced, and the old one can only go.
-      '0011_linked_chat_history.sql',
-      // Every row is copied into a table whose two unused generation columns have defaults, so the runtime
-      // that ships with it can stop naming them before a later migration drops them.
-      '0015_agent_gc_generation_defaults.sql',
-      // The kill switches it held were removed, and no runtime reads it.
-      '0016_remove_runtime_controls.sql',
-      // The transcript and cleanup-candidate generation columns, unnamed since the release before.
-      '0017_drop_generation_columns.sql',
-      // Tables and columns renamed to workspaces and conversations, shipped with the runtime that names them so;
-      // the archive-and-continue columns no runtime reads since one workspace holds all its conversations.
-      '0019_workspaces_and_conversations.sql',
-      // Clone tokens, recorded by no runtime since the release before, which revoked every one still recorded.
-      '0021_drop_clone_tokens.sql',
-      // Which chats from before pi-durable had moved into their transcripts, unnamed since the release before.
-      '0025_drop_legacy_chat_moves.sql',
-      // The runtime's chat-app deployments and resource cleanup, and adopted drafts, unnamed since the release before.
-      '0026_drop_old_app_publishing.sql',
-    ],
-  },
-  {
     directory: 'template/migrations',
     // The starter's placeholder. A project's copy is its own once seeded, so a change here (as to its
     // comment, when each project's databases came to outlive its revisions) reaches only new projects.

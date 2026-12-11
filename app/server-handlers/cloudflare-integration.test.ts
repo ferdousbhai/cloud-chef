@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareOAuthOrchestrator } from '~/lib/.server/cloudflare/cloudflare-oauth-orchestrator';
-import { USER_WORKSPACE_RUNTIME_SHA256 } from '~/generated/user-workspace-runtime.generated';
-import { USER_WORKSPACE_IMAGE } from '~/lib/.server/cloudflare/user-workspace-image';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
 import { cloudflareConnectMessageText } from '~/lib/cloudflare/authorization-recovery';
 import { CORE_CLOUDFLARE_OAUTH_SCOPES } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
 
@@ -52,7 +49,6 @@ vi.mock('~/lib/.server/cloudflare/cloudflare-credential-vault', () => ({
 }));
 import {
   cloudflareConnectionStatusAction,
-  cloudflareRuntimeSessionAction,
   completeCloudflareConnectionAction,
   startCloudflareConnectionAction,
 } from './cloudflare-integration';
@@ -115,23 +111,13 @@ describe('Cloudflare-only authentication', () => {
     expect(response.status).toBe(401);
   });
 
-  it('rejects runtime preparation without a same-origin browser request', async () => {
-    const response = await cloudflareRuntimeSessionAction({
-      request: new Request('https://cloudchef.build/api/cloudflare/runtime-session', { method: 'POST' }),
-      env: { DB: {} } as Env,
-    });
-
-    expect(response.status).toBe(403);
-    expect(mocks.getAuthSession).not.toHaveBeenCalled();
-  });
-
   it('returns only connection metadata needed by settings and the isolated-staging guard', async () => {
     mocks.getAuthSession.mockResolvedValue(signedInSession);
     mocks.findConnection.mockResolvedValue(activeConnection());
 
     const response = await cloudflareConnectionStatusAction({
       request: new Request('https://cloudchef.build/api/cloudflare/connection'),
-      env: runtimeEnv([]),
+      env: runtimeEnv(),
     });
 
     expect(response.status).toBe(200);
@@ -139,212 +125,6 @@ describe('Cloudflare-only authentication', () => {
       accountId: ACCOUNT_ID,
       accountName: 'User Cloudflare',
     });
-  });
-
-  it.each([
-    ['absent', null],
-    ['stale connection', runtimeRow({ connectionGeneration: 0 })],
-    // A runtime speaking another protocol cannot serve this release's browser, so it waits for the upgrade.
-    [
-      'incompatible',
-      runtimeRow({ runtimeVersion: '0'.repeat(64), protocolVersion: USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION + 1 }),
-    ],
-  ])('starts background provisioning for an %s runtime', async (_case, initialRuntime) => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const provision = vi.fn().mockResolvedValue({ status: 'preparing' });
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([initialRuntime]),
-      provision,
-    });
-
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ code: 'workspace_preparing' });
-    expect(provision).toHaveBeenCalledWith({
-      env: expect.anything(),
-      userId: 'user-1',
-      connectionId: 'connection-1',
-      connectionGeneration: 1,
-      retry: false,
-      isReady: expect.any(Function),
-    });
-  });
-
-  it.each([
-    ['from an earlier release', runtimeRow({ runtimeVersion: '0'.repeat(64) })],
-    // A row pinned to a different image than the current one is upgraded so a base-image bump reaches
-    // workspaces that were provisioned before it.
-    ['on a superseded image', runtimeRow({ imageDigest: `docker.io/cloudflare/sandbox:x@sha256:${'a'.repeat(64)}` })],
-  ])(
-    'keeps a runtime %s working while its upgrade waits for nothing to be running in it',
-    async (_case, initialRuntime) => {
-      mocks.getAuthSession.mockResolvedValue(signedInSession);
-      mocks.findConnection.mockResolvedValue(activeConnection());
-      const provision = vi.fn().mockResolvedValue({ status: 'preparing' });
-      const env = runtimeEnv([initialRuntime]);
-      const response = await cloudflareRuntimeSessionAction({
-        request: runtimeSessionRequest(),
-        env,
-        provision,
-      });
-
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        endpoint: 'https://workspace.example',
-        token: expect.any(String),
-      });
-      expect(provision).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: 'user-1', connectionId: 'connection-1', connectionGeneration: 1 }),
-      );
-      expect(sessionsRecorded(env)).toBe(1);
-    },
-  );
-
-  it("upgrades a platform-scheduled runtime during a canary only when it is the canary's", async () => {
-    const platformScheduled = () =>
-      runtimeRow({ imageDigest: `docker.io/cloudflare/sandbox:x@sha256:${'a'.repeat(64)}` });
-    for (const [canary, upgraded] of [
-      ['someone-else', false],
-      ['someone-else, user-1', true],
-    ] as const) {
-      mocks.getAuthSession.mockResolvedValue(signedInSession);
-      mocks.findConnection.mockResolvedValue(activeConnection());
-      const provision = vi.fn().mockResolvedValue({ status: 'preparing' });
-      const env = runtimeEnv([platformScheduled()], canary);
-
-      const response = await cloudflareRuntimeSessionAction({ request: runtimeSessionRequest(), env, provision });
-
-      // Outside the canary the runtime keeps serving as it is, on its platform-scheduled applications.
-      expect(response.status).toBe(200);
-      expect(provision).toHaveBeenCalledTimes(upgraded ? 1 : 0);
-    }
-  });
-
-  it('keeps an earlier runtime working when its upgrade cannot be started', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([runtimeRow({ runtimeVersion: '0'.repeat(64) })]),
-      provision: vi.fn().mockRejectedValue(new Error('Workflows is unavailable')),
-    });
-
-    expect(response.status).toBe(200);
-    error.mockRestore();
-  });
-
-  it('surfaces a durable asynchronous provisioning failure without exposing its private detail', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([null]),
-      provision: vi.fn().mockResolvedValue({
-        status: 'error',
-        errorCode: 'workspace_plan_required',
-        errorMessage: 'private provider detail',
-        upgradeUrl: 'https://dash.cloudflare.com/?to=/:account/workers/plans',
-      }),
-    });
-
-    expect(response.status).toBe(502);
-    const body = await response.json();
-    expect(body).toEqual({
-      code: 'workspace_plan_required',
-      error:
-        'Cloudflare Containers requires the Workers Paid plan. Enable Workers Paid in Cloudflare, then return here and try again. CloudChef does not change your plan automatically.',
-      upgradeUrl: 'https://dash.cloudflare.com/?to=/:account/workers/plans',
-    });
-    expect(JSON.stringify(body)).not.toContain('private provider detail');
-  });
-
-  it('mints an opaque correlation ID and logs it beside the grant it issued', async () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([runtimeRow(), runtimeRow()]),
-      provision: vi.fn(),
-    });
-
-    const { correlationId } = (await response.json()) as { correlationId?: string };
-    expect(correlationId).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(info).toHaveBeenCalledWith(expect.objectContaining({ event: 'runtime_session_issued', correlationId }));
-    // The join key must never be accompanied by the account it was issued for.
-    expect(JSON.stringify(info.mock.calls)).not.toContain('user-1');
-  });
-
-  it('sends a tab that opened in another account back to reload, rather than into the new one', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const response = await cloudflareRuntimeSessionAction({
-      request: new Request('https://cloudchef.build/api/cloudflare/runtime-session', {
-        method: 'POST',
-        headers: { Origin: 'https://cloudchef.build', 'CloudChef-Workspace': 'organization-connection' },
-      }),
-      env: runtimeEnv([null]),
-    });
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ code: 'workspace_switched' });
-  });
-
-  it('reuses a current runtime without provisioning', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const provision = vi.fn();
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([runtimeRow(), runtimeRow()]),
-      provision,
-    });
-
-    expect(response.status).toBe(200);
-    expect(provision).not.toHaveBeenCalled();
-  });
-
-  it('returns no capability when automatic provisioning fails', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(activeConnection());
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([null]),
-      provision: vi.fn().mockRejectedValue(new Error('Cloudflare rejected the runtime deployment.')),
-    });
-
-    expect(response.status).toBe(502);
-    await expect(response.json()).resolves.toEqual({
-      code: 'workspace_preparation_failed',
-      error:
-        'Cloudflare could not create your workspace. Check the Workers settings for this Cloudflare account, then try again.',
-    });
-  });
-
-  it('requires reauthorization when the connection is missing a core scope added since it was authorized', async () => {
-    mocks.getAuthSession.mockResolvedValue(signedInSession);
-    mocks.findConnection.mockResolvedValue(
-      activeConnection(
-        1,
-        CORE_CLOUDFLARE_OAUTH_SCOPES.filter((scope) => scope !== 'secrets-store.write'),
-      ),
-    );
-    const provision = vi.fn();
-    const response = await cloudflareRuntimeSessionAction({
-      request: runtimeSessionRequest(),
-      env: runtimeEnv([runtimeRow()]),
-      provision,
-    });
-
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({
-      code: 'cloudflare_reauthorization_required',
-      error:
-        'CloudChef needs updated Cloudflare permissions for this workspace. Reauthorize Cloudflare, approve the requested permissions, then try again.',
-    });
-    expect(provision).not.toHaveBeenCalled();
   });
 
   it('starts OAuth before any local session exists and keeps only a same-origin return path', async () => {
@@ -513,7 +293,7 @@ describe('Cloudflare-only authentication', () => {
     expect(response.headers.get('location')).toBe('https://cloudchef.build/');
   });
 
-  it('starts preparing the workspace as soon as the connection is saved', async () => {
+  it('starts preparing the account runtime as soon as the connection is saved', async () => {
     const database = oauthDatabase();
     const start = await startCloudflareConnectionAction({
       request: new Request('https://cloudchef.build/api/cloudflare/connection/start', {
@@ -535,15 +315,14 @@ describe('Cloudflare-only authentication', () => {
       request: new Request(`https://cloudchef.build/connect/return?state=${database.state!.id}&code=code-1`, {
         headers: { cookie: stateCookie },
       }),
-      env: database.env,
+      env: { ...database.env, ACCOUNT_RUNTIME_PROVISIONING: {} as Env['ACCOUNT_RUNTIME_PROVISIONING'] },
       orchestrator: fakeOrchestrator(),
-      provision,
+      provisionAccountRuntime: provision,
     });
 
     expect(response.status).toBe(303);
     expect(provision).toHaveBeenCalledWith(
       expect.objectContaining({
-        userId: 'user-1',
         connectionId: connection.id,
         connectionGeneration: connection.generation,
       }),
@@ -926,77 +705,19 @@ function activeConnection(generation = 1, grantedOAuthScopes: string[] = [...COR
   };
 }
 
-function runtimeRow(
-  overrides: {
-    connectionGeneration?: number;
-    runtimeVersion?: string;
-    imageDigest?: string;
-    protocolVersion?: number;
-  } = {},
-) {
-  return {
-    user_id: 'user-1',
-    connection_id: 'connection-1',
-    connection_generation: overrides.connectionGeneration ?? 1,
-    worker_name: 'cloudchef-workspace-test',
-    endpoint: 'https://workspace.example',
-    runtime_version: overrides.runtimeVersion ?? USER_WORKSPACE_RUNTIME_SHA256,
-    image_digest: overrides.imageDigest ?? USER_WORKSPACE_IMAGE,
-    protocol_version: overrides.protocolVersion ?? USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION,
-    last_session_at: 100,
-    created_at: 100,
-    updated_at: 100,
-  };
-}
-
-function runtimeSessionRequest() {
-  return new Request('https://cloudchef.build/api/cloudflare/runtime-session', {
-    method: 'POST',
-    headers: { Origin: 'https://cloudchef.build' },
-  });
-}
-
-const recordedSessions = new WeakMap<Env, { count: number }>();
-
-/** `canary`: the `WORKSPACE_RUNTIME_UPGRADE_CANARY` a release commits, none by default. */
-function runtimeEnv(rows: Array<ReturnType<typeof runtimeRow> | null>, canary = ''): Env {
-  const queue = [...rows];
-  const sessions = { count: 0 };
+function runtimeEnv(): Env {
   const db = {
     prepare(sql: string) {
-      if (sql.startsWith('UPDATE user_computer_runtimes SET last_session_at')) {
-        return {
-          bind: () => ({
-            run: async () => {
-              sessions.count += 1;
-              return { meta: { changes: 1 } };
-            },
-          }),
-        };
-      }
-      // Who is in which space is the organization tests' question: here the person runs the space made for them.
       if (sql.includes('FROM organization_members AS members')) {
         return { bind: () => ({ first: async () => MEMBERSHIP }) };
       }
-      if (!sql.includes('FROM user_computer_runtimes')) {
-        throw new Error(`Unexpected SQL: ${sql}`);
-      }
-      return {
-        bind: () => ({ first: async () => queue.shift() ?? null }),
-      };
+      throw new Error(`Unexpected SQL: ${sql}`);
     },
   } as unknown as D1Database;
-  const env = {
+  return {
     DB: db,
     CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(1))),
-    WORKSPACE_RUNTIME_UPGRADE_CANARY: canary,
   } as unknown as Env;
-  recordedSessions.set(env, sessions);
-  return env;
-}
-
-function sessionsRecorded(env: Env): number {
-  return recordedSessions.get(env)?.count ?? 0;
 }
 
 function fakeOrchestrator(): Pick<CloudflareOAuthOrchestrator, 'startConnection' | 'completeConnection'> {

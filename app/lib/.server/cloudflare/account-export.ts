@@ -1,5 +1,4 @@
 import type { AccountExportSectionName } from '~/lib/account-data';
-import { readBuilderModelSettings } from '~/lib/cloudflare/data/builder-model-settings.server';
 import { exportShowcase } from '~/lib/cloudflare/data/posts.server';
 import { findCloudflareConnectionForPerson } from './cloudflare-connection-repository';
 import { type OrganizationRole } from '~/lib/cloudflare/data/organization-access.server';
@@ -8,7 +7,7 @@ import { type OrganizationRole } from '~/lib/cloudflare/data/organization-access
  * Bumped whenever a field is added, removed, or reinterpreted, so a file a user
  * kept for years stays readable against the shape it was written in.
  */
-export const ACCOUNT_EXPORT_SCHEMA_VERSION = 12;
+export const ACCOUNT_EXPORT_SCHEMA_VERSION = 13;
 
 /**
  * Per-section ceiling on rows. A list section returns its most recent page and
@@ -20,9 +19,7 @@ const SECTION_NAMES = [
   'account',
   'cloudflareConnection',
   'encryptedCredential',
-  'computerRuntimes',
   'organizations',
-  'organizationUsage',
   'organizationProjects',
   'githubConnections',
   'emailSignInLinks',
@@ -46,8 +43,8 @@ const EXPORT_COVERS =
   'Every record the CloudChef control plane — the operator-held database — stores for this account, and nothing else.';
 
 const EXPORT_OMITS = [
-  'Chats, transcripts, project files, and deployment records. These live in the connected Cloudflare account, not in the control plane. Download individual project source with Download code in the project header.',
-  'Workers, D1 databases, R2 buckets, KV namespaces, Containers, Durable Objects, and Agents that CloudChef deployed, and the logs and traces they produce. These live in the connected Cloudflare account and are readable with that account’s own tools.',
+  'Project code, git history, and build logs. These live in the connected Cloudflare account, not in the control plane. Clone a project or download a ZIP from its project page.',
+  'Workers, D1 databases, R2 buckets, KV namespaces, Containers, Durable Objects, and Workflows that CloudChef deployed, and the logs and traces they produce. These live in the connected Cloudflare account and are readable with that account’s own tools.',
   'Copies held by the browser. No server request can reach them; clear CloudChef site data in every browser and profile you have used.',
   'Encrypted credential material, initialisation vectors, credential handles, session tokens, and the hashes and state values that sign-in links, invitations, and authorizations in progress are checked against. These are never exported.',
 ];
@@ -62,8 +59,6 @@ type ExportedAccount = {
   googleSubject: string | null;
   /** When CloudChef last proved the email by an emailed link or Google. */
   emailProvenAt: string | null;
-  /** Whether their model requests are logged with their content in the connected account's AI Gateway. */
-  aiGatewayContentLogging: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -74,10 +69,6 @@ type ExportedCloudflareConnection = {
   accountName: string | null;
   status: string;
   grantedOAuthScopes: string[];
-  /** The model builders in this account start on, as its owner chose; null for CloudChef's default. */
-  defaultBuilderModel: string | null;
-  /** The models the account's picker offers; null for every compatible model. */
-  allowedBuilderModels: string[] | null;
   connectedAt: string | null;
   updatedAt: string;
   generation: number;
@@ -94,21 +85,6 @@ type ExportedEncryptedCredential = {
   rotatedAt: string | null;
 };
 
-type ExportedComputerRuntime = {
-  connectionId: string;
-  connectionGeneration: number;
-  workerName: string;
-  endpoint: string;
-  runtimeVersion: string;
-  imageDigest: string;
-  protocolVersion: number;
-  status: string;
-  lastError: string | null;
-  lastSessionAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
 /** An organization this person belongs to. Its Cloudflare connection and credential are its own, not theirs. */
 type ExportedMembership = {
   organizationId: string;
@@ -116,16 +92,6 @@ type ExportedMembership = {
   role: string;
   joinedAt: string;
   pausedAt: string | null;
-};
-
-/** One day's model use in an organization's account, as its admins see it. */
-type ExportedUsageDay = {
-  organizationId: string;
-  day: string;
-  turns: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
 };
 
 /**
@@ -206,9 +172,7 @@ type ControlPlaneExport = {
     account: ExportedSection<{ account: ExportedAccount | null }>;
     cloudflareConnection: ExportedSection<{ connection: ExportedCloudflareConnection | null }>;
     encryptedCredential: ExportedSection<{ encryptedCredential: ExportedEncryptedCredential | null }>;
-    computerRuntimes: ExportedSection<BoundedList<{ computerRuntimes: ExportedComputerRuntime[] }>>;
     organizations: ExportedSection<BoundedList<{ memberships: ExportedMembership[] }>>;
-    organizationUsage: ExportedSection<BoundedList<{ usage: ExportedUsageDay[] }>>;
     organizationProjects: ExportedSection<BoundedList<{ projects: ExportedProjectAccess[] }>>;
     githubConnections: ExportedSection<BoundedList<{ connections: ExportedGitHubConnection[] }>>;
     emailSignInLinks: ExportedSection<BoundedList<{ links: ExportedEmailSignInLink[] }>>;
@@ -231,9 +195,7 @@ export async function exportControlPlaneAccount(args: { env: Env; userId: string
     account,
     cloudflareConnection,
     encryptedCredential,
-    computerRuntimes,
     organizations,
-    organizationUsage,
     organizationProjects,
     githubConnections,
     emailSignInLinks,
@@ -245,9 +207,7 @@ export async function exportControlPlaneAccount(args: { env: Env; userId: string
     exportSection('account', () => readAccount(db, args.userId)),
     exportSection('cloudflareConnection', () => readCloudflareConnection(db, args.userId)),
     exportSection('encryptedCredential', () => readEncryptedCredential(db, args.userId)),
-    exportSection('computerRuntimes', () => readComputerRuntimes(db, args.userId)),
     exportSection('organizations', () => readMemberships(db, args.userId)),
-    exportSection('organizationUsage', () => readUsage(db, args.userId)),
     exportSection('organizationProjects', () => readProjectAccess(db, args.userId)),
     exportSection('githubConnections', () => readGitHubConnections(db, args.userId)),
     exportSection('emailSignInLinks', () => readEmailSignInLinks(db, args.userId)),
@@ -260,9 +220,7 @@ export async function exportControlPlaneAccount(args: { env: Env; userId: string
     account,
     cloudflareConnection,
     encryptedCredential,
-    computerRuntimes,
     organizations,
-    organizationUsage,
     organizationProjects,
     githubConnections,
     emailSignInLinks,
@@ -309,7 +267,6 @@ type UserRow = {
   cloudflare_subject: string | null;
   google_subject: string | null;
   email_proven_at: number | null;
-  ai_gateway_content_logging: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -318,7 +275,7 @@ async function readAccount(db: D1Database, userId: string): Promise<{ account: E
   const row = await db
     .prepare(
       `SELECT id, name, email, emailVerified, image, cloudflare_subject, google_subject, email_proven_at,
-              ai_gateway_content_logging, createdAt, updatedAt
+              createdAt, updatedAt
        FROM "user" WHERE id = ?`,
     )
     .bind(userId)
@@ -333,7 +290,6 @@ async function readAccount(db: D1Database, userId: string): Promise<{ account: E
       cloudflareSubject: row.cloudflare_subject,
       googleSubject: row.google_subject,
       emailProvenAt: optionalIsoTimestamp(row.email_proven_at),
-      aiGatewayContentLogging: row.ai_gateway_content_logging === 1,
       createdAt: isoTimestamp(row.createdAt),
       updatedAt: isoTimestamp(row.updatedAt),
     },
@@ -345,7 +301,6 @@ async function readCloudflareConnection(
   userId: string,
 ): Promise<{ connection: ExportedCloudflareConnection | null }> {
   const connection = await findCloudflareConnectionForPerson(db, userId);
-  const models = connection ? await readBuilderModelSettings(db, connection.id) : null;
   return {
     // The credential handle resolves the stored ciphertext, so it is dropped here
     // rather than carried into a file the user keeps and forwards.
@@ -355,8 +310,6 @@ async function readCloudflareConnection(
       accountName: connection.accountName,
       status: connection.status,
       grantedOAuthScopes: connection.grantedOAuthScopes,
-      defaultBuilderModel: models?.defaultModelId ?? null,
-      allowedBuilderModels: models?.allowedModelIds ?? null,
       connectedAt: optionalIsoTimestamp(connection.connectedAt),
       updatedAt: isoTimestamp(connection.updatedAt),
       generation: connection.generation,
@@ -394,52 +347,6 @@ async function readEncryptedCredential(
       rotatedAt: optionalIsoTimestamp(row.rotated_at),
     },
   };
-}
-
-type ComputerRuntimeRow = {
-  connection_id: string;
-  connection_generation: number;
-  worker_name: string;
-  endpoint: string;
-  runtime_version: string;
-  image_digest: string;
-  protocol_version: number;
-  status: string;
-  last_error: string | null;
-  last_session_at: number | null;
-  created_at: number;
-  updated_at: number;
-};
-
-/** One workspace runtime per Cloudflare account the person builds in: their own, and each organization's. */
-async function readComputerRuntimes(
-  db: D1Database,
-  userId: string,
-): Promise<BoundedList<{ computerRuntimes: ExportedComputerRuntime[] }>> {
-  const { items: computerRuntimes, ...bounds } = await readBoundedList(
-    db,
-    userId,
-    `SELECT connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest,
-              protocol_version, status, last_error, last_session_at, created_at, updated_at,
-              COUNT(*) OVER () AS total_rows
-       FROM user_computer_runtimes WHERE user_id = ?
-       ORDER BY created_at DESC LIMIT ?`,
-    (row: ComputerRuntimeRow) => ({
-      connectionId: row.connection_id,
-      connectionGeneration: row.connection_generation,
-      workerName: row.worker_name,
-      endpoint: row.endpoint,
-      runtimeVersion: row.runtime_version,
-      imageDigest: row.image_digest,
-      protocolVersion: row.protocol_version,
-      status: row.status,
-      lastError: row.last_error,
-      lastSessionAt: optionalIsoTimestamp(row.last_session_at),
-      createdAt: isoTimestamp(row.created_at),
-      updatedAt: isoTimestamp(row.updated_at),
-    }),
-  );
-  return { computerRuntimes, ...bounds };
 }
 
 async function readMemberships(
@@ -542,32 +449,6 @@ async function readMoveRequests(
     }),
   );
   return { requests, ...bounds };
-}
-
-async function readUsage(db: D1Database, userId: string): Promise<BoundedList<{ usage: ExportedUsageDay[] }>> {
-  const { items: usage, ...bounds } = await readBoundedList(
-    db,
-    userId,
-    `SELECT org_id, day, turns, input_tokens, output_tokens, cached_tokens, COUNT(*) OVER () AS total_rows
-       FROM organization_usage_daily WHERE user_id = ?
-       ORDER BY day DESC LIMIT ?`,
-    (row: {
-      org_id: string;
-      day: string;
-      turns: number;
-      input_tokens: number;
-      output_tokens: number;
-      cached_tokens: number;
-    }) => ({
-      organizationId: row.org_id,
-      day: row.day,
-      turns: row.turns,
-      inputTokens: row.input_tokens,
-      outputTokens: row.output_tokens,
-      cachedTokens: row.cached_tokens,
-    }),
-  );
-  return { usage, ...bounds };
 }
 
 type ExportSectionBounds = { total: number; truncated: boolean };

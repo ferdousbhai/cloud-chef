@@ -39,7 +39,6 @@ describe('control-plane account export', () => {
         cloudflareSubject: 'user-1',
         googleSubject: null,
         emailProvenAt: null,
-        aiGatewayContentLogging: true,
         createdAt: '1970-01-01T00:00:00.001Z',
         updatedAt: '1970-01-01T00:00:00.001Z',
       },
@@ -52,8 +51,6 @@ describe('control-plane account export', () => {
         accountName: 'Account',
         status: 'active',
         grantedOAuthScopes: ['workers-scripts.write', 'ai.read'],
-        defaultBuilderModel: null,
-        allowedBuilderModels: null,
         connectedAt: '1970-01-01T00:00:00.001Z',
         updatedAt: '1970-01-01T00:00:00.001Z',
         generation: 1,
@@ -68,11 +65,6 @@ describe('control-plane account export', () => {
         rotatedAt: null,
       },
     });
-    expect(exported.sections.computerRuntimes).toMatchObject({
-      status: 'exported',
-      total: 1,
-      computerRuntimes: [{ workerName: 'worker', endpoint: 'https://runtime.example', status: 'ready' }],
-    });
     // The space made for them, which they run, is the one they are in.
     expect(exported.sections.organizations).toMatchObject({
       status: 'exported',
@@ -80,7 +72,6 @@ describe('control-plane account export', () => {
       truncated: false,
       memberships: [{ organizationId: 'connection-user-1', role: 'admin' }],
     });
-    expect(exported.sections.organizationUsage).toEqual({ status: 'exported', total: 0, truncated: false, usage: [] });
     expect(exported.sections.organizationProjects).toEqual({
       status: 'exported',
       total: 0,
@@ -145,12 +136,6 @@ describe('control-plane account export', () => {
     expect(exported.status).toBe('complete');
     expect(exported.sections.cloudflareConnection).toEqual({ status: 'exported', connection: null });
     expect(exported.sections.encryptedCredential).toEqual({ status: 'exported', encryptedCredential: null });
-    expect(exported.sections.computerRuntimes).toEqual({
-      status: 'exported',
-      total: 0,
-      truncated: false,
-      computerRuntimes: [],
-    });
     expect(exported.sections.authSessions).toEqual({ status: 'exported', total: 0, truncated: false, sessions: [] });
     expect(exported.sections.oauthStates).toEqual({ status: 'exported', total: 0, truncated: false, states: [] });
   });
@@ -213,9 +198,7 @@ describe('control-plane account export', () => {
       'account',
       'cloudflareConnection',
       'encryptedCredential',
-      'computerRuntimes',
       'organizations',
-      'organizationUsage',
       'organizationProjects',
       'githubConnections',
       'emailSignInLinks',
@@ -232,9 +215,6 @@ describe('control-plane account export', () => {
     seedAccount(database);
     database.exec(`
       UPDATE "user" SET email_proven_at = 5 WHERE id = 'user-1';
-      UPDATE cloudflare_connections SET default_builder_model = 'anthropic/claude-sonnet-4-5',
-        allowed_builder_models_json = '["anthropic/claude-sonnet-4-5"]';
-      UPDATE user_computer_runtimes SET image_digest = 'sha256:abc', protocol_version = 7, last_session_at = 9;
       INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('acme', 'Acme', 1, 1);
       INSERT INTO organization_members (org_id, user_id, role, joined_at) VALUES ('acme', 'user-1', 'member', 2);
       INSERT INTO cloudflare_connections (id, org_id, account_id, status, created_at, updated_at)
@@ -252,15 +232,6 @@ describe('control-plane account export', () => {
 
     const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
-    expect(exported.sections.cloudflareConnection).toMatchObject({
-      connection: {
-        defaultBuilderModel: 'anthropic/claude-sonnet-4-5',
-        allowedBuilderModels: ['anthropic/claude-sonnet-4-5'],
-      },
-    });
-    expect(exported.sections.computerRuntimes).toMatchObject({
-      computerRuntimes: [{ imageDigest: 'sha256:abc', protocolVersion: 7, lastSessionAt: '1970-01-01T00:00:00.009Z' }],
-    });
     expect(exported.sections.organizations).toMatchObject({
       memberships: expect.arrayContaining([expect.objectContaining({ organizationId: 'acme', role: 'member' })]),
     });
@@ -367,14 +338,6 @@ function seedAccount(database: DatabaseSyncInstance, userId = 'user-1'): void {
        VALUES (?, ?, '/', 'completed', 9999999999999, ?, 1, 1)`,
     )
     .run(`${OAUTH_STATE}-${userId}`, `${PROVIDER_SESSION_ID}-${userId}`, userId);
-  database
-    .prepare(
-      `INSERT INTO user_computer_runtimes
-        (user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest,
-         protocol_version, status, last_error, created_at, updated_at)
-       VALUES (?, ?, 1, 'worker', 'https://runtime.example', 'sha', 'sha256:seed', 1, 'ready', NULL, 1, 1)`,
-    )
-    .run(userId, `connection-${userId}`);
 }
 
 function controlPlaneDatabase(options: { failOn?: RegExp } = {}): {

@@ -1,13 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   answerSharedRead,
   readSharedCapabilitySubject,
   sharedCapabilitySubject,
   sharedWorkspaceName,
   sharedWorkspaceRefsId,
-  SharedProjectRepositories,
 } from './shared-project';
-import { ProjectRepositoryError, type MergePlan } from './project-repository';
+import type { MergePlan } from './project-repository';
 
 const COMMIT = {
   hash: 'c'.repeat(40),
@@ -18,10 +17,6 @@ const COMMIT = {
   parents: [],
 };
 const PROJECT = '44444444-4444-4444-8444-444444444444';
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 /** The project's own account, answering from a repository holding two files and a built one. */
 const repositories = {
@@ -89,55 +84,6 @@ describe('a project shared from another account', () => {
     expect(sharedWorkspaceRefsId('bo', 'ws1')).toBe('shared-bo-ws1');
     expect(sharedWorkspaceName('../ada')).toBeNull();
     expect(sharedWorkspaceName('refs/cloudchef/workspaces/ada')).toBeNull();
-  });
-
-  it('reads a commit’s files across, as the workspace takes them, through CloudChef', async () => {
-    const calls: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input));
-        calls.push(`${url.pathname}${url.search} ${new Headers(init?.headers).get('authorization')}`);
-        expect(new Headers(init?.headers).get('x-cloudchef-workspace')).toBe('reads');
-        const op = url.pathname.split('/').at(-1)!;
-        return answerSharedRead(
-          repositories,
-          't-recipes',
-          op === 'files' ? 'files' : op === 'head' ? 'head' : 'log',
-          url.searchParams,
-          (path) => !path.startsWith('dist/'),
-        );
-      }),
-    );
-    const shared = new SharedProjectRepositories(
-      { CLOUDCHEF_CONTROL_PLANE_ENDPOINT: 'https://cloudchef.build', CONTROL_PLANE_SECRET: 's'.repeat(40) },
-      { userId: 'bo', connectionId: 'bo-own', connectionGeneration: 1 },
-      PROJECT,
-    );
-    expect(await shared.head('t-recipes')).toBe(COMMIT.hash);
-    const { commit, files } = await shared.readFilesAt('t-recipes', 'main');
-    expect(commit.hash).toBe(COMMIT.hash);
-    expect(files.map((file) => [file.path, file.mode, new TextDecoder().decode(file.bytes)])).toEqual([
-      ['src/index.ts', '100644', 'export {};\n'],
-      ['run.sh', '100755', '#!/bin/sh\n'],
-    ]);
-    expect(calls[0]).toBe(`/api/cloudflare/runtime-shared/${PROJECT}/head Bearer ${'s'.repeat(40)}`);
-    expect(calls[1]).toBe(`/api/cloudflare/runtime-shared/${PROJECT}/files?ref=main Bearer ${'s'.repeat(40)}`);
-  });
-
-  it('says what CloudChef refused in the person’s words', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ error: 'This project is not shared with you.' }, { status: 403 })),
-    );
-    const shared = new SharedProjectRepositories(
-      { CLOUDCHEF_CONTROL_PLANE_ENDPOINT: 'https://cloudchef.build', CONTROL_PLANE_SECRET: 's'.repeat(40) },
-      { userId: 'bo', connectionId: 'bo-own', connectionGeneration: 1 },
-      PROJECT,
-    );
-    await expect(shared.log('t-recipes', { limit: 5 })).rejects.toEqual(
-      new ProjectRepositoryError('This project is not shared with you.', 'refused'),
-    );
   });
 
   it('says which waiting commits a published commit holds, leaving out what it can’t place', async () => {

@@ -85,7 +85,6 @@ const sharedWithMeSchema = z.object({
 });
 
 export type SharedWithMe = z.infer<typeof sharedWithMeSchema>;
-export type SharedProject = SharedWithMe['projects'][number];
 
 /** The projects this person was added to in other people's accounts, besides the one they are working in. */
 export function loadSharedWithMe(signal?: AbortSignal): Promise<SharedWithMe> {

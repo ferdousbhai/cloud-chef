@@ -1,4 +1,3 @@
-import { useStore } from '@nanostores/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadOpenThreads } from '~/lib/showcase-api';
 import { toast } from 'sonner';
@@ -12,39 +11,27 @@ import {
   ImageIcon,
   LockClosedIcon,
   LockOpen1Icon,
-  Pencil1Icon,
   PersonIcon,
   PlusIcon,
   TrashIcon,
   UploadIcon,
 } from '@radix-ui/react-icons';
-import { Button } from '@ui/Button';
+import { Button, buttonClassNames } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Menu, MenuItem } from '@ui/Menu';
-import { workspacePreparingMessage } from '~/components/WorkspacePreparing';
-import { authClient, workInAccount } from '~/lib/auth-client';
+import { authClient } from '~/lib/auth-client';
 import { switchAccount } from '~/lib/account-actions.client';
 import {
   deleteProject,
   loadDeletionPreview,
   loadTeamProjects,
-  openTeamProject,
   setProjectVisibility,
-  type ProjectVisibility,
   type ProjectPerson,
+  type ProjectVisibility,
   type TeamProject,
 } from '~/lib/cloudflare/org-projects.client';
-import {
-  downloadProjectArchive,
-  openProjectWorkspace,
-  retryProjectDeploy,
-  type ProjectRef,
-} from '~/lib/cloudflare/projects.client';
-import {
-  cloudflareReauthorizationRequiredStore,
-  userWorkspacePreparingStore,
-  userWorkspaceUpgradingStore,
-} from '~/lib/cloudflare/runtime-session';
+import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/lib/cloudflare/projects.client';
+import { useCloudflareReauthorizationRequired } from '~/lib/cloudflare/reauthorization';
 import { CloudflareReauthorizePrompt, noteCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
 import { messageOf } from '~/lib/json-request';
@@ -55,13 +42,13 @@ import { DeployLogDialog } from './DeployLogDialog.client';
 import { ImportFromGitHubDialog } from './ImportFromGitHubDialog.client';
 import { deployInProgress, ProjectCard, ProjectCardSkeletons, type CardDeploy } from './ProjectCard';
 import { archiveName, ProjectHistoryDialog } from './ProjectHistoryDialog.client';
-import { loadSharedWithMe, type SharedProject, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
+import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
 import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { UploadZipDialog } from './UploadZipDialog.client';
 
 type OpenDialog =
-  | { kind: 'history'; project: ProjectRef; name: string; canRevert: boolean }
-  | { kind: 'clone'; project: ProjectRef; name: string; fullName: string | null }
+  | { kind: 'history'; projectId: string; name: string }
+  | { kind: 'clone'; projectId: string; name: string; fullName: string | null }
   | { kind: 'share'; project: { id: string; name: string } }
   | { kind: 'import' }
   | { kind: 'upload' }
@@ -78,14 +65,12 @@ type OpenDialog =
     };
 
 /**
- * The signed-in home's projects, below the prompt that starts a new one: the projects of the space the person is
- * working in. Alone in it they are theirs; with other people in it, the ones they may view or edit.
+ * The signed-in home's projects: the projects of the connected Cloudflare account plus any projects shared with
+ * the user.
  */
 export function ProjectsHome() {
   const { data: session } = authClient.useSession();
   const context = session?.context ?? null;
-  // Home is the person's own account. Opening a project shared with them leaves the session working in its owner's;
-  // coming back here returns it, so their own projects and the prompt for a new one are what they find.
   const own = session?.contexts.find((option) => option.personal) ?? null;
   const elsewhere = context !== null && own !== null && context.connectionId !== own.connectionId;
   useEffect(() => {
@@ -93,11 +78,8 @@ export function ProjectsHome() {
       void switchAccount(own.connectionId);
     }
   }, [elsewhere, own]);
-  // A space with other people in it; alone in theirs, its projects are simply the person's own.
   const team = context && !context.solo ? context : null;
-  // Only whoever runs a space imports, since its projects are theirs to add.
-  const canImport = context === null || context.role === 'admin';
-  // Back from installing the GitHub App: the import dialog opens again, and the address forgets the visit.
+  const canImport = context !== null && context.role === 'admin';
   const [dialog, setDialog] = useState<OpenDialog | null>(() =>
     isImportReturn(window.location.search) ? { kind: 'import' } : null,
   );
@@ -105,44 +87,37 @@ export function ProjectsHome() {
     if (isImportReturn(window.location.search)) {
       const url = new URL(window.location.href);
       url.searchParams.delete(IMPORT_RETURN_PARAM);
-      // A connection made: the dialog shows it in its list, so the return's note isn't kept in the address.
       url.searchParams.delete('github_message');
       window.history.replaceState(window.history.state, '', url);
     }
   }, []);
 
-  // Permissions to approve again block every list here: the first section says so once, and the rest stay quiet.
-  const reauthorize = useStore(cloudflareReauthorizationRequiredStore);
-
-  // Beside the first section's heading: the team's in a team, the person's own otherwise.
+  const reauthorize = useCloudflareReauthorizationRequired();
   const addProject = canImport ? <AddProjectMenu onDialog={setDialog} /> : null;
 
   return (
     <div className="mx-auto mt-8 grid w-full max-w-6xl gap-10 pb-10">
-      {team ? (
-        <TeamProjects
-          orgId={team.orgId}
-          admin={team.role === 'admin'}
-          heading="Projects"
-          action={addProject}
-          reauthorization={reauthorize ? 'prompt' : null}
-          onDialog={setDialog}
-        />
-      ) : (
-        <OwnProjects action={addProject} reauthorization={reauthorize ? 'prompt' : null} onDialog={setDialog} />
-      )}
+      {context ? (
+        team ? (
+          <TeamProjects
+            orgId={team.orgId}
+            admin={team.role === 'admin'}
+            heading="Projects"
+            action={addProject}
+            reauthorization={reauthorize ? 'prompt' : null}
+            onDialog={setDialog}
+          />
+        ) : (
+          <OwnProjects action={addProject} reauthorization={reauthorize ? 'prompt' : null} onDialog={setDialog} />
+        )
+      ) : null}
       <SharedWithYou onDialog={setDialog} />
       {dialog?.kind === 'history' ? (
-        <ProjectHistoryDialog
-          project={dialog.project}
-          name={dialog.name}
-          canRevert={dialog.canRevert}
-          onClose={() => setDialog(null)}
-        />
+        <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === 'clone' ? (
         <CloneDialog
-          project={dialog.project}
+          projectId={dialog.projectId}
           name={dialog.name}
           fullName={dialog.fullName}
           onClose={() => setDialog(null)}
@@ -154,7 +129,7 @@ export function ProjectsHome() {
       {dialog?.kind === 'import' ? (
         <ImportFromGitHubDialog
           orgId={context?.orgId ?? null}
-          onOpenProject={openProjectWorkspace}
+          onOpenProject={openProjectPage}
           onClose={() => setDialog(null)}
         />
       ) : null}
@@ -184,11 +159,7 @@ export function ProjectsHome() {
         />
       ) : null}
       {dialog?.kind === 'copy' ? (
-        <CopyProjectDialog
-          project={dialog.project}
-          onOpenProject={openProjectWorkspace}
-          onClose={() => setDialog(null)}
-        />
+        <CopyProjectDialog project={dialog.project} onOpenProject={openProjectPage} onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === 'make-public' ? (
         <ConfirmationDialog
@@ -202,8 +173,8 @@ export function ProjectsHome() {
           dialogBody={
             <p>
               Each time it’s published it shows on your page, where anyone can see its site, a picture of it and its
-              caption. Anyone signed in can also read its code and make their own copy. Only people you’ve given access
-              can change it.
+              caption. Anyone can also read its code and make their own copy. Only people you’ve given access can change
+              it.
             </p>
           }
         />
@@ -221,25 +192,23 @@ export function ProjectsHome() {
         />
       ) : null}
       {dialog?.kind === 'upload' ? (
-        <UploadZipDialog onOpenProject={openProjectWorkspace} onClose={() => setDialog(null)} />
+        <UploadZipDialog onOpenProject={openProjectPage} onClose={() => setDialog(null)} />
       ) : null}
     </div>
   );
 }
 
-/** Whether Cloudflare must be reauthorized before the list loads, which the section then says. */
 type Reauthorization = 'prompt' | null;
 
-/** One quiet control for bringing in code made elsewhere: from GitHub, or a ZIP. */
 function AddProjectMenu({ onDialog }: { onDialog: (dialog: OpenDialog) => void }) {
   return (
     <Menu
       buttonProps={{
         variant: 'neutral',
         size: 'xs',
-        title: 'Add an existing project',
+        title: 'Add a project',
         icon: <PlusIcon />,
-        children: 'Add an existing project',
+        children: 'Add a project',
       }}
     >
       <MenuItem action={() => onDialog({ kind: 'import' })}>
@@ -254,11 +223,11 @@ function AddProjectMenu({ onDialog }: { onDialog: (dialog: OpenDialog) => void }
   );
 }
 
-/** How often the team's projects are asked for again while one of them is being published. */
+/** How often the projects list refreshes while any project is being published. */
 export const PUBLISHING_REFRESH_MS = 5_000;
 
-function download(project: ProjectRef, name: string) {
-  downloadProjectArchive(project, archiveName(name)).catch((error) =>
+function download(projectId: string, name: string) {
+  downloadProjectArchive(projectId, archiveName(name)).catch((error) =>
     toast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.')),
   );
 }
@@ -269,12 +238,9 @@ function OwnProjects({
   onDialog,
 }: {
   action: ReactNode;
-  /** Whether Cloudflare must be reauthorized first. */
   reauthorization: Reauthorization;
   onDialog: (dialog: OpenDialog) => void;
 }) {
-  const workspacePreparing = useStore(userWorkspacePreparingStore);
-  const workspaceUpgrading = useStore(userWorkspaceUpgradingStore);
   const added = useConnectionProjects(onDialog);
   const projects = [...(added.projects ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
   const blocked = reauthorization !== null;
@@ -297,12 +263,15 @@ function OwnProjects({
       {blocked || failed ? null : added.projects === null ? (
         <>
           <p className="text-sm text-content-tertiary" role="status">
-            {workspacePreparing ? workspacePreparingMessage(workspaceUpgrading) : 'Loading projects…'}
+            Loading projects…
           </p>
           <ProjectCardSkeletons />
         </>
       ) : projects.length === 0 ? (
-        <p className="text-sm text-content-secondary">No projects yet. Describe an app above to start one.</p>
+        <p className="text-sm text-content-secondary">
+          No projects yet. Push one with <code className="font-mono text-xs">cloudchef repo create --push</code>, or
+          import an existing repository above.
+        </p>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
@@ -322,10 +291,6 @@ function OwnProjects({
   );
 }
 
-/**
- * A card's menu items for making the project public or private, for someone who may decide that, and for
- * making a copy of it. Making it public asks first.
- */
 function PublicAndCopyItems({
   project,
   visibility,
@@ -334,7 +299,6 @@ function PublicAndCopyItems({
 }: {
   project: { id: string; name: string; fullName?: string | null };
   visibility: ProjectVisibility;
-  /** Left out for someone who may not make it public or private. */
   onChangeVisibility?: (visibility: ProjectVisibility) => void;
   onDialog: (dialog: OpenDialog) => void;
 }) {
@@ -360,7 +324,7 @@ function PublicAndCopyItems({
       {project.fullName ? (
         <MenuItem action={() => window.location.assign(`/${project.fullName}`)}>
           <ImageIcon />
-          View post
+          View project page
         </MenuItem>
       ) : null}
       <MenuItem action={() => onDialog({ kind: 'copy', project })}>
@@ -371,7 +335,6 @@ function PublicAndCopyItems({
   );
 }
 
-/** Makes a project public or private, and says how that went. Returns the visibility it has now, or null. */
 async function changeVisibilityOf(
   project: { id: string; name: string },
   visibility: ProjectVisibility,
@@ -392,21 +355,14 @@ async function changeVisibilityOf(
   }
 }
 
-/** The projects of the account the person works in, kept fresh while one is being published. */
 type ConnectionProjects = {
   projects: TeamProject[] | null;
   loadFailed: boolean;
   reload: () => void;
-  opening: string | null;
-  /** Why opening a project last failed, beside its Edit button. */
-  openFailure: { id: string; message: string } | null;
-  open: (project: TeamProject) => Promise<void>;
   retrying: string | null;
   retry: (project: TeamProject, deploymentId: string, options?: { toWantedWorker?: true }) => Promise<void>;
   changeVisibility: (project: TeamProject, visibility: ProjectVisibility) => Promise<void>;
-  /** Takes a project deleted for good off the list. */
   forget: (project: TeamProject) => void;
-  /** Open comment threads on each public project's post, by project id. */
   openThreads: Record<string, number>;
 };
 
@@ -417,11 +373,8 @@ function useConnectionProjects(
   const [projects, setProjects] = useState<TeamProject[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [opening, setOpening] = useState<string | null>(null);
-  const [openFailure, setOpenFailure] = useState<{ id: string; message: string } | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  // The list the last refresh showed, so a publish that ends since is announced once.
   const shown = useRef<TeamProject[] | null>(null);
   useEffect(() => {
     shown.current = projects;
@@ -452,12 +405,10 @@ function useConnectionProjects(
     const controller = new AbortController();
     loadOpenThreads(publicIds ? publicIds.split(',') : [], controller.signal)
       .then(setOpenThreads)
-      // The counts are a convenience: a card shows none when they can't be read.
       .catch(() => undefined);
     return () => controller.abort();
   }, [publicIds]);
 
-  // While any project is being published, the list is asked for again until none is.
   const publishing = projects?.some((project) => deployInProgress(project.deployment?.state));
   useEffect(() => {
     if (!publishing) {
@@ -471,7 +422,6 @@ function useConnectionProjects(
           setProjects(next);
         })
         .catch(() => {
-          // A missed refresh is tried again on the next round.
           if (!controller.signal.aborted) {
             setRefresh((count) => count + 1);
           }
@@ -487,7 +437,6 @@ function useConnectionProjects(
     setRetrying(project.id);
     try {
       const id = await retryProjectDeploy(project.id, deploymentId, options);
-      // Shown as publishing at once; the refresh while it is brings its progress.
       setProjects(
         (current) =>
           current?.map((listed) =>
@@ -519,25 +468,6 @@ function useConnectionProjects(
   const forget = (project: TeamProject) =>
     setProjects((current) => current?.filter((listed) => listed.id !== project.id) ?? null);
 
-  const open = async (project: TeamProject) => {
-    setOpening(project.id);
-    setOpenFailure(null);
-    try {
-      if (!(await openTeamProject(project))) {
-        setOpening(null);
-      }
-    } catch (error) {
-      // Permissions to approve again show as the page's one prompt; anything else is said beside Edit.
-      if (!(error instanceof Error && noteCloudflareReauthorization(error))) {
-        setOpenFailure({
-          id: project.id,
-          message: messageOf(error, `${project.name} could not be opened. Try again.`),
-        });
-      }
-      setOpening(null);
-    }
-  };
-
   return {
     projects,
     loadFailed,
@@ -545,9 +475,6 @@ function useConnectionProjects(
       setLoadFailed(false);
       setAttempt((count) => count + 1);
     },
-    opening,
-    openFailure,
-    open,
     retrying,
     retry,
     changeVisibility,
@@ -566,14 +493,12 @@ function ConnectionProjectCard({
 }: {
   project: TeamProject;
   canEdit: boolean;
-  /** Whether the person owns the account (theirs, or a team they administer): only they publish over its Workers. */
   ownsAccount: boolean;
   badge: string | null;
   connection: ConnectionProjects;
   onDialog: (dialog: OpenDialog) => void;
 }) {
   const othersOn = useOthersOn();
-  const ref = { orgProjectId: project.id };
   const deployment = project.deployment ?? null;
   const wantedWorker = deployment?.state === 'succeeded' ? deployment.wantedWorkerName : null;
   const deploy: CardDeploy =
@@ -623,13 +548,34 @@ function ConnectionProjectCard({
                 name: project.name,
               }),
           };
+
+  const primary = project.fullName ? (
+    <a
+      href={`/${project.fullName}`}
+      className={buttonClassNames({ variant: 'primary', size: 'xs' })}
+      aria-label={`Open ${project.name}`}
+    >
+      <EyeOpenIcon />
+      Open
+    </a>
+  ) : (
+    <Button
+      size="xs"
+      icon={<CodeIcon />}
+      aria-label={`Clone ${project.name}`}
+      onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null })}
+    >
+      Clone
+    </Button>
+  );
+
   return (
     <ProjectCard
       title={project.name}
       updatedAt={project.lastChange?.at ?? project.createdAt ?? null}
       updatedBy={project.lastChange?.by ?? null}
       siteUrl={project.siteUrl ?? null}
-      thumbnailProjectId={project.id}
+      screenshotUrl={project.screenshotUrl ?? null}
       subtitle={project.fullName}
       isPublic={project.visibility === 'public'}
       badge={badge ?? undefined}
@@ -640,40 +586,27 @@ function ConnectionProjectCard({
           : undefined
       }
       deploy={deploy}
-      note={connection.openFailure?.id === project.id ? connection.openFailure.message : null}
       openThreads={
         project.fullName && connection.openThreads[project.id]
           ? { count: connection.openThreads[project.id], href: `/${project.fullName}#comments` }
           : null
       }
-      primary={
-        <Button
-          size="xs"
-          icon={canEdit ? <Pencil1Icon /> : <EyeOpenIcon />}
-          aria-label={`${canEdit ? 'Edit' : 'Open'} ${project.name}`}
-          disabled={connection.opening !== null}
-          loading={connection.opening === project.id}
-          onClick={() => void connection.open(project)}
-        >
-          {canEdit ? 'Edit' : 'Open'}
-        </Button>
-      }
+      primary={primary}
       menuItems={
         <>
-          <MenuItem action={() => onDialog({ kind: 'history', project: ref, name: project.name, canRevert: canEdit })}>
+          <MenuItem action={() => onDialog({ kind: 'history', projectId: project.id, name: project.name })}>
             <CounterClockwiseClockIcon />
             History
           </MenuItem>
-          {/* Cloning reads it through CloudChef's git address, as Download ZIP does: viewing is enough. */}
           <MenuItem
             action={() =>
-              onDialog({ kind: 'clone', project: ref, name: project.name, fullName: project.fullName ?? null })
+              onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: project.fullName ?? null })
             }
           >
             <CodeIcon />
             Clone
           </MenuItem>
-          <MenuItem action={() => download(ref, project.name)}>
+          <MenuItem action={() => download(project.id, project.name)}>
             <DownloadIcon />
             Download ZIP
           </MenuItem>
@@ -748,7 +681,6 @@ function TeamProjects({
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => {
-            // Admins own every team project, so they can always edit it.
             const canEdit = admin || project.role === 'edit';
             return (
               <ConnectionProjectCard
@@ -768,16 +700,9 @@ function TeamProjects({
   );
 }
 
-/**
- * Projects this person was added to in other people's accounts, besides the one they are working in now. Edit (Can
- * edit) or Open (Can view) switches to the project's account and opens a workspace there. A viewer's changes stay
- * theirs until they offer them and someone who can edit the project accepts. Shown only when there are some.
- */
 function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void }) {
   const othersOn = useOthersOn();
   const [shared, setShared] = useState<SharedWithMe | null>(null);
-  const [opening, setOpening] = useState<string | null>(null);
-  const [openFailure, setOpenFailure] = useState<{ id: string; message: string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     loadSharedWithMe(controller.signal).then(setShared, () => undefined);
@@ -786,25 +711,6 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
   if (!shared || shared.projects.length === 0) {
     return null;
   }
-  const open = async (project: SharedProject) => {
-    setOpening(project.id);
-    setOpenFailure(null);
-    try {
-      // Its workspace runs in its own account: the session works there from here on.
-      await workInAccount(project.connectionId);
-      if (!(await openTeamProject(project))) {
-        setOpening(null);
-      }
-    } catch (error) {
-      if (!(error instanceof Error && noteCloudflareReauthorization(error))) {
-        setOpenFailure({
-          id: project.id,
-          message: messageOf(error, `${project.name} could not be opened. Try again.`),
-        });
-      }
-      setOpening(null);
-    }
-  };
   return (
     <section aria-labelledby="shared-with-you" className="grid gap-4">
       <SectionHeading id="shared-with-you" action={null}>
@@ -812,8 +718,26 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
       </SectionHeading>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {shared.projects.map((project) => {
-          const ref = { orgProjectId: project.id };
           const canEdit = project.role === 'edit';
+          const primary = project.fullName ? (
+            <a
+              href={`/${project.fullName}`}
+              className={buttonClassNames({ variant: 'primary', size: 'xs' })}
+              aria-label={`Open ${project.name}`}
+            >
+              <EyeOpenIcon />
+              Open
+            </a>
+          ) : (
+            <Button
+              size="xs"
+              icon={<CodeIcon />}
+              aria-label={`Clone ${project.name}`}
+              onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null })}
+            >
+              Clone
+            </Button>
+          );
           return (
             <ProjectCard
               key={project.id}
@@ -825,36 +749,27 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
               isPublic={project.visibility === 'public'}
               badge={canEdit ? 'Can edit' : 'Can view'}
               people={othersOn(project.people)}
-              note={openFailure?.id === project.id ? openFailure.message : null}
-              primary={
-                <Button
-                  size="xs"
-                  icon={canEdit ? <Pencil1Icon /> : <EyeOpenIcon />}
-                  aria-label={`${canEdit ? 'Edit' : 'Open'} ${project.name}`}
-                  disabled={opening !== null}
-                  loading={opening === project.id}
-                  onClick={() => void open(project)}
-                >
-                  {canEdit ? 'Edit' : 'Open'}
-                </Button>
-              }
+              primary={primary}
               menuItems={
                 <>
-                  <MenuItem
-                    action={() => onDialog({ kind: 'history', project: ref, name: project.name, canRevert: false })}
-                  >
+                  <MenuItem action={() => onDialog({ kind: 'history', projectId: project.id, name: project.name })}>
                     <CounterClockwiseClockIcon />
                     History
                   </MenuItem>
                   <MenuItem
                     action={() =>
-                      onDialog({ kind: 'clone', project: ref, name: project.name, fullName: project.fullName ?? null })
+                      onDialog({
+                        kind: 'clone',
+                        projectId: project.id,
+                        name: project.name,
+                        fullName: project.fullName ?? null,
+                      })
                     }
                   >
                     <CodeIcon />
                     Clone
                   </MenuItem>
-                  <MenuItem action={() => download(ref, project.name)}>
+                  <MenuItem action={() => download(project.id, project.name)}>
                     <DownloadIcon />
                     Download ZIP
                   </MenuItem>
@@ -868,10 +783,6 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
   );
 }
 
-/**
- * Says once when a publish that was running has ended, wherever on the page the person is looking: live, with
- * its site to open, or not, with what happened.
- */
 function announceFinishedPublishes(
   before: readonly TeamProject[],
   after: readonly TeamProject[],
@@ -900,7 +811,6 @@ function announceFinishedPublishes(
   }
 }
 
-/** The people on a project besides the person looking, who knows they are on it: the faces its card shows. */
 function useOthersOn(): (people: readonly ProjectPerson[] | undefined) => ProjectPerson[] {
   const me = authClient.useSession().data?.user.id ?? null;
   return (people) => (people ?? []).filter((person) => person.userId !== me);

@@ -89,8 +89,6 @@ export type PostThread = {
    * `siteUrl` is then the offered change's own preview, once built.
    */
   suggestion: { name: string; path: string | null; siteUrl: string | null; ownChange?: boolean } | null;
-  /** CloudChef is answering a mention in it now. */
-  working: boolean;
   /** What the viewer may do: null when nobody is signed in. */
   viewer: { following: boolean; canClose: boolean; canEdit: boolean } | null;
 };
@@ -146,8 +144,6 @@ export const REPORT_REASON_LABELS = {
 export const CAPTION_MAX = 2000;
 export const BIO_MAX = 300;
 export const COMMENT_MAX = 1000;
-/** A reply by CloudChef is shown whole up to this length: an answer often takes more room than a comment. */
-export const AGENT_REPLY_MAX = 20_000;
 
 /** "3 likes", "1 like". */
 export function countLabel(count: number, one: string, many = `${one}s`): string {

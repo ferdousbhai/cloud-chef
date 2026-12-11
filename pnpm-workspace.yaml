@@ -1,8 +1,6 @@
 packages:
   - 'account-runtime'
-  - 'cloudchef-agent'
   - 'template'
-  - 'user-workspace-runtime'
 ignoreWorkspaceRootCheck: true
 # pnpm otherwise holds back releases younger than a day; CloudChef installs the latest.
 minimumReleaseAge: 0
@@ -10,11 +8,8 @@ strictDepBuilds: true
 audit:
   ignore:
     # picomatch <=4.0.7 has no patched release; it matches only globs written in build tools'
-    # configuration (vite, tinyglobby, babel and knip), never input to a deployed Worker. Drop on release.
+    # configuration (vite, tinyglobby, and knip), never input to a deployed Worker. Drop on release.
     - 'GHSA-fc5q-39xc-vjpf'
-    # sprintf-js <=1.1.3 has no patched release; it reaches only the printf builtin of agents'
-    # just-bash shell emulation, which CloudChef doesn't import. Drop on release.
-    - 'GHSA-hp3w-g68c-fv3c'
 blockExoticSubdeps: true
 overrides:
   # Keep every transitive range on the fully patched brace-expansion releases.
@@ -47,17 +42,7 @@ overrides:
   # current Cloudflare tooling.
   'sharp@<0.35.5': '0.35.5'
 allowBuilds:
-  '@google/genai': false
-  # Computer's shell emulation treats these native compression bindings as
-  # optional. Keep their install scripts disabled in the Worker build.
-  '@mongodb-js/zstd': false
   core-js-pure: true
   esbuild: true
-  node-liblzma: false
-  protobufjs: false
   sharp: true
   workerd: true
-# Computer 0.11.5 still probes 100 blob hashes in one statement (Durable Object SQLite accepts fewer
-# bind variables). Remove the patch when upstream fixes it.
-patchedDependencies:
-  '@cloudflare/computer@0.11.5': patches/@cloudflare__computer@0.11.5.patch

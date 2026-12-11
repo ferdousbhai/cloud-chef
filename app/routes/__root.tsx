@@ -1,13 +1,9 @@
-import { useStore } from '@nanostores/react';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { ProveAddressAfterCloudflare } from '~/components/ProveAddressAfterCloudflare';
 import { LinkButton } from '~/components/ui/LinkButton';
-import { queryClient } from '~/lib/stores/reactQueryClient';
-import { THEME_KEY, themeStore } from '~/lib/stores/theme';
-import { stripIndents } from 'cloudchef-agent/utils/stripIndent';
+import { THEME_KEY, themeStore, useTheme } from '~/lib/theme';
 import globalStyles from '~/styles/index.css?url';
 import latinMonoFont from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
 
@@ -15,79 +11,43 @@ const ErrorDisplay = lazy(() =>
   import('~/components/ErrorComponent').then((module) => ({ default: module.ErrorDisplay })),
 );
 
-type RootSearch = {
-  prefill?: string;
-};
-
-const inlineBootstrapCode = stripIndents`
-  setCloudChefTheme();
-  installAssetLoadRecovery();
-
-  function setCloudChefTheme() {
-    let theme = null;
-
-    try {
-      theme = localStorage.getItem('${THEME_KEY}');
-    } catch (storageUnavailable) {
-      // Storage can be unavailable in privacy-restricted browser contexts; the page is then dark.
-    }
-
-    if (theme === 'system') {
-      theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    } else if (theme !== 'light') {
-      theme = 'dark';
-    }
-
-    document.documentElement.setAttribute('class', theme);
-  }
-
-  function installAssetLoadRecovery() {
-    var recoveryKey = 'cloudchef:asset-load-recovery';
-    window.setTimeout(function clearAssetLoadRecovery() {
-      try {
-        sessionStorage.removeItem(recoveryKey);
-      } catch (storageUnavailable) {
-        // Storage can be unavailable in privacy-restricted browser contexts.
-      }
-    }, 30000);
-    window.addEventListener('error', function recoverAssetLoad(event) {
-      var target = event.target;
-      var source = target instanceof HTMLScriptElement
-        ? target.src
-        : target instanceof HTMLLinkElement
-          ? target.href
-          : '';
-      if (!source.includes('/assets/')) {
-        return;
-      }
-      var attempts;
-      try {
-        attempts = Number(sessionStorage.getItem(recoveryKey) || '0');
-      } catch (storageUnavailable) {
-        // Without storage the retry count cannot be bounded, so do not reload at all.
-        return;
-      }
-      if (!Number.isFinite(attempts) || attempts >= 3) {
-        return;
-      }
-      attempts += 1;
-      try {
-        sessionStorage.setItem(recoveryKey, String(attempts));
-      } catch (storageUnavailable) {
-        return;
-      }
-      window.setTimeout(function reloadForCurrentAssets() {
-        window.location.reload();
-      }, attempts * 500);
-    }, true);
-  }
-`;
+const inlineBootstrapCode = [
+  'setCloudChefTheme();',
+  'installAssetLoadRecovery();',
+  'function setCloudChefTheme() {',
+  '  var theme = null;',
+  '  try {',
+  `    theme = localStorage.getItem('${THEME_KEY}');`,
+  '  } catch (storageUnavailable) {}',
+  "  if (theme === 'system') {",
+  "    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';",
+  "  } else if (theme !== 'light') {",
+  "    theme = 'dark';",
+  '  }',
+  "  document.documentElement.setAttribute('class', theme);",
+  '}',
+  'function installAssetLoadRecovery() {',
+  "  var recoveryKey = 'cloudchef:asset-load-recovery';",
+  '  window.setTimeout(function clearAssetLoadRecovery() {',
+  '    try { sessionStorage.removeItem(recoveryKey); } catch (storageUnavailable) {}',
+  '  }, 30000);',
+  "  window.addEventListener('error', function recoverAssetLoad(event) {",
+  '    var target = event.target;',
+  "    var source = target instanceof HTMLScriptElement ? target.src : target instanceof HTMLLinkElement ? target.href : '';",
+  "    if (!source.includes('/assets/')) { return; }",
+  '    var attempts;',
+  "    try { attempts = Number(sessionStorage.getItem(recoveryKey) || '0'); } catch (storageUnavailable) { return; }",
+  '    if (!Number.isFinite(attempts) || attempts >= 3) { return; }',
+  '    attempts += 1;',
+  '    try { sessionStorage.setItem(recoveryKey, String(attempts)); } catch (storageUnavailable) { return; }',
+  '    window.setTimeout(function reloadForCurrentAssets() { window.location.reload(); }, attempts * 500);',
+  '  }, true);',
+  '}',
+].join('\n');
 
 const dynamicImportRecoveryKey = 'cloudchef:dynamic-import-recovery';
 
 export const Route = createRootRoute({
-  validateSearch: (search: Record<string, unknown>): RootSearch =>
-    typeof search.prefill === 'string' ? { prefill: search.prefill } : {},
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -96,7 +56,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'Make your own software, use it, and share it with anyone. CloudChef builds it and puts it online in your own Cloudflare account.',
+          'Build software locally with your coding agent, push with git to your own Cloudflare account, and share live apps anyone can try and fork.',
       },
       { name: 'application-name', content: 'CloudChef' },
       { name: 'color-scheme', content: 'light dark' },
@@ -109,8 +69,6 @@ export const Route = createRootRoute({
         type: 'image/svg+xml',
       },
       { rel: 'manifest', href: '/site.webmanifest' },
-      // The whole page is set in this face, so discovering it only after the
-      // stylesheet parses costs a round trip of full-page fallback text.
       {
         rel: 'preload',
         as: 'font',
@@ -130,7 +88,7 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={themeStore.value}>
+    <html lang="en" className={themeStore.get()}>
       <head>
         <HeadContent />
       </head>
@@ -154,7 +112,7 @@ function RootComponent() {
 }
 
 function Layout({ children }: { children: ReactNode }) {
-  const theme = useStore(themeStore);
+  const theme = useTheme();
 
   useEffect(() => {
     document.documentElement.setAttribute('class', theme);
@@ -167,11 +125,9 @@ function Layout({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <QueryClientProvider client={queryClient}>
-        <main id="main-content" className="size-full">
-          {children}
-        </main>
-      </QueryClientProvider>
+      <main id="main-content" className="size-full">
+        {children}
+      </main>
     </>
   );
 }
@@ -246,8 +202,6 @@ function recoverFromDynamicImportError(error: unknown) {
   try {
     window.sessionStorage?.setItem(dynamicImportRecoveryKey, getDynamicImportRecoveryToken());
   } catch {
-    // Storage can be unavailable in privacy-restricted browser contexts; without a recorded attempt
-    // the reload cannot be bounded, so surface the error instead.
     return false;
   }
 
@@ -259,7 +213,6 @@ function hasRecoveredDynamicImportForCurrentBuild() {
   try {
     return window.sessionStorage?.getItem(dynamicImportRecoveryKey) === getDynamicImportRecoveryToken();
   } catch {
-    // Treat an unreadable store as recovery already spent so the page cannot reload forever.
     return true;
   }
 }

@@ -6,7 +6,7 @@
  */
 export const ACCOUNT_RUNTIME_MANAGED_IMAGE = 'cloudflare/debian-trixie';
 
-const ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY = 'durable_object';
+export const ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY = 'durable_object';
 
 /** Recorded in `account_runtimes.image_digest` so policy/image changes trigger an upgrade. */
 export const ACCOUNT_RUNTIME_IMAGE = `${ACCOUNT_RUNTIME_MANAGED_IMAGE} (${ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY}, builder)`;

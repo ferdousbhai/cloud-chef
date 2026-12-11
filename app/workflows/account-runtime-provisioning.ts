@@ -16,11 +16,11 @@ import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oaut
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
 import type { UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
 import {
-  changeUserWorkspaceRuntimeUpgradeWindow,
-  claimUserWorkspaceRuntimeUpgradeWindow,
+  changeAccountRuntimeUpgradeWindow,
+  claimAccountRuntimeUpgradeWindow,
   RuntimeSecretRefusedError,
   RuntimeUpgradeWindowRefusedError,
-} from '~/lib/.server/cloudflare/user-workspace-runtime-upgrade-window';
+} from '~/lib/.server/cloudflare/account-runtime-upgrade-window';
 
 type ProvisioningParams = {
   connectionId: string;
@@ -84,8 +84,8 @@ export type AccountRuntimeProvisioningDependencies = {
   waitForReadiness: typeof waitForAccountRuntimeReadiness;
   upsertRuntime: typeof upsertAccountRuntime;
   findRuntime: typeof findAccountRuntime;
-  claimUpgradeWindow: typeof claimUserWorkspaceRuntimeUpgradeWindow;
-  changeUpgradeWindow: typeof changeUserWorkspaceRuntimeUpgradeWindow;
+  claimUpgradeWindow: typeof claimAccountRuntimeUpgradeWindow;
+  changeUpgradeWindow: typeof changeAccountRuntimeUpgradeWindow;
 };
 
 const defaultDependencies: AccountRuntimeProvisioningDependencies = {
@@ -95,8 +95,8 @@ const defaultDependencies: AccountRuntimeProvisioningDependencies = {
   waitForReadiness: waitForAccountRuntimeReadiness,
   upsertRuntime: upsertAccountRuntime,
   findRuntime: findAccountRuntime,
-  claimUpgradeWindow: claimUserWorkspaceRuntimeUpgradeWindow,
-  changeUpgradeWindow: changeUserWorkspaceRuntimeUpgradeWindow,
+  claimUpgradeWindow: claimAccountRuntimeUpgradeWindow,
+  changeUpgradeWindow: changeAccountRuntimeUpgradeWindow,
 };
 
 /** The one thin runtime Worker name for a connected Cloudflare account. */

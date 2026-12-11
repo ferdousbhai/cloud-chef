@@ -27,11 +27,10 @@ function world() {
       created_by, created_at) VALUES
       ('mine', 'ada-own', 'ada-own', 'Mine', 'mine', 't-mine', 'chat', 'ada', 1),
       ('theirs', 'kept-connection', 'kept', 'Theirs', 'theirs', 't-theirs', 'chat', 'ada', 3);
-    INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
-      runtime_version, status, created_at, updated_at) VALUES
-      ('ada', 'old-connection', 1, 'ada-old', 'https://ada-old.example', 'sha', 'ready', 1, 1),
-      ('sam', 'old-connection', 1, 'sam-old', 'https://sam-old.example', 'sha', 'ready', 1, 1),
-      ('ada', 'ada-own', 1, 'ada-own', 'https://ada-own.example', 'sha', 'ready', 1, 1);
+    INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
+      runtime_version, image_digest, protocol_version, status, created_at, updated_at) VALUES
+      ('old-connection', 1, 'cloudchef-account-old', 'https://old.example', 'sha', 'img', 1, 'ready', 1, 1),
+      ('ada-own', 1, 'cloudchef-account-ada', 'https://ada.example', 'sha', 'img', 1, 'ready', 1, 1);
   `);
   const spaces = () =>
     database
@@ -42,14 +41,16 @@ function world() {
 }
 
 describe('a space left over beside a person’s own', () => {
-  it('goes once it has no project, with its people’s workspaces, and nothing else does', async () => {
+  it('goes once it has no project, with its account runtime, and nothing else does', async () => {
     const { database, env, spaces } = world();
     const deleted: string[] = [];
     const revoked: string[] = [];
 
     const retired = await retireEmptySpaces(
       env,
-      async (_env, orgId, userId) => void deleted.push(`${orgId}:${userId}`),
+      async (_env, orgId) => {
+        deleted.push(orgId);
+      },
       async (handle) => {
         revoked.push(handle);
         return true;
@@ -57,25 +58,23 @@ describe('a space left over beside a person’s own', () => {
     );
 
     expect(retired).toBe(1);
-    expect(deleted.toSorted()).toEqual(['old:ada', 'old:sam']);
+    expect(deleted).toEqual(['old']);
     // Her own space, and the one that still has a project, stay; so does the account's authorization they use.
     expect(spaces()).toEqual(['ada-own', 'kept']);
     expect(revoked).toEqual([]);
-    expect(database.prepare('SELECT user_id, connection_id FROM user_computer_runtimes').all()).toEqual([
-      { user_id: 'ada', connection_id: 'ada-own' },
+    expect(database.prepare('SELECT connection_id FROM account_runtimes').all()).toEqual([
+      { connection_id: 'ada-own' },
     ]);
     expect(database.prepare('SELECT COUNT(*) AS kept FROM cloudflare_authorizations').get()).toEqual({ kept: 1 });
   });
 
-  it('stays, whole, while one of its workspaces can’t be deleted, to be tried again', async () => {
+  it('stays, whole, while its account runtime can’t be deleted, to be tried again', async () => {
     const { database, env, spaces } = world();
 
     const retired = await retireEmptySpaces(
       env,
-      async (_env, _orgId, userId) => {
-        if (userId === 'sam') {
-          throw new Error('Cloudflare is unavailable');
-        }
+      async () => {
+        throw new Error('Cloudflare is unavailable');
       },
       async () => true,
     );

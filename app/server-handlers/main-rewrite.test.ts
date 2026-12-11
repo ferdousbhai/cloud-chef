@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/user-workspace-runtime/protocol';
-import { USER_WORKSPACE_RUNTIME_SHA256 } from '~/generated/user-workspace-runtime.generated';
-import { USER_WORKSPACE_IMAGE } from '~/lib/.server/cloudflare/user-workspace-image';
+import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
+import { ACCOUNT_RUNTIME_SHA256 } from '~/generated/account-runtime.generated';
+import { ACCOUNT_RUNTIME_IMAGE } from '~/lib/.server/cloudflare/account-runtime-image';
 import { createCommandLineToken } from '~/lib/cloudflare/data/command-line-tokens.server';
 import { ORG, teamFixture } from '~/test/project-fixture';
 import { z } from 'zod';
@@ -34,16 +34,11 @@ async function world() {
   `);
   team.database
     .prepare(
-      `INSERT INTO user_computer_runtimes (user_id, connection_id, connection_generation, worker_name, endpoint,
+      `INSERT INTO account_runtimes (connection_id, connection_generation, worker_name, endpoint,
          runtime_version, image_digest, protocol_version, status, created_at, updated_at)
-       VALUES (?, 'team-connection', 2, 'ada-runtime', 'https://ada.runtime.test', ?, ?, ?, 'ready', 1, 1)`,
+       VALUES ('team-connection', 2, 'team-account-runtime', 'https://ada.runtime.test', ?, ?, ?, 'ready', 1, 1)`,
     )
-    .run(
-      team.admin.userId,
-      USER_WORKSPACE_RUNTIME_SHA256,
-      USER_WORKSPACE_IMAGE,
-      USER_WORKSPACE_RUNTIME_PROTOCOL_VERSION,
-    );
+    .run(ACCOUNT_RUNTIME_SHA256, ACCOUNT_RUNTIME_IMAGE, ACCOUNT_RUNTIME_PROTOCOL_VERSION);
   const forwarded: { url: string; body: unknown }[] = [];
   vi.stubGlobal(
     'fetch',

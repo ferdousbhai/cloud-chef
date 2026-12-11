@@ -1,5 +1,4 @@
 {
-  "extends": "agents/tsconfig",
   "compilerOptions": {
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "types": ["./.cloudflare/types/index.d.ts", "node", "vite/client"],
@@ -12,6 +11,7 @@
     "target": "ESNext",
     "strict": true,
     "allowJs": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true,
@@ -19,8 +19,6 @@
       "~/*": ["./app/*"],
       "@ui/*": ["./app/components/ui/primitives/*"]
     },
-
-    // vite takes care of building everything, not tsc
     "noEmit": true
   },
   "include": [
@@ -31,5 +29,5 @@
     "**/.client/**/*.ts",
     "**/.client/**/*.tsx"
   ],
-  "exclude": ["template", "cloudchef-agent", ".claude"]
+  "exclude": ["template", ".claude"]
 }

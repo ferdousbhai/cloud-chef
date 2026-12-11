@@ -63,7 +63,7 @@ export function useCopyFromPost(project: { id: string; name: string; path: strin
           {/* oxlint-disable-next-line react/static-components */}
           <CopyProjectDialog
             project={{ id: project.id, name: project.name }}
-            onOpenProject={(initialId) => window.location.assign(`/chat/${encodeURIComponent(initialId)}`)}
+            onOpenProject={(fullName) => window.location.assign(fullName ? `/${fullName}` : '/')}
             onClose={close}
           />
         </Suspense>

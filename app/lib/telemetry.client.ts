@@ -1,4 +1,3 @@
-import { telemetryCorrelationIdStore } from '~/lib/cloudflare/telemetry-correlation';
 import type { ClientTelemetryEvent, ProductTelemetryEvent } from './client-telemetry-events';
 
 declare global {
@@ -45,16 +44,6 @@ const OPAQUE_ID_PATTERN = /^[0-9a-f-]{36}$/i;
 // lived in storage re-counted whenever storage was cleared or unavailable.
 const claimedStages = new Set<ProductTelemetryEvent>();
 
-/**
- * The correlation ID the control plane minted for this browser's runtime session.
- * CloudChef never sends the browser-owned journey ID to the server as a join key;
- * the server mints its own opaque ID and the browser echoes this one back.
- */
-function correlationId(): string | null {
-  const value = telemetryCorrelationIdStore.get();
-  return value !== null && OPAQUE_ID_PATTERN.test(value) ? value : null;
-}
-
 export async function captureMessage(event: ClientTelemetryEvent, context?: TelemetryContext): Promise<void> {
   console.warn(event, context);
   await emitTelemetry(event, context);
@@ -87,7 +76,6 @@ async function emitTelemetry(
     return;
   }
   const level = context.level ?? 'info';
-  const correlation = correlationId();
   const envelope: TelemetryEnvelope = {
     schemaVersion: 1,
     event,
@@ -97,9 +85,6 @@ async function emitTelemetry(
     page: pageKind(),
     context: sanitizeContext(context),
   };
-  if (correlation) {
-    envelope.correlationId = correlation;
-  }
   if (level === 'error') {
     envelope.errorEventId = crypto.randomUUID();
   }

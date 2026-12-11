@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
-import { Route as ApprovalsRouteImport } from './routes/approvals';
 import { Route as ExploreRouteImport } from './routes/explore';
 import { Route as MoveRouteImport } from './routes/move';
 import { Route as NotificationsRouteImport } from './routes/notifications';
@@ -25,7 +24,6 @@ import { Route as TermsRouteImport } from './routes/terms';
 import { Route as WordpressRouteImport } from './routes/wordpress';
 import { Route as UsernameIndexRouteImport } from './routes/$username.index';
 import { Route as UsernameSlugRouteImport } from './routes/$username.$slug';
-import { Route as ChatIdRouteImport } from './routes/chat.$id';
 import { Route as LoginDeviceRouteImport } from './routes/login.device';
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index';
 import { Route as SignInEmailRouteImport } from './routes/sign-in.email';
@@ -33,11 +31,6 @@ import { Route as SignInEmailRouteImport } from './routes/sign-in.email';
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any);
-const ApprovalsRoute = ApprovalsRouteImport.update({
-  id: '/approvals',
-  path: '/approvals',
   getParentRoute: () => rootRouteImport,
 } as any);
 const ExploreRoute = ExploreRouteImport.update({
@@ -110,11 +103,6 @@ const UsernameSlugRoute = UsernameSlugRouteImport.update({
   path: '/$username/$slug',
   getParentRoute: () => rootRouteImport,
 } as any);
-const ChatIdRoute = ChatIdRouteImport.update({
-  id: '/chat/$id',
-  path: '/chat/$id',
-  getParentRoute: () => rootRouteImport,
-} as any);
 const LoginDeviceRoute = LoginDeviceRouteImport.update({
   id: '/login/device',
   path: '/login/device',
@@ -133,7 +121,6 @@ const SignInEmailRoute = SignInEmailRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
-  '/approvals': typeof ApprovalsRoute;
   '/explore': typeof ExploreRoute;
   '/move': typeof MoveRoute;
   '/notifications': typeof NotificationsRoute;
@@ -147,7 +134,6 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute;
   '/wordpress': typeof WordpressRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
-  '/chat/$id': typeof ChatIdRoute;
   '/login/device': typeof LoginDeviceRoute;
   '/sign-in/email': typeof SignInEmailRoute;
   '/$username/': typeof UsernameIndexRoute;
@@ -155,7 +141,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
-  '/approvals': typeof ApprovalsRoute;
   '/explore': typeof ExploreRoute;
   '/move': typeof MoveRoute;
   '/notifications': typeof NotificationsRoute;
@@ -169,7 +154,6 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute;
   '/wordpress': typeof WordpressRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
-  '/chat/$id': typeof ChatIdRoute;
   '/login/device': typeof LoginDeviceRoute;
   '/sign-in/email': typeof SignInEmailRoute;
   '/$username': typeof UsernameIndexRoute;
@@ -178,7 +162,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
-  '/approvals': typeof ApprovalsRoute;
   '/explore': typeof ExploreRoute;
   '/move': typeof MoveRoute;
   '/notifications': typeof NotificationsRoute;
@@ -192,7 +175,6 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute;
   '/wordpress': typeof WordpressRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
-  '/chat/$id': typeof ChatIdRoute;
   '/login/device': typeof LoginDeviceRoute;
   '/sign-in/email': typeof SignInEmailRoute;
   '/$username/': typeof UsernameIndexRoute;
@@ -202,7 +184,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | '/'
-    | '/approvals'
     | '/explore'
     | '/move'
     | '/notifications'
@@ -216,7 +197,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wordpress'
     | '/$username/$slug'
-    | '/chat/$id'
     | '/login/device'
     | '/sign-in/email'
     | '/$username/'
@@ -224,7 +204,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
-    | '/approvals'
     | '/explore'
     | '/move'
     | '/notifications'
@@ -238,7 +217,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wordpress'
     | '/$username/$slug'
-    | '/chat/$id'
     | '/login/device'
     | '/sign-in/email'
     | '/$username'
@@ -246,7 +224,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/approvals'
     | '/explore'
     | '/move'
     | '/notifications'
@@ -260,7 +237,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wordpress'
     | '/$username/$slug'
-    | '/chat/$id'
     | '/login/device'
     | '/sign-in/email'
     | '/$username/'
@@ -269,7 +245,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
-  ApprovalsRoute: typeof ApprovalsRoute;
   ExploreRoute: typeof ExploreRoute;
   MoveRoute: typeof MoveRoute;
   NotificationsRoute: typeof NotificationsRoute;
@@ -283,7 +258,6 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute;
   WordpressRoute: typeof WordpressRoute;
   UsernameSlugRoute: typeof UsernameSlugRoute;
-  ChatIdRoute: typeof ChatIdRoute;
   LoginDeviceRoute: typeof LoginDeviceRoute;
   SignInEmailRoute: typeof SignInEmailRoute;
   UsernameIndexRoute: typeof UsernameIndexRoute;
@@ -297,13 +271,6 @@ declare module '@tanstack/react-router' {
       path: '/';
       fullPath: '/';
       preLoaderRoute: typeof IndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    '/approvals': {
-      id: '/approvals';
-      path: '/approvals';
-      fullPath: '/approvals';
-      preLoaderRoute: typeof ApprovalsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/explore': {
@@ -404,13 +371,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsernameSlugRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/chat/$id': {
-      id: '/chat/$id';
-      path: '/chat/$id';
-      fullPath: '/chat/$id';
-      preLoaderRoute: typeof ChatIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
     '/login/device': {
       id: '/login/device';
       path: '/login/device';
@@ -437,7 +397,6 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ApprovalsRoute: ApprovalsRoute,
   ExploreRoute: ExploreRoute,
   MoveRoute: MoveRoute,
   NotificationsRoute: NotificationsRoute,
@@ -451,7 +410,6 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   WordpressRoute: WordpressRoute,
   UsernameSlugRoute: UsernameSlugRoute,
-  ChatIdRoute: ChatIdRoute,
   LoginDeviceRoute: LoginDeviceRoute,
   SignInEmailRoute: SignInEmailRoute,
   UsernameIndexRoute: UsernameIndexRoute,

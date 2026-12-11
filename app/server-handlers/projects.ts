@@ -1,9 +1,14 @@
+import { z } from 'zod';
 import { GITHUB_UNREACHABLE, IMPORT_DIALOG_ACCESS_FIX } from '~/lib/github-return-messages';
 import type { GitHubApp } from '~/lib/.server/github/github-app';
 import { gitHubRepositoryFromUrl, publicRepositoryDefaultBranch } from '~/lib/.server/github/public-repository';
 import { foldPublishes, type PublishOutcome, type PublishState } from '~/lib/.server/cloudflare/publish-states';
+import { publicOrigin } from '~/lib/.server/public-origin';
+import { readJsonRequest } from '~/lib/.server/request-guards';
+import { getAuthSession } from '~/lib/.server/auth';
 import {
   findAccessibleProject,
+  findReadableProject,
   importProject,
   latestMainChanges,
   listAccessibleProjects,
@@ -13,13 +18,15 @@ import {
 } from '~/lib/cloudflare/data/org-projects.server';
 import { listProjectPeople } from '~/lib/cloudflare/data/project-shares.server';
 import { installedRepositories } from './github-projects';
+import { accountRuntimeFor, readerRuntime } from './command-line';
 import { signedIn } from './signed-in';
 import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 
+const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
+
 /**
- * Projects kept in Cloudflare Artifacts: a person's own and their team's. GitHub is only where one may be
- * imported from: a public repository by its address, a private one through CloudChef's GitHub App. The
- * first person to open an imported project imports it, in their workspace runtime.
+ * Projects kept in Cloudflare Artifacts: a person's own and those shared with them. GitHub is only where one may be
+ * imported from: a public repository by its address, a private one through CloudChef's GitHub App.
  */
 /** The projects this person may view or edit in the account they are working in now, with their role. */
 export function listMyProjectsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
@@ -28,11 +35,12 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
       ? await listAccessibleProjects(env.DB, session.context.connectionId, session.user.id)
       : [];
     const projectIds = projects.map((project) => project.id);
-    // What the card says of a project: its newest deploy of main, who last changed main, and who is on it.
-    const [deployments, changes, people] = await Promise.all([
+    // What the card says of a project: its newest deploy of main, who last changed main, who is on it, and its public screenshot.
+    const [deployments, changes, people, screenshots] = await Promise.all([
       latestProductionDeployments(env.DB, projectIds),
       latestMainChanges(env.DB, projectIds),
       listProjectPeople(env.DB, projectIds),
+      publicProjectScreenshots(env.DB, projectIds),
     ]);
     return Response.json(
       {
@@ -54,6 +62,7 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
             createdAt: new Date(createdAt).toISOString(),
             siteUrl,
             siteFrameable,
+            screenshotUrl: screenshots.get(id) ?? null,
             lastChange: change ? { by: change.by, at: new Date(change.at).toISOString() } : null,
             deployment: deployment
               ? {
@@ -71,9 +80,36 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
           };
         }),
       },
-      { headers: { 'Cache-Control': 'private, no-store' } },
+      { headers: NO_STORE },
     );
   });
+}
+
+/** Public posts' ready screenshots (`/media/<id>`), keyed by project id, for project cards. */
+async function publicProjectScreenshots(db: D1Database, projectIds: readonly string[]): Promise<Map<string, string>> {
+  const screenshots = new Map<string, string>();
+  if (projectIds.length === 0) {
+    return screenshots;
+  }
+  const placeholders = projectIds.map(() => '?').join(', ');
+  const { results } = await db
+    .prepare(
+      `SELECT posts.project_id,
+              (SELECT media.id FROM post_media AS media
+               WHERE media.post_id = posts.id AND media.state = 'ready' AND media.kind = 'screenshot'
+               ORDER BY media.created_at DESC LIMIT 1) AS media_id
+       FROM posts
+       JOIN org_projects AS projects ON projects.id = posts.project_id
+       WHERE posts.project_id IN (${placeholders}) AND projects.visibility = 'public'`,
+    )
+    .bind(...projectIds)
+    .all<{ project_id: string; media_id: string | null }>();
+  for (const row of results) {
+    if (row.media_id) {
+      screenshots.set(row.project_id, `/media/${encodeURIComponent(row.media_id)}`);
+    }
+  }
+  return screenshots;
 }
 
 /** What an import names: a repository by its address, and optionally the project's name. */
@@ -157,35 +193,328 @@ export function projectIdOfPath(pathname: string): string | null {
 
 /** The route of a project's record of who changed its main. */
 export const PROJECT_MAIN_CHANGES_ROUTE = '/api/projects/:projectId/main-changes';
+export const PROJECT_COMMITS_ROUTE = '/api/projects/:projectId/commits';
+export const PROJECT_TREE_ROUTE = '/api/projects/:projectId/tree';
+export const PROJECT_BLOB_ROUTE = '/api/projects/:projectId/blob';
+export const PROJECT_ARCHIVE_ROUTE = '/api/projects/:projectId/archive';
+export const PROJECT_DEPLOYMENTS_ROUTE = '/api/projects/:projectId/deployments';
+export const PROJECT_DEPLOY_LOG_ROUTE = '/api/projects/:projectId/deploy-log';
+export const PROJECT_DEPLOY_RETRY_ROUTE = '/api/projects/:projectId/deploy-retry';
 
 /**
  * `GET /api/projects/<id>/main-changes[?before=<ms>&limit=<n>]`: who pushed or rewrote the project's main, from and
- * to which commit, and when, newest first (`listMainChanges`), for anyone who may view the project. The first page
+ * to which commit, and when, newest first (`listMainChanges`), for anyone who may read the project. The first page
  * also says what became of main's recent commits where that is known (`publishes`, by commit): which one is live,
  * which were before it, and which are publishing or didn't go live.
  */
-export function listProjectMainChangesAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+export async function listProjectMainChangesAction({
+  request,
+  env,
+}: {
+  request: Request;
+  env: Env;
+}): Promise<Response> {
+  const url = new URL(request.url);
+  const projectId = projectIdOfPath(url.pathname) ?? '';
+  const session = await getAuthSession(env, request);
+  const project = await findReadableProject(env.DB, { id: projectId }, session?.user.id ?? '');
+  if (!project) {
+    return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+  }
+  const before = Number(url.searchParams.get('before'));
+  const limit = Number(url.searchParams.get('limit'));
+  const firstPage = !(Number.isInteger(before) && before > 0);
+  const [changes, publishes] = await Promise.all([
+    listMainChanges(env.DB, project.id, {
+      limit: Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 50,
+      before: firstPage ? null : before,
+    }),
+    firstPage ? mainPublishStates(env, project) : new Map<string, PublishState>(),
+  ]);
+  return Response.json({ changes, publishes: Object.fromEntries(publishes) }, { headers: NO_STORE });
+}
+
+/** `GET /api/projects/<id>/commits?limit=30&offset=0`: commit history from the project's account runtime. */
+export async function projectCommitsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return forwardReadableProjectGet(request, env, '/v1/projects/commits', ['limit', 'offset']);
+}
+
+/** `GET /api/projects/<id>/tree[?ref=main]`: file tree at a ref from the project's account runtime. */
+export async function projectTreeAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return forwardReadableProjectGet(request, env, '/v1/projects/tree', ['ref']);
+}
+
+/** `GET /api/projects/<id>/blob?path=...[&ref=main]`: read-only file content from the project's account runtime. */
+export async function projectBlobAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return forwardReadableProjectGet(request, env, '/v1/projects/blob', ['ref', 'path']);
+}
+
+/** `GET /api/projects/<id>/archive[?ref=main]`: ZIP archive streamed from the project's account runtime. */
+export async function projectArchiveAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  const url = new URL(request.url);
+  const projectId = projectIdOfPath(url.pathname) ?? '';
+  const session = await getAuthSession(env, request);
+  const userId = session?.user.id ?? 'anonymous';
+  const project = await findReadableProject(env.DB, { id: projectId }, session?.user.id ?? '');
+  if (!project) {
+    return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+  }
+  const runtime = await readerRuntime(request, env, userId, {
+    id: project.id,
+    connectionId: project.connectionId,
+    readsAsPublic: project.role === 'public',
+  });
+  if ('refusal' in runtime) {
+    return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+  }
+  const target = new URL('/v1/projects/archive', runtime.endpoint);
+  target.searchParams.set('project', project.id);
+  const ref = url.searchParams.get('ref');
+  if (ref) {
+    target.searchParams.set('ref', ref);
+  }
+  const answer = await fetch(target, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
+  });
+  const headers = new Headers(NO_STORE);
+  const contentType = answer.headers.get('content-type');
+  if (contentType) {
+    headers.set('Content-Type', contentType);
+  }
+  const disposition = answer.headers.get('content-disposition');
+  if (disposition) {
+    headers.set('Content-Disposition', disposition);
+  }
+  return new Response(answer.body, { status: answer.status, headers });
+}
+
+/** `GET /api/projects/<id>/deployments`: recent production and branch preview deploys of the project. */
+export async function projectDeploymentsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  const url = new URL(request.url);
+  const projectId = projectIdOfPath(url.pathname) ?? '';
+  const session = await getAuthSession(env, request);
+  const project = await findReadableProject(env.DB, { id: projectId }, session?.user.id ?? '');
+  if (!project) {
+    return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+  }
+  const deployments = (await latestDeployments(env.DB, project.id, 30)).map((run) => ({
+    id: run.id,
+    kind: run.kind,
+    branch: run.branch,
+    commit: run.commit,
+    state: run.state,
+    step: run.step,
+    stepStartedAt: run.stepStartedAt,
+    failureStage: run.failureStage,
+    reason: run.reason,
+    url: run.url,
+    workerName: run.workerName,
+    wantedWorkerName: run.wantedWorkerName,
+    createdAt: new Date(run.createdAt).toISOString(),
+    updatedAt: new Date(run.updatedAt).toISOString(),
+  }));
+  return Response.json({ deployments, canRetry: project.role === 'edit' }, { headers: NO_STORE });
+}
+
+/** `GET /api/projects/<id>/deploy-log?deployment=<id>`: plain-text build log from the project's account runtime. */
+export function projectDeployLogAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
     const url = new URL(request.url);
     const projectId = projectIdOfPath(url.pathname) ?? '';
+    const deploymentId = url.searchParams.get('deployment') ?? '';
+    const project = await findAccessibleProject(env.DB, projectId, session.user.id);
+    if (!project || !z.string().uuid().safeParse(deploymentId).success) {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
+    target.search = new URLSearchParams({ project: project.id, deployment: deploymentId }).toString();
+    const answer = await fetch(target, {
+      headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
+    });
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: {
+        'Content-Type': answer.headers.get('content-type') ?? 'text/plain; charset=utf-8',
+        ...NO_STORE,
+      },
+    });
+  });
+}
+
+const deployRetrySchema = z.strictObject({
+  deploymentId: z.string().uuid(),
+  toWantedWorker: z.literal(true).optional(),
+});
+
+/** `POST /api/projects/<id>/deploy-retry`: starts a failed publish again through the project's account runtime. */
+export function projectDeployRetryAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const url = new URL(request.url);
+    const projectId = projectIdOfPath(url.pathname) ?? '';
+    const body = await readJsonRequest(request, deployRetrySchema, 'Name the publish to try again.');
+    if ('response' in body) {
+      return body.response;
+    }
     const project = await findAccessibleProject(env.DB, projectId, session.user.id);
     if (!project) {
-      return Response.json({ error: 'Not found.' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
     }
-    const before = Number(url.searchParams.get('before'));
-    const limit = Number(url.searchParams.get('limit'));
-    const firstPage = !(Number.isInteger(before) && before > 0);
-    const [changes, publishes] = await Promise.all([
-      listMainChanges(env.DB, project.id, {
-        limit: Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 50,
-        before: firstPage ? null : before,
-      }),
-      firstPage ? mainPublishStates(env, project) : new Map<string, PublishState>(),
-    ]);
-    return Response.json(
-      { changes, publishes: Object.fromEntries(publishes) },
-      { headers: { 'Cache-Control': 'private, no-store' } },
+    if (project.role !== 'edit') {
+      return Response.json(
+        { error: 'You can view this project but not publish it.' },
+        { status: 403, headers: NO_STORE },
+      );
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const retryBody = body.data.toWantedWorker
+      ? { orgProjectId: project.id, deploymentId: body.data.deploymentId, toWantedWorker: true as const }
+      : { orgProjectId: project.id, deploymentId: body.data.deploymentId };
+    const answer = await fetch(new URL('/v1/projects/deploy', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(retryBody),
+    });
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
+    });
+  });
+}
+
+const browserImportSchema = z.strictObject({
+  url: z.string().trim().min(1).max(2_048),
+  name: z.string().trim().min(1).max(80).optional(),
+});
+
+/** `POST /api/projects/import`: imports a GitHub repository through the signed-in account's runtime. */
+export function importProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    if (!session.context) {
+      return Response.json({ error: 'Connect Cloudflare first.' }, { status: 409, headers: NO_STORE });
+    }
+    const body = await readJsonRequest(
+      request,
+      browserImportSchema,
+      'Paste the address of a repository on github.com.',
     );
+    if ('response' in body) {
+      return body.response;
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const answer = await fetch(new URL('/v1/projects/import', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body.data),
+    });
+    return createdProjectResponse(answer, env.DB, session.user.id);
+  });
+}
+
+/** `POST /api/projects/upload?name=<name>`: uploads a ZIP through the signed-in account's runtime. */
+export function uploadProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    if (!session.context) {
+      return Response.json({ error: 'Connect Cloudflare first.' }, { status: 409, headers: NO_STORE });
+    }
+    const url = new URL(request.url);
+    const name = (url.searchParams.get('name') ?? '').trim().slice(0, 80) || 'Uploaded project';
+    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const target = new URL('/v1/projects/upload', runtime.endpoint);
+    target.searchParams.set('name', name);
+    const answer = await fetch(target, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+        'content-type': request.headers.get('content-type') ?? 'application/zip',
+      },
+      body: request.body,
+    });
+    return createdProjectResponse(answer, env.DB, session.user.id);
+  });
+}
+
+async function createdProjectResponse(answer: Response, db: D1Database, userId: string): Promise<Response> {
+  const payload: unknown = await answer.json().catch(() => null);
+  const parsed = z.object({ projectId: z.string(), initialId: z.string().optional() }).safeParse(payload);
+  if (!answer.ok || !parsed.success) {
+    const failure = z.object({ error: z.string() }).safeParse(payload);
+    return Response.json(
+      { error: failure.success ? failure.data.error : 'The project could not be added. Try again.' },
+      { status: answer.ok ? 502 : answer.status, headers: NO_STORE },
+    );
+  }
+  const project = await findAccessibleProject(db, parsed.data.projectId, userId);
+  return Response.json(
+    {
+      projectId: parsed.data.projectId,
+      initialId: parsed.data.initialId ?? parsed.data.projectId,
+      fullName: project?.fullName ?? null,
+    },
+    { status: answer.status, headers: NO_STORE },
+  );
+}
+
+async function forwardReadableProjectGet(
+  request: Request,
+  env: Env,
+  runtimePath: '/v1/projects/commits' | '/v1/projects/tree' | '/v1/projects/blob',
+  allowedParams: readonly string[],
+): Promise<Response> {
+  const url = new URL(request.url);
+  const projectId = projectIdOfPath(url.pathname) ?? '';
+  const session = await getAuthSession(env, request);
+  const userId = session?.user.id ?? 'anonymous';
+  const project = await findReadableProject(env.DB, { id: projectId }, session?.user.id ?? '');
+  if (!project) {
+    return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+  }
+  const runtime = await readerRuntime(request, env, userId, {
+    id: project.id,
+    connectionId: project.connectionId,
+    readsAsPublic: project.role === 'public',
+  });
+  if ('refusal' in runtime) {
+    return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+  }
+  const target = new URL(runtimePath, runtime.endpoint);
+  target.searchParams.set('project', project.id);
+  for (const param of allowedParams) {
+    const value = url.searchParams.get(param);
+    if (value !== null) {
+      target.searchParams.set(param, value);
+    }
+  }
+  const answer = await fetch(target, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
+  });
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: {
+      'Content-Type': answer.headers.get('content-type') ?? 'application/json',
+      ...NO_STORE,
+    },
   });
 }
 

@@ -1,42 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { readCloudflareApiRuntimeIdentity, type CloudflareApiRuntimeEnv } from './cloudflare-api-runtime-identity';
+import { accountRuntimeConnectionIdentity, type AccountRuntimeConnectionEnv } from './cloudflare-api-runtime-identity';
 
-function testEnv(): CloudflareApiRuntimeEnv {
+function testEnv(): AccountRuntimeConnectionEnv {
   return {
-    CLOUDCHEF_USER_RUNTIME: '1',
-    CLOUDCHEF_USER_ID: 'user-1',
+    CLOUDCHEF_ACCOUNT_RUNTIME: '1',
     CLOUDFLARE_ACCOUNT_ID: 'account-1',
     CLOUDCHEF_CONNECTION_ID: 'connection-1',
     CLOUDCHEF_CONNECTION_GENERATION: '3',
   };
 }
 
-describe('Cloudflare API runtime identity', () => {
-  it('admits complete bindings', async () => {
-    await expect(readCloudflareApiRuntimeIdentity(testEnv())).resolves.toEqual({
+describe('Account runtime identity', () => {
+  it('admits complete account runtime bindings', () => {
+    expect(accountRuntimeConnectionIdentity(testEnv(), 'user-1')).toEqual({
       userId: 'user-1',
       accountId: 'account-1',
       connectionId: 'connection-1',
       connectionGeneration: 3,
+      runtimeKind: 'account',
     });
   });
 
   it.each([
-    { label: 'shared organization account', env: { ...testEnv(), CLOUDCHEF_SHARED_ACCOUNT: '1' } },
-    { label: 'missing generation', env: { ...testEnv(), CLOUDCHEF_CONNECTION_GENERATION: '' } },
-  ])('fails closed for a $label', async ({ env }) => {
-    await expect(readCloudflareApiRuntimeIdentity(env)).resolves.toBeNull();
-  });
-
-  it("admits an organization's active admin, and nobody else, in its account", async () => {
-    const shared = { ...testEnv(), CLOUDCHEF_SHARED_ACCOUNT: '1' };
-    await expect(readCloudflareApiRuntimeIdentity(shared, async () => true)).resolves.not.toBeNull();
-    await expect(readCloudflareApiRuntimeIdentity(shared, async () => false)).resolves.toBeNull();
-    // An access check that can't be answered admits nobody.
-    await expect(
-      readCloudflareApiRuntimeIdentity(shared, async () => {
-        throw new Error('control plane unreachable');
-      }),
-    ).resolves.toBeNull();
+    { label: 'missing marker', env: { ...testEnv(), CLOUDCHEF_ACCOUNT_RUNTIME: undefined }, userId: 'user-1' },
+    { label: 'missing userId', env: testEnv(), userId: '' },
+    { label: 'missing generation', env: { ...testEnv(), CLOUDCHEF_CONNECTION_GENERATION: '' }, userId: 'user-1' },
+  ])('fails closed for $label', ({ env, userId }) => {
+    expect(accountRuntimeConnectionIdentity(env, userId)).toBeNull();
   });
 });

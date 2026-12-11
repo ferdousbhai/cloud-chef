@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareAuthSession, WorkspaceContext } from '~/lib/.server/auth';
 import type { TeamProject } from '~/lib/cloudflare/org-projects.client';
 import { refreshSession } from '~/lib/auth-client';
-import { cloudflareReauthorizationRequiredStore, resetUserRuntimeSession } from '~/lib/cloudflare/runtime-session';
+import { cloudflareReauthorizationRequiredStore } from '~/lib/cloudflare/reauthorization';
 import {
   ASK_ADMIN_TO_REAUTHORIZE_MESSAGE,
   REAUTHORIZE_CLOUDFLARE_MESSAGE,
@@ -15,7 +15,6 @@ import {
 import { toast } from 'sonner';
 import { ProjectsHome, PUBLISHING_REFRESH_MS } from './ProjectsHome.client';
 
-const RUNTIME = 'https://runtime.example.workers.dev';
 const personal: WorkspaceContext = {
   connectionId: 'connection-1',
   accountName: null,
@@ -40,17 +39,15 @@ const teamAdmin: WorkspaceContext = { ...teamMember, connectionId: 'connection-3
 
 let context: WorkspaceContext = personal;
 let teamProjects: TeamProject[] = [];
-/** The workspace runtime's publish routes, or null where it hasn't been upgraded to have them. */
+/** The project deploy routes, or null where the account runtime hasn't been upgraded yet. */
 let deployRoutes: { log: string } | null = null;
-/** Whether the control plane refuses a workspace session until Cloudflare is reauthorized. */
+/** Whether loading org projects refuses until Cloudflare is reauthorized. */
 let reauthorizationRequired = false;
-/** What the workspace runtime answers when a team project is opened, when it fails. */
-let openFailure: string | null = null;
 const deployRequests: unknown[] = [];
 const visibilityRequests: unknown[] = [];
 const deleteRequests: unknown[] = [];
 
-/** CloudChef's routes and the workspace runtime, as the home reaches them. */
+/** CloudChef's routes as the home reaches them. */
 async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = String(input);
   if (url === '/api/auth/session') {
@@ -63,6 +60,15 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json(session);
   }
   if (url === '/api/org-projects') {
+    if (reauthorizationRequired) {
+      return Response.json(
+        {
+          code: 'cloudflare_reauthorization_required',
+          error: 'CloudChef needs updated Cloudflare permissions for this workspace.',
+        },
+        { status: 409 },
+      );
+    }
     return Response.json({ projects: teamProjects });
   }
   if (url === '/api/projects/delete/preview' && init?.method === 'POST') {
@@ -84,27 +90,18 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     visibilityRequests.push(body);
     return Response.json({ visibility: body.visibility });
   }
-  if (url === '/api/cloudflare/runtime-session' && reauthorizationRequired) {
-    return Response.json(
-      {
-        code: 'cloudflare_reauthorization_required',
-        error: 'CloudChef needs updated Cloudflare permissions for this workspace.',
-      },
-      { status: 409 },
-    );
-  }
-  if (url === `${RUNTIME}/v1/data` && openFailure && String(init?.body).includes('messages.openLinkedChat')) {
-    return Response.json({ error: openFailure }, { status: 503 });
-  }
-  if (url === '/api/cloudflare/runtime-session') {
-    return Response.json({ endpoint: RUNTIME, token: 'runtime-token', expiresAt: Date.now() + 3_600_000 });
-  }
-  if (deployRoutes && url === `${RUNTIME}/v1/projects/deploy` && init?.method === 'POST') {
+  if (deployRoutes && url === '/api/projects/project-1/deploy-retry' && init?.method === 'POST') {
     deployRequests.push(JSON.parse(String(init.body)));
     return Response.json({ deploymentId: 'deployment-2' }, { status: 202 });
   }
-  if (deployRoutes && url === `${RUNTIME}/v1/projects/deploy-log?project=project-1&deployment=deployment-1`) {
+  if (deployRoutes && url === '/api/projects/project-1/deploy-log?deployment=deployment-1') {
     return new Response(deployRoutes.log, { headers: { 'Content-Type': 'text/plain' } });
+  }
+  if (url.startsWith('/api/projects/project-1/deploy-log?')) {
+    return Response.json(
+      { error: 'The account runtime is being updated. Try again in a few minutes.' },
+      { status: 503 },
+    );
   }
   return Response.json({ error: 'Not here.' }, { status: 404 });
 }
@@ -121,11 +118,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(server));
   vi.stubGlobal('IntersectionObserver', InertObserver);
   vi.stubGlobal('ResizeObserver', InertObserver);
-  resetUserRuntimeSession();
   teamProjects = [];
   deployRoutes = null;
   reauthorizationRequired = false;
-  openFailure = null;
   cloudflareReauthorizationRequiredStore.set(false);
   deployRequests.length = 0;
   visibilityRequests.length = 0;
@@ -164,7 +159,7 @@ function card(title: string): HTMLElement {
   return found;
 }
 
-const ADD = 'button[aria-label="Add an existing project"]';
+const ADD = 'button[title="Add a project"]';
 
 /** Opens the "Add an existing project" menu and returns its choices. */
 async function addChoices(): Promise<string[]> {
@@ -215,6 +210,7 @@ describe('ProjectsHome', () => {
       {
         id: 'project-1',
         name: 'Booking site',
+        fullName: 'ada/booking-site',
         role: 'edit',
         repo: 'r',
         siteUrl: 'https://booking.example.workers.dev',
@@ -226,8 +222,11 @@ describe('ProjectsHome', () => {
 
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector('#team-projects')).toBeNull();
-    expect(card('Booking site').querySelector('button[aria-label="Edit Booking site"]')).not.toBeNull();
+    expect(card('Booking site').querySelector('a[aria-label="Open Booking site"]')?.getAttribute('href')).toBe(
+      '/ada/booking-site',
+    );
     expect(card('Booking site').querySelector('a[href="https://booking.example.workers.dev"]')).not.toBeNull();
+    expect(card('Draft').querySelector('button[aria-label="Clone Draft"]')).not.toBeNull();
     expect(card('Draft').textContent).toContain('Not published yet');
     expect(card('Draft').textContent).not.toContain('Open site');
     // Adding code made elsewhere is one control beside the projects' heading, with no count or divider.
@@ -274,11 +273,18 @@ describe('ProjectsHome', () => {
     expect(await addChoices()).toEqual(['Import from GitHub', 'Upload a ZIP']);
   });
 
-  it('shows a member the team projects shared with them, with Edit only where they can edit', async () => {
+  it('shows a member the team projects shared with them, with Can edit / Can view badges', async () => {
     context = teamMember;
     teamProjects = [
-      { id: 'project-1', name: 'Storefront', role: 'edit', repo: 't-project-1' },
-      { id: 'project-2', name: 'Docs', role: 'view', repo: 't-project-2', siteUrl: 'https://docs.example.com' },
+      { id: 'project-1', name: 'Storefront', fullName: 'acme/storefront', role: 'edit', repo: 't-project-1' },
+      {
+        id: 'project-2',
+        name: 'Docs',
+        fullName: 'acme/docs',
+        role: 'view',
+        repo: 't-project-2',
+        siteUrl: 'https://docs.example.com',
+      },
     ];
     await render('user-member');
     await vi.waitFor(() => card('Docs'));
@@ -287,11 +293,11 @@ describe('ProjectsHome', () => {
     // In a team, a member sees only its projects, and imports none.
     expect(document.querySelector('#my-projects')).toBeNull();
     expect(document.querySelector(ADD)).toBeNull();
-    expect(card('Storefront').querySelector('button[aria-label="Edit Storefront"]')).not.toBeNull();
+    expect(card('Storefront').querySelector('a[aria-label="Open Storefront"]')?.getAttribute('href')).toBe(
+      '/acme/storefront',
+    );
     expect(card('Storefront').textContent).toContain('Can edit');
-    // A project they may only view opens too, as Open: their workspace reads and runs it, and changes nothing.
-    expect(card('Docs').querySelector('button[aria-label="Edit Docs"]')).toBeNull();
-    expect(card('Docs').querySelector('button[aria-label="Open Docs"]')).not.toBeNull();
+    expect(card('Docs').querySelector('a[aria-label="Open Docs"]')?.getAttribute('href')).toBe('/acme/docs');
     expect(card('Docs').textContent).toContain('Can view');
     expect(card('Docs').textContent).toContain('Open site');
   });
@@ -365,11 +371,11 @@ describe('ProjectsHome', () => {
 
     await click(card('Storefront'), 'Try again');
     await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Waiting to start…'));
-    expect(deployRequests).toEqual([{ orgProjectId: 'project-1', deploymentId: 'deployment-1' }]);
+    expect(deployRequests).toEqual([{ deploymentId: 'deployment-1' }]);
     expect(card('Storefront').textContent).not.toContain("Didn't publish");
   });
 
-  it('says the workspace is being updated when its runtime has no publish log yet', async () => {
+  it('shows the server message when the account runtime has no publish log yet', async () => {
     context = teamMember;
     teamProjects = [{ ...uploaded({ state: 'failed', reason: null }), role: 'view' }];
     await render('user-old-runtime');
@@ -380,7 +386,7 @@ describe('ProjectsHome', () => {
     await click(card('Storefront'), 'Show what happened');
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
-        'Your workspace is being updated. Try again in a few minutes.',
+        'The account runtime is being updated. Try again in a few minutes.',
       ),
     );
   });
@@ -410,7 +416,7 @@ describe('ProjectsHome', () => {
     expect(deployRequests).toEqual([]);
     await click(document.querySelector<HTMLElement>('[role="dialog"]')!, 'Replace it');
     await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Updating…'));
-    expect(deployRequests).toEqual([{ orgProjectId: 'project-1', deploymentId: 'deployment-1', toWantedWorker: true }]);
+    expect(deployRequests).toEqual([{ deploymentId: 'deployment-1', toWantedWorker: true }]);
   });
 
   it('leaves Explore to the header: the projects home has no link of its own', async () => {
@@ -562,42 +568,14 @@ describe('ProjectsHome', () => {
     expect(document.body.textContent).not.toContain('updated Cloudflare permissions');
   });
 
-  it("asks a team member to have the team's admin reauthorize when opening a project needs it", async () => {
+  it("asks a team member to have the team's admin reauthorize when loading projects needs it", async () => {
     context = teamMember;
-    teamProjects = [{ id: 'project-1', name: 'Storefront', role: 'edit', repo: 't-project-1' }];
     reauthorizationRequired = true;
     await render('user-member-reauthorize');
-    await vi.waitFor(() => card('Storefront'));
-    expect(document.body.textContent).not.toContain(ASK_ADMIN_TO_REAUTHORIZE_MESSAGE);
-    const failed = vi.spyOn(toast, 'error');
-
-    const edit = card('Storefront').querySelector<HTMLButtonElement>('button[aria-label="Edit Storefront"]');
-    await act(async () => edit?.click());
 
     await vi.waitFor(() => expect(document.body.textContent).toContain(ASK_ADMIN_TO_REAUTHORIZE_MESSAGE));
     expect(document.querySelectorAll('[aria-label="Cloudflare permissions needed"]')).toHaveLength(1);
     expect(buttons(document.body)).not.toContain('Reauthorize Cloudflare');
-    expect(failed).not.toHaveBeenCalled();
-    failed.mockRestore();
-    expect(card('Storefront').querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('says beside Edit why a project could not be opened', async () => {
-    context = teamMember;
-    teamProjects = [{ id: 'project-1', name: 'Storefront', role: 'edit', repo: 't-project-1' }];
-    openFailure = 'The workspace runtime is unavailable.';
-    await render('user-member-open-failure');
-    await vi.waitFor(() => card('Storefront'));
-
-    const edit = card('Storefront').querySelector<HTMLButtonElement>('button[aria-label="Edit Storefront"]');
-    await act(async () => edit?.click());
-
-    await vi.waitFor(() =>
-      expect(card('Storefront').querySelector('[role="alert"]')?.textContent).toBe(
-        'The workspace runtime is unavailable.',
-      ),
-    );
-    expect(edit?.disabled).toBe(false);
   });
 
   it("says an uploaded project is code only, or isn't published yet", async () => {

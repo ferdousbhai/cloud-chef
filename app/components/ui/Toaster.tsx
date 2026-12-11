@@ -1,12 +1,11 @@
-import { useStore } from '@nanostores/react';
 import { useEffect } from 'react';
 // oxlint-disable-next-line no-restricted-imports
 import { Toaster as SonnerToaster } from 'sonner';
 import { markToasterMounted } from '~/lib/lazy-toast';
-import { themeStore } from '~/lib/stores/theme';
+import { useTheme } from '~/lib/theme';
 
 export function Toaster() {
-  const theme = useStore(themeStore);
+  const theme = useTheme();
   useEffect(() => {
     markToasterMounted();
   }, []);

@@ -3,38 +3,29 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectImportResult } from '~/lib/cloudflare/data-api';
+import type { ProjectCreatedResult } from '~/lib/cloudflare/projects.client';
 import type { GitHubAccountToReuse, GitHubRepository } from '~/lib/github-app.client';
-import { resetUserRuntimeSession } from '~/lib/cloudflare/runtime-session';
 import { ImportFromGitHubDialog } from './ImportFromGitHubDialog.client';
-
-const RUNTIME = 'https://runtime.example.workers.dev';
 
 let installed: GitHubRepository[] | null;
 let reusable: GitHubAccountToReuse[];
-let imported: ProjectImportResult;
+let imported: ProjectCreatedResult;
 const requests: { url: string; body: string | null }[] = [];
 
-/** CloudChef's routes and the workspace runtime, as the dialog reaches them. */
 async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = String(input);
   requests.push({ url, body: init?.body ? String(init.body) : null });
   if (url.startsWith('/api/organizations/github/repositories')) {
-    // Nothing connected here lists nothing, with the person's own GitHub account connected elsewhere.
     return Response.json({ repositories: installed ?? [], reusable });
   }
   if (url === '/api/organizations/github/start') {
-    // A fragment, which the test document can follow without leaving the page.
     return Response.json({ installUrl: '#github-install' });
   }
   if (url === '/api/organizations/github/reuse') {
     return Response.json({ authorizeUrl: '#github-authorize' }, { status: 201 });
   }
-  if (url === '/api/cloudflare/runtime-session') {
-    return Response.json({ endpoint: RUNTIME, token: 'runtime-token', expiresAt: Date.now() + 3_600_000 });
-  }
-  if (url === `${RUNTIME}/v1/data`) {
-    return Response.json({ result: imported });
+  if (url === '/api/projects/import') {
+    return Response.json(imported, { status: 201 });
   }
   return Response.json({ error: 'Not here.' }, { status: 404 });
 }
@@ -44,7 +35,6 @@ let root: Root | undefined;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', vi.fn(server));
-  resetUserRuntimeSession();
   requests.length = 0;
   installed = null;
   reusable = [];
@@ -59,7 +49,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function render(orgId: string | null, onOpenProject: (initialId: string) => void = () => undefined) {
+async function render(orgId: string | null, onOpenProject: (fullName: string | null) => void = () => undefined) {
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await act(async () =>
     root?.render(<ImportFromGitHubDialog orgId={orgId} onOpenProject={onOpenProject} onClose={() => undefined} />),
@@ -87,23 +77,21 @@ function buttonWithText(text: string) {
   );
 }
 
-function dataRequestBodies() {
-  return requests.filter(({ url }) => url === `${RUNTIME}/v1/data`).map(({ body }) => JSON.parse(body ?? 'null'));
+function importBodies() {
+  return requests.filter(({ url }) => url === '/api/projects/import').map(({ body }) => JSON.parse(body ?? 'null'));
 }
 
 describe('ImportFromGitHubDialog', () => {
   it('imports a pasted repository address and opens the project', async () => {
-    imported = { projectId: 'chat-9', initialId: 'chat-9' };
+    imported = { projectId: 'proj-9', initialId: 'proj-9', fullName: 'acme/storefront' };
     const onOpenProject = vi.fn();
     await render(null, onOpenProject);
 
     await typeAddress('https://github.com/acme/storefront.git');
     await submit();
 
-    await vi.waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('chat-9'));
-    expect(dataRequestBodies()).toEqual([
-      { path: 'projects.import', args: { url: 'https://github.com/acme/storefront' } },
-    ]);
+    await vi.waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('acme/storefront'));
+    expect(importBodies()).toEqual([{ url: 'https://github.com/acme/storefront' }]);
   });
 
   it('offers to install the GitHub App for private repositories', async () => {

@@ -4,11 +4,8 @@ import { DotsHorizontalIcon, ExternalLinkIcon, ReloadIcon } from '@radix-ui/reac
 import { Button, buttonClassNames } from '@ui/Button';
 import { Menu } from '@ui/Menu';
 import { Spinner } from '@ui/Spinner';
-import { ProjectTitle } from '~/components/ProjectTitle';
-import type { ProjectDeployment, ProjectDeploymentState } from '~/lib/cloudflare/org-projects.client';
-import type { ProjectPerson } from '~/lib/cloudflare/org-projects.client';
+import type { ProjectDeployment, ProjectDeploymentState, ProjectPerson } from '~/lib/cloudflare/org-projects.client';
 import { ProjectPeople } from './ProjectPeople';
-import { SiteThumbnail } from './SiteThumbnail.client';
 
 /** How a project CloudChef publishes itself is doing: its newest publish, and what can be done about it. */
 export type CardDeploy = {
@@ -28,9 +25,7 @@ export type CardDeploy = {
   onUseWantedWorker?: () => void;
 };
 
-/**
- * Whether a publish is still on its way. A superseded one counts, since a newer one is coming after it.
- */
+/** Whether a publish is still on its way. A superseded one counts, since a newer one is coming after it. */
 export function deployInProgress(state: ProjectDeploymentState | null | undefined): boolean {
   return state === 'queued' || state === 'building' || state === 'deploying' || state === 'superseded';
 }
@@ -41,7 +36,7 @@ export function ProjectCard({
   updatedAt,
   updatedBy = null,
   siteUrl,
-  thumbnailProjectId = null,
+  screenshotUrl = null,
   subtitle,
   isPublic = false,
   badge,
@@ -55,28 +50,18 @@ export function ProjectCard({
 }: {
   title: string;
   updatedAt: string | null;
-  /** Who made that change, when it's known: a team project's last push of what it publishes. */
   updatedBy?: string | null;
   siteUrl: string | null;
-  /** The project to show a picture of the site for; without one, or until there is one, the card names the site. */
-  thumbnailProjectId?: string | null;
-  /** A second line under the title, such as the project's address on CloudChef. */
+  /** Public post screenshot URL (`/media/<id>`), when available. */
+  screenshotUrl?: string | null;
   subtitle?: string | null;
-  /** Whether anyone signed in to CloudChef can find it in Explore. */
   isPublic?: boolean;
-  /** A short note beside the time, such as the person's access. */
   badge?: string;
-  /** For a project CloudChef publishes itself, how its newest publish went. */
   deploy?: CardDeploy;
-  /** Why the main action just failed, said beside it. */
   note?: string | null;
-  /** Open comment threads on the project's post, linking to them. */
   openThreads?: { count: number; href: string } | null;
-  /** Everyone else on the project, whoever runs it first: shown as faces. */
   people?: readonly ProjectPerson[];
-  /** Opens the project's sharing from those faces, for whoever runs it. */
   onPeople?: () => void;
-  /** The main action: Edit, or Open for a project the person may only view. */
   primary: ReactNode;
   menuItems: ReactNode;
 }) {
@@ -85,9 +70,9 @@ export function ProjectCard({
     <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 shadow-xs">
       <div className="relative">
         <ProjectThumbnail
+          title={title}
           siteUrl={siteUrl}
-          thumbnailProjectId={thumbnailProjectId}
-          changedAt={updatedAt ? Date.parse(updatedAt) : null}
+          screenshotUrl={screenshotUrl}
           placeholder={
             publishing ? (
               <div
@@ -102,7 +87,6 @@ export function ProjectCard({
           unpublished={deploy?.state === 'not_deployable' ? 'Code only' : 'Not published yet'}
         />
         {siteUrl && publishing ? (
-          // The site stays up while its next version is published.
           <span
             role="status"
             className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2 py-0.5 text-xs text-content-secondary shadow-xs"
@@ -116,7 +100,7 @@ export function ProjectCard({
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="truncate font-medium text-content-primary" title={title}>
-              <ProjectTitle>{title}</ProjectTitle>
+              {title}
             </h3>
             {isPublic ? <PublicBadge /> : null}
             <ProjectPeople project={title} people={people} onManage={onPeople} />
@@ -170,7 +154,6 @@ export function ProjectCard({
               buttonProps={{
                 variant: 'subtle',
                 size: 'xs',
-                // By its address when it has one: a copy keeps its name, so two cards can share it.
                 title: `More for ${subtitle ?? title}`,
                 icon: <DotsHorizontalIcon />,
               }}
@@ -184,33 +167,31 @@ export function ProjectCard({
   );
 }
 
-/**
- * What a project looks like live: a picture of its site, or its address until there is one; or, unpublished,
- * `placeholder` when given and `unpublished` otherwise.
- */
 function ProjectThumbnail({
+  title,
   siteUrl,
-  thumbnailProjectId,
-  changedAt,
+  screenshotUrl,
   placeholder,
   unpublished = 'Not published yet',
 }: {
+  title: string;
   siteUrl: string | null;
-  thumbnailProjectId: string | null;
-  changedAt: number | null;
+  screenshotUrl: string | null;
   placeholder?: ReactNode;
   unpublished?: string;
 }) {
+  if (screenshotUrl) {
+    return (
+      <div className="aspect-16/10 overflow-hidden bg-bolt-elements-background-depth-2">
+        <img src={screenshotUrl} alt={title} className="size-full object-cover object-top" loading="lazy" />
+      </div>
+    );
+  }
   if (siteUrl) {
-    const address = (
+    return (
       <div className="flex aspect-16/10 items-center justify-center bg-bolt-elements-background-depth-2 px-4 text-center text-sm text-content-secondary">
         <span className="truncate">{siteHost(siteUrl)}</span>
       </div>
-    );
-    return thumbnailProjectId ? (
-      <SiteThumbnail projectId={thumbnailProjectId} changedAt={changedAt} fallback={address} />
-    ) : (
-      address
     );
   }
   return (
@@ -222,12 +203,11 @@ function ProjectThumbnail({
   );
 }
 
-/** Says a project is public, beside its name. */
 function PublicBadge() {
   return (
     <span
       className="shrink-0 rounded border border-bolt-elements-borderColor px-1.5 py-0.5 text-xs text-content-secondary"
-      title="Anyone signed in to CloudChef can find it in Explore"
+      title="Anyone can find this project in Explore"
     >
       Public
     </span>
@@ -242,7 +222,6 @@ const STEP_LABELS = {
   publishing: 'Putting it live on Cloudflare',
 } as const;
 
-/** What a running publish is doing, and for how long it has been doing it. */
 function PublishProgress({ deploy }: { deploy: CardDeploy }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -265,7 +244,6 @@ function PublishProgress({ deploy }: { deploy: CardDeploy }) {
   );
 }
 
-/** Below the title, what went wrong with the newest publish, or why the project can't be published. */
 function DeployNote({ deploy, siteShown, title }: { deploy: CardDeploy; siteShown: boolean; title: string }) {
   if (deployInProgress(deploy.state) && deploy.onShowProgress) {
     return (
@@ -320,7 +298,6 @@ function DeployNote({ deploy, siteShown, title }: { deploy: CardDeploy; siteShow
     );
   }
   if (deploy.state === 'not_deployable' && (siteShown || deploy.reason)) {
-    // Without a site, the preview already says "Code only"; the note says why.
     return (
       <p className="text-xs text-content-secondary">
         {siteShown ? <span className="font-medium text-content-primary">Code only</span> : null}
@@ -340,10 +317,6 @@ function siteHost(url: string): string {
   }
 }
 
-/**
- * Stand-ins shaped like project cards while a list loads, so the grid holds its place instead of jumping when the
- * cards arrive. Decorative: the caller keeps its own status text for screen readers.
- */
 export function ProjectCardSkeletons({ count = 3 }: { count?: number }) {
   return (
     <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

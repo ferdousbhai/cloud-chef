@@ -1,64 +1,28 @@
 import { BellIcon, ExitIcon, GearIcon, PersonIcon, RocketIcon } from '@radix-ui/react-icons';
 import { useNavigate } from '@tanstack/react-router';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { Menu as MenuComponent, MenuItem as MenuItemComponent, MenuSeparator } from '@ui/Menu';
-import { LinkButton } from '~/components/ui/LinkButton';
 import { ChooseUsernamePrompt } from '~/components/settings/UsernameForm';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
 import { logOut } from '~/lib/account-actions.client';
-import { useWaitingApprovals } from '~/lib/cloudflare/approvals.client';
 import { useUnreadNotifications } from '~/lib/showcase-api';
-import { useWebMcpTools } from '~/lib/webmcp.client';
-import { workspaceName } from '~/lib/workspace-name';
 
-const SidebarMenu = lazy(() => import('~/components/sidebar/Menu.client').then((module) => ({ default: module.Menu })));
 const WaitingCopies = lazy(() =>
   import('~/components/showcase/WaitingCopies.client').then((module) => ({ default: module.WaitingCopies })),
 );
 
 /**
- * Signed-in header chrome (account menu, approval badge, sidebar drawer, username prompt, WebMCP registration, and
- * waiting copies). Loaded lazily only once a session exists so signed-out landing and showcase pages ship none of
- * Radix DropdownMenu/Dialog, approvals, or showcase API clients.
+ * Signed-in header chrome (account menu, username prompt, and waiting copies). Loaded lazily only once a
+ * session exists so signed-out landing and showcase pages ship none of Radix DropdownMenu/Dialog.
  */
-export function SignedInHeaderControls({
-  session,
-  isMenuOpen,
-  onCloseMenu,
-  onWaitingApprovalsChange,
-}: {
-  session: CloudflareAuthSession;
-  isMenuOpen: boolean;
-  onCloseMenu: () => void;
-  onWaitingApprovalsChange: (count: number) => void;
-}) {
+export function SignedInHeaderControls({ session }: { session: CloudflareAuthSession }) {
   const navigate = useNavigate();
-  const { user, context, contexts } = session;
-  const teamAdmin = contexts.some((item) => item.role === 'admin' && !item.solo);
-  const waitingApprovals = useWaitingApprovals(teamAdmin);
-  useEffect(() => {
-    onWaitingApprovalsChange(waitingApprovals);
-  }, [onWaitingApprovalsChange, waitingApprovals]);
-
-  useWebMcpTools(
-    context
-      ? {
-          account: workspaceName(context),
-          mayStartProjects: context.draftsAllowed,
-        }
-      : null,
-  );
+  const { user, context } = session;
   const unread = useUnreadNotifications(true);
   const username = user.username ?? null;
 
   return (
     <>
-      {waitingApprovals > 0 ? (
-        // Only while something waits for them: a change someone on their projects asked for.
-        <LinkButton variant="neutral" size="xs" to="/approvals" className="shrink-0">
-          {waitingApprovals} to approve
-        </LinkButton>
-      ) : null}
       <MenuComponent
         buttonProps={{
           variant: 'neutral',
@@ -84,10 +48,9 @@ export function SignedInHeaderControls({
         </div>
         <MenuSeparator />
         {context ? null : (
-          // Signed in with nowhere to build yet: the one quiet place that says so, gone once chosen.
           <MenuItemComponent action={() => void navigate({ to: '/sign-in' })}>
             <RocketIcon className="text-content-secondary" />
-            Choose where to build
+            Connect Cloudflare
           </MenuItemComponent>
         )}
         {username ? (
@@ -109,11 +72,6 @@ export function SignedInHeaderControls({
           Log out
         </MenuItemComponent>
       </MenuComponent>
-      {isMenuOpen && (
-        <Suspense fallback={null}>
-          <SidebarMenu isOpen waitingApprovals={waitingApprovals} onClose={onCloseMenu} />
-        </Suspense>
-      )}
       <ChooseUsernamePrompt />
       {context ? (
         <Suspense fallback={null}>

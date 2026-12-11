@@ -7,9 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { CloudflareAuthSession, WorkspaceContext } from '~/lib/.server/auth';
 import { refreshSession } from '~/lib/auth-client';
-import { UserRuntimeSessionError } from '~/lib/cloudflare/runtime-session';
 import { RequestError } from '~/lib/json-request';
-import { ProjectLoadError } from './ExistingChat.client';
+import { ErrorDisplay } from './ErrorComponent';
 import {
   ASK_ADMIN_TO_REAUTHORIZE_MESSAGE,
   CloudflareReauthorizePrompt,
@@ -109,13 +108,10 @@ async function click(label: string) {
 
 describe('the Cloudflare reauthorization prompt', () => {
   it('knows the refusal however it arrives', () => {
-    expect(
-      needsCloudflareReauthorization(new UserRuntimeSessionError('m', 'cloudflare_reauthorization_required')),
-    ).toBe(true);
     expect(needsCloudflareReauthorization(new RequestError('m', 409, 'cloudflare_reauthorization_required'))).toBe(
       true,
     );
-    expect(needsCloudflareReauthorization(new UserRuntimeSessionError('m', 'workspace_plan_required'))).toBe(false);
+    expect(needsCloudflareReauthorization(new RequestError('m', 502, 'workspace_plan_required'))).toBe(false);
     expect(needsCloudflareReauthorization(new Error('cloudflare_reauthorization_required'))).toBe(false);
   });
 
@@ -147,17 +143,18 @@ describe('the Cloudflare reauthorization prompt', () => {
     expect(buttons()).toEqual([]);
   });
 
-  it('is what opening a project shows when the workspace needs it, without the raw refusal', async () => {
+  it('is what ErrorDisplay shows when Cloudflare permissions need reauthorization', async () => {
     context = personal;
     await render(
-      <ProjectLoadError
+      <ErrorDisplay
         error={
-          new UserRuntimeSessionError(
-            'CloudChef needs updated Cloudflare permissions for this workspace.',
+          new RequestError(
+            'CloudChef needs updated Cloudflare permissions for this account.',
+            409,
             'cloudflare_reauthorization_required',
           )
         }
-        onRetry={vi.fn()}
+        resetErrorBoundary={vi.fn()}
       />,
     );
 
