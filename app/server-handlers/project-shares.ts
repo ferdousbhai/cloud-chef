@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { hasSameOrigin, readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import { getAuthSession, setSessionContext } from '~/lib/.server/auth';
@@ -42,15 +42,18 @@ const INVITATION_PATH = '/shared';
 const roleSchema = z.enum(['view', 'edit']);
 const addSchema = z.strictObject({
   /** A username (`sara`, `@sara`) or an email address. */
-  to: z.string().trim().min(1).max(254),
+  to: z.string().check(z.trim(), z.minLength(1), z.maxLength(254)),
   role: roleSchema,
 });
-const personSchema = z.strictObject({ userId: z.string().min(1).max(128), role: roleSchema.nullable() });
+const personSchema = z.strictObject({
+  userId: z.string().check(z.minLength(1), z.maxLength(128)),
+  role: z.nullable(roleSchema),
+});
 const invitationSchema = z.union([
-  z.strictObject({ invitationId: z.string().uuid(), role: roleSchema.nullable() }),
-  z.strictObject({ invitationId: z.string().uuid(), resend: z.literal(true) }),
+  z.strictObject({ invitationId: z.uuid(), role: z.nullable(roleSchema) }),
+  z.strictObject({ invitationId: z.uuid(), resend: z.literal(true) }),
 ]);
-const tokenSchema = z.strictObject({ token: z.string().min(32).max(128) });
+const tokenSchema = z.strictObject({ token: z.string().check(z.minLength(32), z.maxLength(128)) });
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 

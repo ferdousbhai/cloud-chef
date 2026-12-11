@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import type * as z from 'zod/mini';
 import { InvalidJsonBodyError, PayloadTooLargeError, readJsonBodyWithLimit } from '~/lib/bounded-body';
 
 /** Checks shared by the account handlers: sign-in (Cloudflare, Google, email) and organizations. */
@@ -71,7 +71,7 @@ export function readCookie(request: Request, name: string): string | null {
  */
 export async function readJsonRequest<T>(
   request: Request,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   invalidMessage: string,
   maxBytes = MAX_REQUEST_BYTES,
 ): Promise<{ data: T } | { response: Response }> {

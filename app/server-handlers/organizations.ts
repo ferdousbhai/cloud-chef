@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { setSessionContext } from '~/lib/.server/auth';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { signedIn } from './signed-in';
@@ -28,13 +28,13 @@ const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 /** A web address, or anything an email client may turn into a link, inside a name. */
 const LINK_LIKE = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S*|\S*@\S+|\S*\w\.[a-z]{2,}\S*/gi;
 
-const contextSchema = z.strictObject({ connectionId: z.string().min(1).max(128) });
+const contextSchema = z.strictObject({ connectionId: z.string().check(z.minLength(1), z.maxLength(128)) });
 const memberSchema = z.strictObject({
-  orgId: z.string().uuid(),
-  userId: z.string().min(1).max(128),
+  orgId: z.uuid(),
+  userId: z.string().check(z.minLength(1), z.maxLength(128)),
   action: z.enum(['pause', 'resume', 'remove', 'make_admin', 'make_member']),
 });
-const deleteSchema = z.strictObject({ orgId: z.string().uuid() });
+const deleteSchema = z.strictObject({ orgId: z.uuid() });
 
 export function listOrganizationsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {

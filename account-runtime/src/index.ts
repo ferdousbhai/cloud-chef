@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { readJsonBodyWithLimit } from '../../app/lib/bounded-body';
 import { constantTimeEqual } from '../../app/lib/constant-time-equal';
 import { verifyRuntimeCapability } from '../../app/lib/cloudflare/runtime-capability';
@@ -47,8 +47,8 @@ type AccountRuntimeEnv = {
 
 const NO_STORE = { 'cache-control': 'no-store' } as const;
 const UPGRADE_WINDOW_HOLDER_HEADER = 'cloudchef-upgrade-holder';
-const upgradeWindowHolderSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
-const upgradeWindowRequestSchema = z.object({ targetVersion: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+const upgradeWindowHolderSchema = z.string().check(z.regex(/^[A-Za-z0-9._:-]{1,128}$/));
+const upgradeWindowRequestSchema = z.strictObject({ targetVersion: z.string().check(z.regex(/^[a-f0-9]{64}$/)) });
 const GIT_ROUTE = /^\/v1\/git\/([0-9a-f-]{36})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 
 function bearerToken(request: Request): string | null {

@@ -1,6 +1,6 @@
 import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_SHA256, ACCOUNT_RUNTIME_SOURCE } from '~/generated/account-runtime.generated';
 import { abortableSleep } from '~/lib/abortable-sleep';
 import { sha256Hex } from '~/lib/hex-digest';
@@ -30,7 +30,7 @@ type ProvisioningParams = {
 const provisioningErrorSchema = z.object({
   status: z.literal('error'),
   errorCode: z.enum(['workspace_plan_required', 'workspace_eligibility_unknown', 'workspace_preparation_failed']),
-  upgradeUrl: z.string().nullable(),
+  upgradeUrl: z.nullable(z.string()),
 });
 
 type ProvisioningError = z.infer<typeof provisioningErrorSchema>;

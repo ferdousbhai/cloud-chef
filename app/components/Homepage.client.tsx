@@ -28,7 +28,7 @@ export function Homepage() {
         </Suspense>
       )}
 
-      <LazyToaster active={signedIn} />
+      <LazyToaster />
     </div>
   );
 }

@@ -6,7 +6,6 @@
 @layer theme, base, components, utilities;
 @import './fonts.css' layer(utilities);
 @import './variables.css' layer(utilities);
-@import './z-index.css' layer(utilities);
 @import './home.css' layer(utilities);
 @import './app-shell.css' layer(utilities);
 @import 'tailwindcss' source(none);
@@ -68,35 +67,8 @@
   --color-bolt-elements-background-depth-2: var(--bolt-elements-bg-depth-2);
   --color-bolt-elements-background-depth-3: var(--bolt-elements-bg-depth-3);
 
-  --color-bolt-elements-code-background: var(--bolt-elements-code-background);
-  --color-bolt-elements-code-text: var(--bolt-elements-code-text);
-
-  --color-bolt-elements-button-primary-background: var(--bolt-elements-button-primary-background);
-  --color-bolt-elements-button-primary-backgroundHover: var(--bolt-elements-button-primary-backgroundHover);
-  --color-bolt-elements-button-primary-text: var(--bolt-elements-button-primary-text);
-
-  --color-bolt-elements-button-secondary-background: var(--bolt-elements-button-secondary-background);
-  --color-bolt-elements-button-secondary-backgroundHover: var(--bolt-elements-button-secondary-backgroundHover);
-  --color-bolt-elements-button-secondary-text: var(--bolt-elements-button-secondary-text);
-
-  --color-bolt-elements-button-danger-background: var(--bolt-elements-button-danger-background);
-  --color-bolt-elements-button-danger-backgroundHover: var(--bolt-elements-button-danger-backgroundHover);
-  --color-bolt-elements-button-danger-text: var(--bolt-elements-button-danger-text);
-
-  --color-bolt-elements-item-contentDefault: var(--bolt-elements-item-contentDefault);
-  --color-bolt-elements-item-contentActive: var(--bolt-elements-item-contentActive);
-  --color-bolt-elements-item-contentAccent: var(--bolt-elements-item-contentAccent);
-  --color-bolt-elements-item-contentDanger: var(--bolt-elements-item-contentDanger);
-  --color-bolt-elements-item-backgroundDefault: var(--bolt-elements-item-backgroundDefault);
-  --color-bolt-elements-item-backgroundActive: var(--bolt-elements-item-backgroundActive);
-  --color-bolt-elements-item-backgroundAccent: var(--bolt-elements-item-backgroundAccent);
-  --color-bolt-elements-item-backgroundDanger: var(--bolt-elements-item-backgroundDanger);
-
   --color-bolt-elements-icon-success: var(--bolt-elements-icon-success);
   --color-bolt-elements-icon-error: var(--bolt-elements-icon-error);
-
-  --color-bolt-elements-loader-background: var(--bolt-elements-loader-background);
-  --color-bolt-elements-loader-progress: var(--bolt-elements-loader-progress);
 
   --color-gray-100: #f5f5f5;
   --color-gray-400: #a3a3a3;
@@ -110,8 +82,6 @@
   --color-red-500: #ef4444;
   --color-red-600: #dc2626;
   --color-red-700: #b91c1c;
-
-  --color-macosScrollbar-thumb: rgba(155, 155, 155, 0.5);
 
   --default-transition-timing-function: var(--cc-ease);
   --ease-base: var(--cc-ease);
@@ -135,10 +105,6 @@
   ::file-selector-button {
     border-color: rgb(var(--border-transparent-rgb));
   }
-}
-
-@utility bolt-ease-cubic-bezier {
-  transition-timing-function: var(--cc-ease);
 }
 
 @layer base {

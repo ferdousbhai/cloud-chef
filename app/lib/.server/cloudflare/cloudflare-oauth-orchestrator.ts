@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { bytesToBase64Url } from '~/lib/hex-digest';
 import {
   CORE_CLOUDFLARE_OAUTH_SCOPES,
@@ -57,41 +57,40 @@ type OAuthSession = {
 const oauthSessionSchema = z.object({
   verifier: z.string(),
   redirectUri: z.string(),
-}) satisfies z.ZodType<OAuthSession>;
+}) satisfies z.ZodMiniType<OAuthSession>;
 
 /**
  * Cloudflare's own responses. Every field is optional and self-healing so a payload Cloudflare
  * changes in a way this code does not model still reaches the explicit checks below, which raise the
  * message an operator can act on rather than a decoding failure.
  */
-const optionalText = z.string().optional().catch(undefined);
+const optionalText = z.catch(z.optional(z.string()), undefined);
 
 const tokenExchangeSchema = z.looseObject({
   access_token: optionalText,
   refresh_token: optionalText,
   scope: optionalText,
-  expires_in: z.number().optional().catch(undefined),
+  expires_in: z.catch(z.optional(z.number()), undefined),
 });
 
 const userDetailsSchema = z.looseObject({
-  success: z.boolean().optional().catch(undefined),
-  result: z
-    .looseObject({
-      id: optionalText,
-      email: optionalText,
-      first_name: optionalText,
-      last_name: optionalText,
-    })
-    .optional()
-    .catch(undefined),
+  success: z.catch(z.optional(z.boolean()), undefined),
+  result: z.catch(
+    z.optional(
+      z.looseObject({
+        id: optionalText,
+        email: optionalText,
+        first_name: optionalText,
+        last_name: optionalText,
+      }),
+    ),
+    undefined,
+  ),
 });
 
 const accountsSchema = z.looseObject({
-  success: z.boolean().optional().catch(undefined),
-  result: z
-    .array(z.looseObject({ id: optionalText, name: optionalText }))
-    .optional()
-    .catch(undefined),
+  success: z.catch(z.optional(z.boolean()), undefined),
+  result: z.catch(z.optional(z.array(z.looseObject({ id: optionalText, name: optionalText }))), undefined),
 });
 
 /** Cloudflare's OAuth authorization of CloudChef, requesting exactly the manifest's scopes. */

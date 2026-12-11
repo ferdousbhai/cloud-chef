@@ -13,7 +13,7 @@ import {
   MagicWandIcon,
   RocketIcon,
   Share2Icon,
-} from '@radix-ui/react-icons';
+} from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
 import { AntigravityWalkthrough } from '~/components/projects/AntigravityWalkthrough';
@@ -490,7 +490,9 @@ function PostSocialTabs({
   onCloseCopies: () => void;
   onCommentCountChange: (change: number) => void;
 }) {
-  const comments = useThreads(post.id, onCommentCountChange);
+  const comments = useThreads(post.id, onCommentCountChange, {
+    deferLoad: post.commentCount === 0 && activeTab === 'app',
+  });
   const inlineBox = useRef<HTMLTextAreaElement>(null);
 
   return (

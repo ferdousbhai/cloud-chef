@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { MenuItem, MenuSeparator } from '@ui/Menu';
 import { Modal } from '@ui/Modal';
@@ -19,24 +19,24 @@ const organizationsSchema = z.object({
       orgId: z.string(),
       orgName: z.string(),
       role: roleSchema,
-      pausedAt: z.number().nullable(),
+      pausedAt: z.nullable(z.number()),
       // Who runs the Cloudflare account it builds in: the space, with one of its own, or CloudChef.
       // The person it was made for (their own Cloudflare account), who stays its admin.
-      ownerUserId: z.string().nullable(),
-      owner: z.object({ name: z.string(), image: z.string().nullable() }).nullable().catch(null),
-      connection: z.object({ accountName: z.string().nullable(), active: z.boolean() }).nullable(),
-      members: z
-        .array(
+      ownerUserId: z.nullable(z.string()),
+      owner: z.catch(z.nullable(z.object({ name: z.string(), image: z.nullable(z.string()) })), null),
+      connection: z.nullable(z.object({ accountName: z.nullable(z.string()), active: z.boolean() })),
+      members: z.nullable(
+        z.array(
           z.object({
             userId: z.string(),
             name: z.string(),
             email: z.string(),
-            image: z.string().nullable().catch(null),
+            image: z.catch(z.nullable(z.string()), null),
             role: roleSchema,
-            pausedAt: z.number().nullable(),
+            pausedAt: z.nullable(z.number()),
           }),
-        )
-        .nullable(),
+        ),
+      ),
       github: orgGitHubSchema,
       projects: z.array(orgProjectSchema),
     }),
@@ -45,8 +45,8 @@ const organizationsSchema = z.object({
 const memberUpdatedSchema = z.object({ ok: z.literal(true) });
 const teamDeletedSchema = z.object({
   deleted: z.literal(true),
-  runtimeDeleted: z.boolean().optional(),
-  cloudflareAuthorizationRevoked: z.boolean().nullable(),
+  runtimeDeleted: z.optional(z.boolean()),
+  cloudflareAuthorizationRevoked: z.nullable(z.boolean()),
   cloudflareAuthorizationKept: z.boolean(),
 });
 

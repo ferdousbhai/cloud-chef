@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getJson, postJson } from '~/lib/json-request';
 import { projectPersonSchema, projectRoleSchema, type ProjectRole } from './org-projects.client';
 
@@ -11,8 +11,8 @@ const sharingSchema = z.object({
     z.object({
       userId: z.string(),
       name: z.string(),
-      username: z.string().nullable(),
-      image: z.string().nullable(),
+      username: z.nullable(z.string()),
+      image: z.nullable(z.string()),
       role: z.enum(['owner', 'view', 'edit']),
     }),
   ),
@@ -21,7 +21,7 @@ const sharingSchema = z.object({
   ),
   team: z.boolean(),
   /** What the last share did: an address invited, or a person (by name) given access at once. */
-  done: z.union([z.object({ invited: z.string() }), z.object({ shared: z.string() })]).optional(),
+  done: z.optional(z.union([z.object({ invited: z.string() }), z.object({ shared: z.string() })])),
 });
 
 export type ProjectSharing = z.infer<typeof sharingSchema>;
@@ -72,15 +72,15 @@ const sharedWithMeSchema = z.object({
       connectionId: z.string(),
       name: z.string(),
       role: projectRoleSchema,
-      ownerName: z.string().nullable(),
-      repo: z.string().nullable(),
-      siteUrl: z.url({ protocol: /^https$/ }).nullish(),
-      siteFrameable: z.boolean().nullish(),
-      screenshotUrl: z.string().nullish(),
-      fullName: z.string().nullish(),
-      visibility: z.enum(['private', 'public']).nullish(),
+      ownerName: z.nullable(z.string()),
+      repo: z.nullable(z.string()),
+      siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
+      siteFrameable: z.nullish(z.boolean()),
+      screenshotUrl: z.nullish(z.string()),
+      fullName: z.nullish(z.string()),
+      visibility: z.nullish(z.enum(['private', 'public'])),
       sharedAt: z.iso.datetime(),
-      people: z.array(projectPersonSchema).optional().catch(undefined),
+      people: z.catch(z.optional(z.array(projectPersonSchema)), undefined),
     }),
   ),
 });

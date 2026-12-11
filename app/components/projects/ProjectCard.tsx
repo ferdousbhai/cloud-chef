@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatDistanceToNowStrict } from '~/lib/dates';
-import { DotsHorizontalIcon, ExternalLinkIcon, ReloadIcon } from '@radix-ui/react-icons';
+import { DotsHorizontalIcon, ExternalLinkIcon, ReloadIcon } from '~/components/ui/inline-icons';
 import { Button, buttonClassNames } from '@ui/Button';
 import { Menu } from '@ui/Menu';
 import { Spinner } from '@ui/Spinner';

@@ -1,11 +1,11 @@
 import { readJsonBodyWithLimit } from '~/lib/bounded-body';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 const MAX_UPGRADE_WINDOW_RESPONSE_BYTES = 1_024;
 const UPGRADE_WINDOW_TIMEOUT_MS = 30_000;
 const claimResponseSchema = z.union([
-  z.object({ granted: z.literal(true) }).strict(),
-  z.object({ granted: z.literal(false), busy: z.number().int().min(0) }).strict(),
+  z.strictObject({ granted: z.literal(true) }),
+  z.strictObject({ granted: z.literal(false), busy: z.int().check(z.nonnegative()) }),
 ]);
 
 /** Names the upgrade asking, so another cannot claim, renew or release the window it holds. */
@@ -75,7 +75,7 @@ export class RuntimeUpgradeWindowRefusedError extends Error {
   }
 }
 
-const holdRefusalSchema = z.object({ held: z.literal(false), busy: z.number().int().min(0) }).strict();
+const holdRefusalSchema = z.strictObject({ held: z.literal(false), busy: z.int().check(z.nonnegative()) });
 
 /**
  * Keep the claimed window open (`hold`) while the upgrade replaces the builder container application and waits for

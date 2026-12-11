@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import {
   attachCloudflareIdentity,
@@ -64,19 +64,19 @@ export function cloudflareReauthorizationRequired(): Response {
 }
 
 const startPayloadSchema = z.object({
-  callbackURL: z.string().url().max(2_048).optional(),
+  callbackURL: z.optional(z.url().check(z.maxLength(2_048))),
   /** Set when an admin connects their organization's Cloudflare account rather than their own. */
-  organizationId: z.string().uuid().optional(),
+  organizationId: z.optional(z.uuid()),
 });
 const callbackPayloadSchema = z
   .object({
-    state: z.string().uuid(),
-    code: z.string().min(1).max(MAX_OAUTH_CALLBACK_CODE_LENGTH).optional(),
-    error: z.string().min(1).max(MAX_OAUTH_CALLBACK_TEXT_LENGTH).optional(),
-    error_description: z.string().max(MAX_OAUTH_CALLBACK_TEXT_LENGTH).optional(),
-    scope: z.string().max(MAX_OAUTH_CALLBACK_TEXT_LENGTH).optional(),
+    state: z.uuid(),
+    code: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_OAUTH_CALLBACK_CODE_LENGTH))),
+    error: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_OAUTH_CALLBACK_TEXT_LENGTH))),
+    error_description: z.optional(z.string().check(z.maxLength(MAX_OAUTH_CALLBACK_TEXT_LENGTH))),
+    scope: z.optional(z.string().check(z.maxLength(MAX_OAUTH_CALLBACK_TEXT_LENGTH))),
   })
-  .refine((payload) => Boolean(payload.code || payload.error), 'An OAuth code or error is required.');
+  .check(z.refine((payload) => Boolean(payload.code || payload.error), 'An OAuth code or error is required.'));
 type PendingOAuthState = {
   provider_session_id: string;
   return_to: string;
@@ -626,7 +626,7 @@ function cloudflareAuthorizationRecoveryResponse(request: Request, returnTo: str
   ]);
 }
 
-function parseIntegrationRequest<T>(schema: z.ZodType<T>, value: unknown): T {
+function parseIntegrationRequest<T>(schema: z.ZodMiniType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) {
     throw new InvalidCloudflareIntegrationRequestError('Invalid Cloudflare authorization request.');
@@ -654,7 +654,7 @@ function cloudflareIntegrationErrorResponse(error: unknown): Response {
   if (error instanceof CloudflareOAuthError || error instanceof IdentityConflictError) {
     return Response.json({ error: error.message }, { status: 400 });
   }
-  if (error instanceof z.ZodError) {
+  if (error instanceof z.core.$ZodError) {
     return Response.json({ error: 'Invalid Cloudflare authorization response.' }, { status: 502 });
   }
   console.error('Cloudflare authorization failed');

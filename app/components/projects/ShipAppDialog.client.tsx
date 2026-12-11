@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { CheckIcon, CopyIcon, DesktopIcon, GitHubLogoIcon, UploadIcon } from '@radix-ui/react-icons';
+import { CheckIcon, CopyIcon, DesktopIcon, GitHubLogoIcon, UploadIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { LinkButton } from '~/components/ui/LinkButton';

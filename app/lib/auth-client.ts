@@ -49,20 +49,29 @@ const authorizationStartSchema = z.object({ authorizationUrl: z.string() });
 /** Refused until the person signs in again (Cloudflare, Google or an emailed link): their session is too old. */
 export class ReauthenticationRequiredError extends Error {}
 
+const SESSION_CACHE_MS = 30_000;
 const sessionStore = createAtom<AuthState>({ data: null, isPending: true, error: null });
 let loading: Promise<void> | null = null;
+let loadedFetch: typeof fetch | null = null;
+let loadedAt = 0;
 
 function setState(next: AuthState) {
   sessionStore.set(next);
 }
 
-async function loadSession() {
+async function loadSession(force = false) {
   if (loading) {
     return loading;
   }
+  if (!force && loadedFetch === globalThis.fetch && Date.now() - loadedAt < SESSION_CACHE_MS) {
+    return;
+  }
+  const activeFetch = globalThis.fetch;
   // An answer that isn't a session is no session: signed out.
   loading = getJson('/api/auth/session', z.catch(z.nullable(cloudflareAuthSessionSchema), null))
     .then((session) => {
+      loadedFetch = activeFetch;
+      loadedAt = Date.now();
       setState({ data: session, isPending: false, error: null });
     })
     // A failed check keeps what was known (nothing, on a first load) and says so, rather than looking signed out.
@@ -76,14 +85,14 @@ async function loadSession() {
 /** Checks the session again, after a failed check. */
 export function retrySession() {
   setState({ ...sessionStore.get(), isPending: true, error: null });
-  void loadSession();
+  void loadSession(true);
 }
 
 /** Loads the session again after a change it reflects, such as a team's new name in `contexts`. */
 export async function refreshSession() {
   // A check already under way may have started before the change, so this one follows it.
   await loading;
-  await loadSession();
+  await loadSession(true);
 }
 
 export const authClient = {

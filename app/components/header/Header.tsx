@@ -1,6 +1,5 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { lazy, Suspense, useState } from 'react';
-import { PlusIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { authClient } from '~/lib/auth-client';
 import { BrandLink } from '~/components/BrandLink';
@@ -35,7 +34,16 @@ export function Header() {
         <Button
           variant="primary"
           size="xs"
-          icon={<PlusIcon />}
+          icon={
+            <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
+              <path
+                d="M8 2.75a.5.5 0 0 0-1 0V7H2.75a.5.5 0 0 0 0 1H7v4.25a.5.5 0 0 0 1 0V8h4.25a.5.5 0 0 0 0-1H8V2.75Z"
+                fill="currentColor"
+                fillRule="evenodd"
+                clipRule="evenodd"
+              />
+            </svg>
+          }
           aria-label="Ship an app"
           onClick={() => setShowShip(true)}
         >

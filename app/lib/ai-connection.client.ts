@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * Browser-only AI connection for Sara / creators using Gemini 4 Neon in CloudChef:
@@ -27,12 +27,12 @@ const CALLBACK_VALUE = 'openrouter';
 
 const storedConnectionSchema = z.object({
   provider: z.enum(['openrouter', 'google']),
-  apiKey: z.string().min(8).max(512),
-  connectedAt: z.number().int().positive(),
+  apiKey: z.string().check(z.minLength(8), z.maxLength(512)),
+  connectedAt: z.int().check(z.positive()),
 });
 
 const openRouterKeyResponseSchema = z.object({
-  key: z.string().min(8).max(512),
+  key: z.string().check(z.minLength(8), z.maxLength(512)),
 });
 
 let cachedRaw: string | null | undefined;

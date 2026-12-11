@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { GITHUB_UNREACHABLE, IMPORT_DIALOG_ACCESS_FIX } from '~/lib/github-return-messages';
 import type { GitHubApp } from '~/lib/.server/github/github-app';
 import { gitHubRepositoryFromUrl, publicRepositoryDefaultBranch } from '~/lib/.server/github/public-repository';
@@ -17,6 +17,7 @@ import {
   type ProjectScope,
 } from '~/lib/cloudflare/data/org-projects.server';
 import { listPublicProjectScreenshots } from '~/lib/cloudflare/data/posts.server';
+import { openThreadsOfProjects } from '~/lib/cloudflare/data/post-threads.server';
 import { listProjectPeople } from '~/lib/cloudflare/data/project-shares.server';
 import { installedRepositories } from './github-projects';
 import { accountRuntimeFor, readerRuntime } from './command-line';
@@ -36,12 +37,14 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
       ? await listAccessibleProjects(env.DB, session.context.connectionId, session.user.id)
       : [];
     const projectIds = projects.map((project) => project.id);
-    // What the card says of a project: its newest deploy of main, who last changed main, who is on it, and its public screenshot.
-    const [deployments, changes, people, screenshots] = await Promise.all([
+    const publicProjectIds = projects.filter((project) => project.visibility === 'public').map((project) => project.id);
+    // What the card says of a project: its newest deploy of main, who last changed main, who is on it, its public screenshot, and open threads.
+    const [deployments, changes, people, screenshots, openThreads] = await Promise.all([
       latestProductionDeployments(env.DB, projectIds),
       latestMainChanges(env.DB, projectIds),
       listProjectPeople(env.DB, projectIds),
-      listPublicProjectScreenshots(env.DB, projectIds),
+      listPublicProjectScreenshots(env.DB, publicProjectIds),
+      openThreadsOfProjects(env.DB, publicProjectIds),
     ]);
     return Response.json(
       {
@@ -64,6 +67,7 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
             siteUrl,
             siteFrameable,
             screenshotUrl: screenshots.get(id) ?? null,
+            openThreadCount: openThreads[id] ?? 0,
             lastChange: change ? { by: change.by, at: new Date(change.at).toISOString() } : null,
             deployment: deployment
               ? {
@@ -305,7 +309,7 @@ export function projectDeployLogAction({ request, env }: { request: Request; env
     const projectId = projectIdOfPath(url.pathname) ?? '';
     const deploymentId = url.searchParams.get('deployment') ?? '';
     const project = await findAccessibleProject(env.DB, projectId, session.user.id);
-    if (!project || !z.string().uuid().safeParse(deploymentId).success) {
+    if (!project || !z.uuid().safeParse(deploymentId).success) {
       return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
     }
     const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
@@ -328,8 +332,8 @@ export function projectDeployLogAction({ request, env }: { request: Request; env
 }
 
 const deployRetrySchema = z.strictObject({
-  deploymentId: z.string().uuid(),
-  toWantedWorker: z.literal(true).optional(),
+  deploymentId: z.uuid(),
+  toWantedWorker: z.optional(z.literal(true)),
 });
 
 /** `POST /api/projects/<id>/deploy-retry`: starts a failed publish again through the project's account runtime. */
@@ -375,7 +379,7 @@ export function projectDeployRetryAction({ request, env }: { request: Request; e
 }
 
 const restoreVersionSchema = z.strictObject({
-  commit: z.string().regex(/^[0-9a-f]{40}$/, 'Name the version to restore.'),
+  commit: z.string().check(z.regex(/^[0-9a-f]{40}$/, 'Name the version to restore.')),
 });
 
 /** `POST /api/projects/<id>/restore`: restores `main` to a past commit as a new forward commit and publishes it live. */
@@ -418,8 +422,8 @@ export function projectRestoreAction({ request, env }: { request: Request; env: 
 }
 
 const browserImportSchema = z.strictObject({
-  url: z.string().trim().min(1).max(2_048),
-  name: z.string().trim().min(1).max(80).optional(),
+  url: z.string().check(z.trim(), z.minLength(1), z.maxLength(2_048)),
+  name: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(80))),
 });
 
 /** `POST /api/projects/import`: imports a GitHub repository through the signed-in account's runtime. */
@@ -482,7 +486,7 @@ export function uploadProjectAction({ request, env }: { request: Request; env: E
 
 async function createdProjectResponse(answer: Response, db: D1Database, userId: string): Promise<Response> {
   const payload: unknown = await answer.json().catch(() => null);
-  const parsed = z.object({ projectId: z.string(), initialId: z.string().optional() }).safeParse(payload);
+  const parsed = z.object({ projectId: z.string(), initialId: z.optional(z.string()) }).safeParse(payload);
   if (!answer.ok || !parsed.success) {
     const failure = z.object({ error: z.string() }).safeParse(payload);
     return Response.json(

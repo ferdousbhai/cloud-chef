@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * Cloudflare's URL Scanner in CloudChef's own account, checking each posted site for phishing and malware

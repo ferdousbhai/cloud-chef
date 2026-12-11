@@ -1,7 +1,7 @@
 import { GITHUB_ACCESS_FIX } from '~/lib/github-return-messages';
 import * as isogit from 'isomorphic-git';
 import { createFsFromVolume, Volume } from 'memfs';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { abortableSleep } from '~/lib/abortable-sleep';
 import { bytesToHex } from '~/lib/hex-digest';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
@@ -91,10 +91,10 @@ function isImportCopyRepo(name: string): boolean {
 }
 
 /** What an ArtifactsError carries across Workers RPC: its `code`, or sometimes only its message. */
-const artifactsErrorSchema = z
-  .object({ code: z.string().optional(), message: z.string().optional() })
-  .nullable()
-  .catch(null);
+const artifactsErrorSchema = z.catch(
+  z.nullable(z.object({ code: z.optional(z.string()), message: z.optional(z.string()) })),
+  null,
+);
 type ArtifactsErrorReport = z.infer<typeof artifactsErrorSchema>;
 
 /** The ArtifactsError code of an error, whether as its `code` or only in its message. */

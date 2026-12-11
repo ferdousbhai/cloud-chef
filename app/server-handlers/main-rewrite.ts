@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { MAIN_REWRITE_OWNER_ONLY } from '~/lib/.server/cloudflare/linked-project-client';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
@@ -20,15 +20,15 @@ import { json } from './runtime-projects';
  * person read and checks it against the control plane twice: who may do it before, and the record after.
  */
 
-const COMMIT = z.string().regex(/^[0-9a-f]{40}$/);
+const COMMIT = z.string().check(z.regex(/^[0-9a-f]{40}$/));
 /** A branch's name as git allows one, other than main itself. */
-const BRANCH = z
-  .string()
-  .regex(/^[A-Za-z0-9._/-]{1,255}$/)
-  .refine((branch) => branch !== 'main' && !branch.includes('..') && !branch.startsWith('/') && !branch.endsWith('/'));
+const BRANCH = z.string().check(
+  z.regex(/^[A-Za-z0-9._/-]{1,255}$/),
+  z.refine((branch) => branch !== 'main' && !branch.includes('..') && !branch.startsWith('/') && !branch.endsWith('/')),
+);
 
 const commandLineSchema = z.strictObject({
-  project: z.string().uuid(),
+  project: z.uuid(),
   /** The branch whose history main becomes, and its commit as the person read it. */
   branch: BRANCH,
   commit: COMMIT,
@@ -95,9 +95,9 @@ export async function commandLineRewriteMainAction({
   });
 }
 
-const projectSchema = z.strictObject({ orgProjectId: z.string().uuid() });
+const projectSchema = z.strictObject({ orgProjectId: z.uuid() });
 const rewrittenSchema = z.strictObject({
-  orgProjectId: z.string().uuid(),
+  orgProjectId: z.uuid(),
   branch: BRANCH,
   oldCommit: COMMIT,
   newCommit: COMMIT,
@@ -106,7 +106,7 @@ const rewrittenSchema = z.strictObject({
 /** The project, if the runtime's person runs it (its owner, or one of its team's admins) in the runtime's account. */
 async function managedProject<T extends { orgProjectId: string }>(
   args: { request: Request; env: Env },
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
 ): Promise<{ project: Project; body: T; userId: string } | Response> {
   const authenticated = await readAuthenticatedRuntimeRequest(args.env, args.request, schema, {
     maxBytes: 1024,

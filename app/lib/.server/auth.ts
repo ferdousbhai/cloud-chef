@@ -2,7 +2,7 @@ const SESSION_COOKIE = 'cloudchef_session';
 import { bytesToBase64Url, sha256Hex } from '~/lib/hex-digest';
 import { IdentityConflictError } from '~/lib/.server/identity-conflict-error';
 import { readCookie, serializeCookie } from '~/lib/.server/request-guards';
-import { listWorkspaceContexts, type WorkspaceContextOption } from '~/lib/cloudflare/data/organization-access.server';
+import type { OrganizationRole, WorkspaceContextOption } from '~/lib/cloudflare/data/organization-access.server';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 export type CloudflareAuthUser = {
@@ -40,6 +40,16 @@ type CloudflareOAuthIdentity = {
   picture: string | null;
 };
 
+type SessionContextJson = {
+  connectionId: string;
+  accountName: string | null;
+  orgId: string;
+  orgName: string;
+  role: OrganizationRole;
+  solo: number;
+  personal: number;
+};
+
 type SessionRow = {
   session_id: string;
   user_id: string;
@@ -50,6 +60,7 @@ type SessionRow = {
   image: string | null;
   username: string | null;
   context_connection_id: string | null;
+  contexts_json: string | null;
 };
 
 type CloudflareAuthUserRow = CloudflareAuthUser & {
@@ -66,17 +77,50 @@ export async function getAuthSession(env: Env, request: Request): Promise<Cloudf
   const now = Date.now();
   const row = await env.DB.prepare(
     `SELECT auth.id AS session_id, auth.user_id, auth.expires_at, auth.created_at, auth.context_connection_id,
-            users.name, users.email, users.image, users.username
+            users.name, users.email, users.image, users.username,
+            (SELECT json_group_array(json_object(
+               'connectionId', connections.id,
+               'accountName', connections.account_name,
+               'orgId', organizations.id,
+               'orgName', organizations.name,
+               'role', members.role,
+               'solo', (SELECT COUNT(*) FROM organization_members AS people WHERE people.org_id = organizations.id) = 1,
+               'personal', organizations.personal_user_id IS auth.user_id
+             ))
+             FROM organization_members AS members
+             JOIN organizations ON organizations.id = members.org_id
+             JOIN cloudflare_connections AS connections
+               ON connections.org_id = members.org_id AND connections.status = 'active'
+             WHERE members.user_id = auth.user_id AND members.paused_at IS NULL) AS contexts_json
      FROM cloudflare_auth_sessions AS auth
      JOIN "user" AS users ON users.id = auth.user_id
-     WHERE auth.token_hash = ? AND auth.expires_at > ?`,
+     WHERE auth.token_hash = ?1 AND auth.expires_at > ?2`,
   )
     .bind(tokenHash, now)
     .first<SessionRow>();
   if (!row) {
     return null;
   }
-  const contexts = await listWorkspaceContexts(env.DB, row.user_id);
+  // SAFETY: `contexts_json` is produced by the `json_group_array(json_object(...))` subquery directly above.
+  const rawContexts: SessionContextJson[] = row.contexts_json
+    ? (JSON.parse(row.contexts_json) as SessionContextJson[])
+    : [];
+  const contexts: WorkspaceContext[] = rawContexts
+    .map((option) => ({
+      connectionId: option.connectionId,
+      accountName: option.accountName,
+      orgId: option.orgId,
+      orgName: option.orgName,
+      role: option.role,
+      solo: option.solo === 1,
+      personal: option.personal === 1,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.personal) - Number(a.personal) ||
+        (a.orgName < b.orgName ? -1 : a.orgName > b.orgName ? 1 : 0) ||
+        (a.orgId < b.orgId ? -1 : a.orgId > b.orgId ? 1 : 0),
+    );
   return {
     session: { id: row.session_id, userId: row.user_id, expiresAt: row.expires_at, createdAt: row.created_at },
     user: { id: row.user_id, name: row.name, email: row.email, image: row.image, username: row.username },

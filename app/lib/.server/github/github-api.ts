@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import type * as z from 'zod/mini';
 
 const API = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
@@ -35,14 +35,14 @@ export function fetchGitHub(path: string, token: string, init: GitHubRequestInit
 export async function callGitHub<T>(
   path: string,
   token: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   init: GitHubRequestInit = {},
 ): Promise<T> {
   return parseGitHubResponse(await fetchGitHub(path, token, init), schema);
 }
 
 /** As `callGitHub`, answering null for what GitHub doesn't have (404). */
-export async function callGitHubOrNull<T>(path: string, token: string, schema: z.ZodType<T>): Promise<T | null> {
+export async function callGitHubOrNull<T>(path: string, token: string, schema: z.ZodMiniType<T>): Promise<T | null> {
   const response = await fetchGitHub(path, token);
   if (response.status === 404) {
     await response.body?.cancel();
@@ -51,7 +51,7 @@ export async function callGitHubOrNull<T>(path: string, token: string, schema: z
   return parseGitHubResponse(response, schema);
 }
 
-async function parseGitHubResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+async function parseGitHubResponse<T>(response: Response, schema: z.ZodMiniType<T>): Promise<T> {
   if (!response.ok) {
     await response.body?.cancel();
     const rateLimited =

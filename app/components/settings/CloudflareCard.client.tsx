@@ -6,14 +6,14 @@ import {
   ReauthenticationRequiredError,
   signInWithCloudflare,
 } from '~/lib/auth-client';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getJson, messageOf, RequestError } from '~/lib/json-request';
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { errorFeedback, FeedbackLine } from './Feedback';
 import { SettingsCard, StatusBadge } from './SettingsLayout';
 
 const connectionStatusSchema = z.looseObject({
-  accountName: z.string().nullish(),
+  accountName: z.nullish(z.string()),
 });
 
 type ConnectionStatus = z.infer<typeof connectionStatusSchema>;

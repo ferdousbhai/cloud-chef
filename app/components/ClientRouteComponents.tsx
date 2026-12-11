@@ -1,7 +1,6 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { ClientOnly } from '@tanstack/react-router';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
-import { BrandLink } from '~/components/BrandLink';
 import { Loading } from '~/components/Loading';
 
 type EmptyProps = Record<string, never>;
@@ -28,7 +27,6 @@ function createClientComponent<TProps extends object>(getComponent: () => Compon
   };
 }
 
-const LazyHeader = lazy(() => import('~/components/header/Header').then((mod) => ({ default: mod.Header })));
 const LazyHomepage = lazy(() => import('~/components/Homepage.client').then((mod) => ({ default: mod.Homepage })));
 const LazySettingsContent = lazy(() =>
   import('~/components/SettingsContent.client').then((mod) => ({ default: mod.SettingsContent })),
@@ -40,13 +38,11 @@ const LazyReports = lazy(() =>
   import('~/components/showcase/Reports.client').then((mod) => ({ default: mod.Reports })),
 );
 
-const getClientHeader = createClientOnlyFn(() => LazyHeader);
 const getClientHomepage = createClientOnlyFn(() => LazyHomepage);
 const getClientSettingsContent = createClientOnlyFn(() => LazySettingsContent);
 const getClientNotifications = createClientOnlyFn(() => LazyNotifications);
 const getClientReports = createClientOnlyFn(() => LazyReports);
 
-export const ClientHeader = createClientComponent<EmptyProps>(getClientHeader, <HeaderLoadingFallback />);
 export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
 
 export const ClientSettingsContent = createClientComponent<{ authorizationError?: string | null }>(
@@ -61,23 +57,6 @@ export const ClientReports = createClientComponent<EmptyProps>(
   getClientReports,
   <Loading message="Loading reports…" />,
 );
-
-function HeaderLoadingFallback() {
-  return (
-    <header className="cloudchef-header flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b px-3 py-0.5 sm:px-4">
-      <div className="z-40 flex shrink-0 items-center gap-3 text-content-primary">
-        <BrandLink
-          variant="header"
-          className="flex items-center gap-2 rounded-md text-content-primary no-underline"
-          nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
-        />
-      </div>
-      <span className="sr-only" role="status">
-        Loading navigation…
-      </span>
-    </header>
-  );
-}
 
 function HomepageLoadingFallback() {
   return (

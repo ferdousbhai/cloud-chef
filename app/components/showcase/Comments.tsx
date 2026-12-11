@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { DotsHorizontalIcon, DrawingPinFilledIcon, LockClosedIcon } from '@radix-ui/react-icons';
+import { DotsHorizontalIcon, DrawingPinFilledIcon, LockClosedIcon } from '~/components/ui/inline-icons';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
 import { lazyToast } from '~/lib/lazy-toast';
 import { addressCommentPrompt } from '~/lib/ai-prompts';
@@ -55,16 +55,19 @@ function CommentBody({ text, goTo }: { text: string; goTo: (number: number) => v
  * and closed ones fold to a line. Anyone may read them; commenting needs sign-in and a username. The list and the box
  * are separate parts, so a post's page can put the box at the bottom, under its actions.
  */
-export function useThreads(postId: string, onCount?: (change: number) => void) {
+export function useThreads(postId: string, onCount?: (change: number) => void, options?: { deferLoad?: boolean }) {
   const { viewer, signedIn } = useShowcaseViewer();
-  const [threads, setThreads] = useState<PostThread[] | null>(null);
+  const deferLoad = options?.deferLoad ?? false;
+  const [threads, setThreads] = useState<PostThread[] | null>(() => (deferLoad ? [] : null));
   const [open, setOpen] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [replyingTo, setReplyingTo] = useState<PostThread | null>(null);
   // The comment just posted here, which its list scrolls to.
   const [added, setAdded] = useState<string | null>(null);
-  const signedInId = viewer?.signedIn ? viewer.me.username : null;
+  const viewerAuth = viewer ? (viewer.signedIn ? (viewer.me.username ?? '') : null) : undefined;
+  const lastResolvedAuth = useRef<string | null | undefined>(undefined);
+  const [authVersion, setAuthVersion] = useState(0);
 
   const refresh = useCallback(
     (signal?: AbortSignal) =>
@@ -79,11 +82,24 @@ export function useThreads(postId: string, onCount?: (change: number) => void) {
   );
 
   useEffect(() => {
+    if (viewerAuth === undefined) {
+      return;
+    }
+    const previous = lastResolvedAuth.current;
+    lastResolvedAuth.current = viewerAuth;
+    if (previous !== undefined && previous !== viewerAuth) {
+      setAuthVersion((version) => version + 1);
+    }
+  }, [viewerAuth]);
+
+  useEffect(() => {
+    if (deferLoad && authVersion === 0) {
+      return undefined;
+    }
     const controller = new AbortController();
     void refresh(controller.signal);
     return () => controller.abort();
-    // Signing in changes what each thread lets the viewer do.
-  }, [refresh, signedInId]);
+  }, [authVersion, deferLoad, refresh]);
 
   const replace = (thread: PostThread) => {
     setThreads(

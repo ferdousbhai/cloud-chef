@@ -1,10 +1,10 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { first } from './sql-rows';
 
 type ScheduledCallbackStorage = Pick<DurableObjectStorage, 'sql' | 'setAlarm'>;
 
 /** What a scheduled callback is woken with: for a sync retry, which backend's pull. */
-const scheduledCallbackPayloadSchema = z.object({ backend: z.string().optional() });
+const scheduledCallbackPayloadSchema = z.object({ backend: z.optional(z.string()) });
 export type ScheduledCallbackPayload = z.infer<typeof scheduledCallbackPayloadSchema>;
 
 /**

@@ -15,13 +15,6 @@
   --cloudchef-home-border: var(--cc-border-transparent);
   --cloudchef-home-accent: var(--cc-accent);
   --cloudchef-home-accent-2: var(--cc-content-link);
-  --cloudchef-home-input: var(--cc-background-primary);
-}
-
-/* Light wants a composer field brighter than its own page ground; dark is
-   happy with the page ground itself. */
-html.light {
-  --cloudchef-home-input: rgb(244, 245, 248);
 }
 
 .cloudchef-brand-mark {

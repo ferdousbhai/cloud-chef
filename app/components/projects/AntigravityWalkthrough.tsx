@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon } from '@radix-ui/react-icons';
+import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
 import { Button, buttonClassNames } from '@ui/Button';
 import { ANTIGRAVITY_DOWNLOAD_URL, ANTIGRAVITY_EFFORT, ANTIGRAVITY_MODEL } from '~/lib/ai-prompts';
 

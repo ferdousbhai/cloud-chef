@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getJson, postJson, RequestError } from '~/lib/json-request';
 import type { SecretFinding } from '~/lib/safety';
 
@@ -8,15 +8,15 @@ export type ProjectRole = z.infer<typeof projectRoleSchema>;
 const deploymentSchema = z.object({
   id: z.string(),
   state: z.enum(['queued', 'building', 'deploying', 'succeeded', 'failed', 'superseded', 'not_deployable']),
-  failureStage: z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted']).nullish(),
+  failureStage: z.nullish(z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted'])),
   /** CloudChef's own short sentence on why it failed or can't be published. */
-  reason: z.string().nullish(),
+  reason: z.nullish(z.string()),
   /** The Worker it went to, and the one its config names when that one was taken and it went to another. */
-  workerName: z.string().nullish(),
-  wantedWorkerName: z.string().nullish(),
+  workerName: z.nullish(z.string()),
+  wantedWorkerName: z.nullish(z.string()),
   /** What a running publish is doing now, and since when. */
-  step: z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing']).nullish(),
-  stepStartedAt: z.number().nullish(),
+  step: z.nullish(z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing'])),
+  stepStartedAt: z.nullish(z.number()),
   updatedAt: z.number(),
 });
 
@@ -30,7 +30,7 @@ export type ProjectVisibility = z.infer<typeof projectVisibilitySchema>;
 export const projectPersonSchema = z.object({
   userId: z.string(),
   name: z.string(),
-  image: z.string().nullable(),
+  image: z.nullable(z.string()),
   role: z.enum(['owner', 'view', 'edit']),
 });
 
@@ -41,27 +41,29 @@ const teamProjectsSchema = z.object({
       name: z.string(),
       role: projectRoleSchema,
       /** The project's Artifacts repository; null until imported. */
-      repo: z.string().nullable(),
+      repo: z.nullable(z.string()),
       /** The live site's address, once a publish has given it. */
-      siteUrl: z.url({ protocol: /^https$/ }).nullish(),
+      siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
       /** Whether the site lets CloudChef show it in a frame; unknown until checked. */
-      siteFrameable: z.boolean().nullish(),
+      siteFrameable: z.nullish(z.boolean()),
       /** Public post screenshot URL (`/media/<id>.<ext>`), when public and photographed. */
-      screenshotUrl: z.string().nullish(),
+      screenshotUrl: z.nullish(z.string()),
+      /** Open comment threads on this public project's post. */
+      openThreadCount: z.catch(z.optional(z.number()), undefined),
       /** When it was added to CloudChef. */
-      createdAt: z.iso.datetime().nullish(),
+      createdAt: z.nullish(z.iso.datetime()),
       /** Its newest publish of main, however it went; null before the first. */
-      deployment: deploymentSchema.nullish(),
+      deployment: z.nullish(deploymentSchema),
       /** Who last changed what it publishes (pushed main) and when; `by` is null for someone no longer on CloudChef. */
-      lastChange: z.object({ by: z.string().nullable(), at: z.iso.datetime() }).nullish(),
+      lastChange: z.nullish(z.object({ by: z.nullable(z.string()), at: z.iso.datetime() })),
       /** Its address on CloudChef, `owner/slug`. */
-      fullName: z.string().nullish(),
+      fullName: z.nullish(z.string()),
       /** Whether anyone can open its page and site, read its code, and copy it. */
-      visibility: projectVisibilitySchema.nullish(),
+      visibility: z.nullish(projectVisibilitySchema),
       /** Whether this person may make it public or private: a personal project's owner, or a team admin. */
-      canManage: z.boolean().nullish(),
+      canManage: z.nullish(z.boolean()),
       /** Everyone on it, whoever runs it first. */
-      people: z.array(projectPersonSchema).optional().catch(undefined),
+      people: z.catch(z.optional(z.array(projectPersonSchema)), undefined),
     }),
   ),
 });
@@ -77,7 +79,7 @@ export async function loadTeamProjects(signal?: AbortSignal): Promise<TeamProjec
 
 const secretFindingSchema = z.object({
   path: z.string(),
-  line: z.number().int().positive().nullable(),
+  line: z.nullable(z.int().check(z.positive())),
   kind: z.enum(['secret_file', 'secret_value']),
   label: z.string(),
 });
@@ -116,7 +118,7 @@ export async function setProjectVisibility(
     if (blocked.success) {
       throw new VisibilityBlockedError(blocked.data.error, blocked.data.findings);
     }
-    const failure = z.object({ error: z.string().optional(), code: z.string().optional() }).safeParse(body);
+    const failure = z.object({ error: z.optional(z.string()), code: z.optional(z.string()) }).safeParse(body);
     throw new RequestError(
       (failure.success ? failure.data.error : undefined) ?? 'Visibility could not be updated.',
       response.status,
@@ -136,7 +138,7 @@ export async function renameProject(projectId: string, name: string): Promise<{ 
   );
 }
 
-const copySchema = z.object({ projectId: z.string(), initialId: z.string(), fullName: z.string().nullable() });
+const copySchema = z.object({ projectId: z.string(), initialId: z.string(), fullName: z.nullable(z.string()) });
 
 /**
  * Copies a project, with its whole history, into the account the person is working in now.
@@ -154,8 +156,8 @@ const deletionPreviewSchema = z.object({
   sites: z.array(z.string()),
   workers: z.array(z.string()),
   resources: z.array(deletionResourceSchema),
-  kept: z.array(deletionResourceSchema.extend({ reason: z.string() })),
-  repository: z.string().nullable(),
+  kept: z.array(z.extend(deletionResourceSchema, { reason: z.string() })),
+  repository: z.nullable(z.string()),
 });
 export type ProjectDeletionPreview = z.infer<typeof deletionPreviewSchema>;
 

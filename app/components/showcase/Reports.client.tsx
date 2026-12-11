@@ -1,45 +1,45 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
+import { lazyToast } from '~/lib/lazy-toast';
 import { getJson, messageOf, postJson } from '~/lib/json-request';
 import { REPORT_REASON_LABELS, REPORT_REASONS, timeAgo } from '~/lib/showcase';
 
 const itemSchema = z.object({
   postId: z.string(),
-  commentId: z.string().nullable(),
+  commentId: z.nullable(z.string()),
   reports: z.array(
     z.object({
       id: z.string(),
       reason: z.enum(REPORT_REASONS),
-      note: z.string().nullable(),
+      note: z.nullable(z.string()),
       automatic: z.boolean(),
       createdAt: z.number(),
     }),
   ),
   post: z.object({
     title: z.string(),
-    path: z.string().nullable(),
+    path: z.nullable(z.string()),
     siteUrl: z.string(),
     status: z.string(),
-    hiddenReason: z.string().nullable(),
-    caption: z.string().nullable(),
-    screenshotUrl: z.string().nullable(),
+    hiddenReason: z.nullable(z.string()),
+    caption: z.nullable(z.string()),
+    screenshotUrl: z.nullable(z.string()),
     author: z.object({
       id: z.string(),
-      username: z.string().nullable(),
+      username: z.nullable(z.string()),
       name: z.string(),
       email: z.string(),
       paused: z.boolean(),
     }),
   }),
-  comment: z
-    .object({
+  comment: z.nullable(
+    z.object({
       body: z.string(),
       status: z.string(),
-      author: z.object({ username: z.string().nullable(), name: z.string() }),
-    })
-    .nullable(),
+      author: z.object({ username: z.nullable(z.string()), name: z.string() }),
+    }),
+  ),
 });
 type ReportedItem = z.infer<typeof itemSchema>;
 
@@ -67,10 +67,12 @@ export function Reports() {
     setBusy(key);
     postJson('/api/showcase/reports/decide', { postId: item.postId, commentId: item.commentId, decision }, z.unknown())
       .then(() => {
-        toast.success(decision === 'dismiss' ? 'Dismissed.' : decision === 'remove' ? 'Taken down.' : 'Page paused.');
+        lazyToast.success(
+          decision === 'dismiss' ? 'Dismissed.' : decision === 'remove' ? 'Taken down.' : 'Page paused.',
+        );
         setAttempt((count) => count + 1);
       })
-      .catch((cause) => toast.error(messageOf(cause, 'That didn’t go through.')))
+      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t go through.')))
       .finally(() => setBusy(null));
   };
 

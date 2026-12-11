@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { Button } from '@ui/Button';
 import { TextInput } from '@ui/TextInput';
@@ -19,9 +19,14 @@ import {
   pageHasParam,
 } from '~/lib/sign-in-account-notice';
 import { CloudflareConnectLegalNotice } from '~/components/CloudflareConnectLegalNotice';
-import { ReauthenticatePrompt } from '~/components/settings/ReauthenticatePrompt';
-import { ChooseUsernamePrompt } from '~/components/settings/UsernameForm';
 import { classNames } from '~/utils/classNames';
+
+const ReauthenticatePrompt = lazy(() =>
+  import('~/components/settings/ReauthenticatePrompt').then((module) => ({ default: module.ReauthenticatePrompt })),
+);
+const ChooseUsernamePrompt = lazy(() =>
+  import('~/components/settings/UsernameForm').then((module) => ({ default: module.ChooseUsernamePrompt })),
+);
 
 /**
  * What someone sees when a page needs them signed in, or signed in with somewhere to build. Signed out, they
@@ -57,7 +62,9 @@ export function SignInPrompt({
     return (
       <PromptCard title="Where should your apps live?" showBrand={showBrand}>
         <ChooseSpace initialError={initialError} returnTo={returnTo} />
-        <ChooseUsernamePrompt />
+        <Suspense fallback={null}>
+          <ChooseUsernamePrompt />
+        </Suspense>
       </PromptCard>
     );
   }
@@ -336,12 +343,14 @@ function ChooseSpace({ initialError = null, returnTo }: { initialError?: string 
         </p>
       ) : null}
       {reauthenticateReason ? (
-        <ReauthenticatePrompt
-          className="text-sm text-content-secondary"
-          reason={reauthenticateReason}
-          next="come back here and choose again"
-          onError={setError}
-        />
+        <Suspense fallback={null}>
+          <ReauthenticatePrompt
+            className="text-sm text-content-secondary"
+            reason={reauthenticateReason}
+            next="come back here and choose again"
+            onError={setError}
+          />
+        </Suspense>
       ) : null}
       <SpaceChoice
         title="In your own Cloudflare account"

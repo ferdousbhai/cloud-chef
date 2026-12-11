@@ -1,4 +1,4 @@
-import { ExitIcon, PersonIcon } from '@radix-ui/react-icons';
+import { ExitIcon, PersonIcon } from '~/components/ui/inline-icons';
 import { authClient } from '~/lib/auth-client';
 import { logOut } from '~/lib/account-actions.client';
 import { Button } from '@ui/Button';

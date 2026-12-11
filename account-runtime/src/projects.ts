@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import {
   accountRuntimeConnectionIdentity,
   type AccountRuntimeConnectionEnv,
@@ -204,8 +204,8 @@ export async function accountProjectUploadAction(args: {
 }
 
 const importSchema = z.strictObject({
-  url: z.string().min(1).max(2_048),
-  name: z.string().trim().max(80).optional(),
+  url: z.string().check(z.minLength(1), z.maxLength(2_048)),
+  name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
 });
 
 /** `POST /v1/projects/import`: one-time GitHub import into Artifacts, then ProjectBuilder. */
@@ -288,12 +288,12 @@ export async function accountProjectImportAction(args: {
 }
 
 const copySchema = z.strictObject({
-  name: z.string().trim().min(1).max(80),
-  copiedFrom: z.string().uuid(),
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
+  copiedFrom: z.uuid(),
   source: z.strictObject({
     url: z.url({ protocol: /^https$/ }),
-    authorization: z.string().min(1).max(4_096),
-    branch: z.string().min(1).max(256),
+    authorization: z.string().check(z.minLength(1), z.maxLength(4_096)),
+    branch: z.string().check(z.minLength(1), z.maxLength(256)),
   }),
 });
 
@@ -350,7 +350,7 @@ export async function accountProjectCopyAction(args: {
   }
 }
 
-const readAccessSchema = z.strictObject({ orgProjectId: z.string().uuid() });
+const readAccessSchema = z.strictObject({ orgProjectId: z.uuid() });
 
 /** `POST /v1/projects/read-access`: temporary read-only fork + token for copying a project. */
 export async function accountProjectReadAccessAction(args: {
@@ -399,7 +399,7 @@ export async function accountProjectReadAccessAction(args: {
   }
 }
 
-const revokeReadAccessSchema = z.strictObject({ orgProjectId: z.string().uuid(), tokenId: z.string().uuid() });
+const revokeReadAccessSchema = z.strictObject({ orgProjectId: z.uuid(), tokenId: z.uuid() });
 
 /** `POST /v1/read-access/revoke` */
 export async function accountRevokeReadAccessAction(args: {
@@ -424,7 +424,7 @@ export async function accountRevokeReadAccessAction(args: {
   }
 }
 
-const deleteRepositorySchema = z.strictObject({ orgProjectId: z.string().uuid() });
+const deleteRepositorySchema = z.strictObject({ orgProjectId: z.uuid() });
 
 /** `POST /v1/projects/delete-repository` */
 export async function accountDeleteProjectRepositoryAction(args: {
@@ -454,13 +454,13 @@ export async function accountDeleteProjectRepositoryAction(args: {
 }
 
 const rewriteMainSchema = z.strictObject({
-  orgProjectId: z.string().uuid(),
-  branch: z
-    .string()
-    .regex(/^[A-Za-z0-9._/-]{1,255}$/)
-    .refine((branch) => branch !== MAIN_BRANCH && !branch.includes('..')),
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  expected: z.string().regex(/^[0-9a-f]{40}$/),
+  orgProjectId: z.uuid(),
+  branch: z.string().check(
+    z.regex(/^[A-Za-z0-9._/-]{1,255}$/),
+    z.refine((branch) => branch !== MAIN_BRANCH && !branch.includes('..')),
+  ),
+  commit: z.string().check(z.regex(/^[0-9a-f]{40}$/)),
+  expected: z.string().check(z.regex(/^[0-9a-f]{40}$/)),
 });
 
 /** `POST /v1/projects/rewrite-main` */
@@ -550,9 +550,9 @@ export async function accountRewriteMainAction(args: {
 }
 
 const deployRetrySchema = z.object({
-  orgProjectId: z.string().uuid(),
-  deploymentId: z.string().uuid(),
-  toWantedWorker: z.literal(true).optional(),
+  orgProjectId: z.uuid(),
+  deploymentId: z.uuid(),
+  toWantedWorker: z.optional(z.literal(true)),
 });
 
 /** `POST /v1/projects/deploy`: retry a failed deploy or redeploy to the config's Worker name. */
@@ -609,7 +609,7 @@ export async function accountProjectArchiveAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.string().uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
+  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
     return jsonError('Name one project and a commit.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
@@ -654,7 +654,7 @@ export async function accountProjectCommitsAction(args: {
   scopedProjectId?: string;
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
-  if (!z.string().uuid().safeParse(orgProjectId).success) {
+  if (!z.uuid().safeParse(orgProjectId).success) {
     return jsonError('Name one project.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
@@ -698,7 +698,7 @@ export async function accountProjectTreeAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.string().uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
+  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
     return jsonError('Name one project and a commit.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
@@ -754,7 +754,7 @@ export async function accountProjectBlobAction(args: {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
   const path = args.url.searchParams.get('path') ?? '';
-  if (!z.string().uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref) || !path || path.length > 1_024) {
+  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref) || !path || path.length > 1_024) {
     return jsonError('Name a project, a commit, and a file path.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
@@ -808,7 +808,7 @@ export async function accountProjectSafetyScanAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.string().uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
+  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
     return jsonError('Name one project and a ref.', 400);
   }
   try {
@@ -837,8 +837,8 @@ export async function accountProjectSafetyScanAction(args: {
 }
 
 const restoreSchema = z.object({
-  orgProjectId: z.string().uuid(),
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
+  orgProjectId: z.uuid(),
+  commit: z.string().check(z.regex(/^[0-9a-f]{40}$/)),
 });
 
 /**
@@ -910,19 +910,16 @@ export async function accountProjectRestoreAction(args: {
 }
 
 const aiEditStartSchema = z.object({
-  orgProjectId: z.string().uuid(),
-  prompt: z.string().trim().min(1).max(4_000),
+  orgProjectId: z.uuid(),
+  prompt: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
   provider: z.enum(['openrouter', 'google']),
-  apiKey: z.string().trim().min(8).max(512),
-  branch: z
-    .string()
-    .regex(/^edit\/[a-z0-9-]{4,40}$/)
-    .optional(),
+  apiKey: z.string().check(z.trim(), z.minLength(8), z.maxLength(512)),
+  branch: z.optional(z.string().check(z.regex(/^edit\/[a-z0-9-]{4,40}$/))),
 });
 
 const aiEditActionSchema = z.object({
-  orgProjectId: z.string().uuid(),
-  editId: z.string().uuid(),
+  orgProjectId: z.uuid(),
+  editId: z.uuid(),
 });
 
 /** `POST /v1/projects/ai-edit`: starts a Gemini 4 Neon preview edit using the caller's ephemeral browser-supplied key. */
@@ -977,10 +974,10 @@ export async function accountProjectAiEditStatusAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const editId = args.url.searchParams.get('editId');
-  if (!z.string().uuid().safeParse(orgProjectId).success) {
+  if (!z.uuid().safeParse(orgProjectId).success) {
     return jsonError('Name one project.', 400);
   }
-  if (editId && !z.string().uuid().safeParse(editId).success) {
+  if (editId && !z.uuid().safeParse(editId).success) {
     return jsonError('Invalid edit id.', 400);
   }
   try {

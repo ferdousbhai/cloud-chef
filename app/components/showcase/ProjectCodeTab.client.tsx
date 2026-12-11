@@ -9,7 +9,7 @@ import {
   DesktopIcon,
   DownloadIcon,
   FileTextIcon,
-} from '@radix-ui/react-icons';
+} from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
 import {

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { isCloudChefWorkerName } from '~/lib/.server/cloudflare/project-build-plan';
 import { CANONICAL_ORIGIN } from '~/lib/.server/public-origin';
@@ -20,55 +20,60 @@ import { projectPublished } from '~/lib/.server/showcase/jobs';
  * it claims a commit, reports each step, and asks for the account's Cloudflare authorization only while its claimed
  * deploy step runs. Every call re-checks that the person may edit the project in the connection the runtime runs for.
  */
-const COMMIT = z.string().regex(/^[0-9a-f]{40}$/);
-const BRANCH = z
-  .string()
-  .regex(/^[A-Za-z0-9._/-]{1,255}$/)
-  .refine((branch) => !branch.includes('..'));
-const DEPLOYMENT = z.string().uuid();
-const projectFields = { orgProjectId: z.string().uuid() };
+const COMMIT = z.string().check(z.regex(/^[0-9a-f]{40}$/));
+const BRANCH = z.string().check(
+  z.regex(/^[A-Za-z0-9._/-]{1,255}$/),
+  z.refine((branch) => !branch.includes('..')),
+);
+const DEPLOYMENT = z.uuid();
+const projectFields = { orgProjectId: z.uuid() };
 
 const claimSchema = z.strictObject({
   ...projectFields,
   branch: BRANCH,
   commit: COMMIT,
   /** For a head read earlier (on opening a project): when it was read, so a newer push's claim wins. */
-  headReadAt: z.number().int().positive().optional(),
+  headReadAt: z.optional(z.int().check(z.positive())),
   /** Whose push it is, when not the runtime's own person: whoever accepted a change someone offered. */
-  pushedBy: z.string().min(1).max(128).optional(),
+  pushedBy: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
   /** A change someone offered: a collaborator's publish, whoever's runtime builds it. */
-  asCollaborator: z.literal(true).optional(),
+  asCollaborator: z.optional(z.literal(true)),
 });
 const retrySchema = z.strictObject({
   ...projectFields,
   deploymentId: DEPLOYMENT,
   /** Deploy it again to the Worker its config names, which was taken, replacing what that Worker runs. */
-  toWantedWorker: z.literal(true).optional(),
+  toWantedWorker: z.optional(z.literal(true)),
 });
-const WORKER_NAME = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
+const WORKER_NAME = z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,62}$/));
 const reportSchema = z.strictObject({
   ...projectFields,
   deploymentId: DEPLOYMENT,
   state: z.enum(['building', 'deploying', 'succeeded', 'failed', 'not_deployable']),
-  failureStage: z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted']).optional(),
-  reason: z.string().max(1_000).optional(),
-  url: z.url({ protocol: /^https$/ }).optional(),
-  workerName: WORKER_NAME.optional(),
-  wantedWorkerName: WORKER_NAME.refine((name) => !isCloudChefWorkerName(name)).optional(),
-  step: z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing']).optional(),
+  failureStage: z.optional(z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted'])),
+  reason: z.optional(z.string().check(z.maxLength(1_000))),
+  url: z.optional(z.url({ protocol: /^https$/ })),
+  workerName: z.optional(WORKER_NAME),
+  wantedWorkerName: z.optional(
+    z.string().check(
+      z.regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+      z.refine((name) => !isCloudChefWorkerName(name)),
+    ),
+  ),
+  step: z.optional(z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing'])),
 });
 const credentialSchema = z.strictObject({
   ...projectFields,
   deploymentId: DEPLOYMENT,
-  forceRefresh: z.boolean().optional(),
+  forceRefresh: z.optional(z.boolean()),
   /** The runtime holds this publish to what the project's Worker already uses (a collaborator's publish). */
-  restricted: z.literal(true).optional(),
+  restricted: z.optional(z.literal(true)),
 });
 
 /** The project as a runtime may build and deploy it, or the refusal to answer. */
 async function openDeployableProject<T extends { orgProjectId: string }>(
   args: { request: Request; env: Env },
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
 ) {
   const opened = await openProject(args, schema);
   if (opened instanceof Response) {

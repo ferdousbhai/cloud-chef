@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { clearAuthSessionCookie } from '~/lib/.server/auth';
 import { requireRecentlyAuthenticatedSession } from '~/lib/.server/account-reauthentication';
 import { eraseControlPlaneAccount, OrganizationAdminRequiredError } from '~/lib/.server/cloudflare/account-deletion';
@@ -7,12 +7,10 @@ import { ACCOUNT_DELETION_CONFIRMATION } from '~/lib/account-data';
 import { deleteGoneMediaBestEffort } from '~/lib/.server/showcase/media';
 
 const MAX_ACCOUNT_DELETION_BYTES = 1024;
-const accountDeletionSchema = z
-  .object({
-    confirmation: z.literal(ACCOUNT_DELETION_CONFIRMATION),
-    acknowledgeCloudflareResourcesRetained: z.literal(true),
-  })
-  .strict();
+const accountDeletionSchema = z.strictObject({
+  confirmation: z.literal(ACCOUNT_DELETION_CONFIRMATION),
+  acknowledgeCloudflareResourcesRetained: z.literal(true),
+});
 
 export async function deleteAccountAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const session = await requireRecentlyAuthenticatedSession(

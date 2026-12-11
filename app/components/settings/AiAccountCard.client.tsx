@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { MagicWandIcon } from '@radix-ui/react-icons';
+import { MagicWandIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { TextInput } from '@ui/TextInput';
 import {

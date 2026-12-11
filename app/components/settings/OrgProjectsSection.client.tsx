@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { MenuItem } from '@ui/Menu';
@@ -20,10 +20,10 @@ export const orgProjectSchema = z.object({
   id: z.string(),
   name: z.string(),
   /** The project's Artifacts repository; null until the first person to open it has imported it. */
-  repo: z.string().nullable(),
+  repo: z.nullable(z.string()),
   createdFrom: z.enum(['github', 'zip', 'copy', 'push', 'chat']),
   /** The GitHub repository it was imported from, for an imported project. */
-  importRepoFullName: z.string().nullable(),
+  importRepoFullName: z.nullable(z.string()),
   access: z.array(z.object({ userId: z.string(), role: projectRoleSchema })),
 });
 const installStartedSchema = z.object({ installUrl: z.string() });

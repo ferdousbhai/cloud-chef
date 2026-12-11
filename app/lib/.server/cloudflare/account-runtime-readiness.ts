@@ -1,15 +1,13 @@
 import { ACCOUNT_RUNTIME_SERVICE } from '@cloudchef/account-runtime/protocol';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { readJsonBodyWithLimit } from '~/lib/bounded-body';
 
 const MAX_HEALTH_RESPONSE_BYTES = 1_024;
-const readinessResponseSchema = z
-  .object({
-    ok: z.literal(true),
-    service: z.literal(ACCOUNT_RUNTIME_SERVICE),
-    runtimeVersion: z.string(),
-  })
-  .strict();
+const readinessResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  service: z.literal(ACCOUNT_RUNTIME_SERVICE),
+  runtimeVersion: z.string(),
+});
 
 /** One readiness check against a deployed account runtime; the Workflow step provides durable retries. */
 export async function waitForAccountRuntimeReadiness(args: {

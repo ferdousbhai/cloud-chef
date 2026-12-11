@@ -12,7 +12,7 @@ import {
   ASK_ADMIN_TO_REAUTHORIZE_MESSAGE,
   REAUTHORIZE_CLOUDFLARE_MESSAGE,
 } from '~/components/CloudflareReauthorizePrompt';
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import { ProjectsHome, PUBLISHING_REFRESH_MS } from './ProjectsHome.client';
 
 const personal: WorkspaceContext = {
@@ -176,6 +176,9 @@ async function menuChoices(trigger: HTMLButtonElement | null): Promise<string[]>
   await act(async () => {
     trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
   });
+  await vi.waitFor(() => {
+    expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
+  });
   return [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent ?? '');
 }
 
@@ -327,7 +330,7 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).toContain('Updating…');
     expect(card('Storefront').textContent).toContain('Open site');
 
-    const announced = vi.spyOn(toast, 'success');
+    const announced = vi.spyOn(lazyToast, 'success');
     teamProjects = [{ ...uploaded({ state: 'succeeded' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 2);

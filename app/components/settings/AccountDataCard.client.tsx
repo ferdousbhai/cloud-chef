@@ -10,18 +10,18 @@ import { forgetReauthenticatingUser, reauthenticationSwitchedAccount } from '~/l
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { errorFeedback, FeedbackLine } from './Feedback';
 import { SettingsCard } from './SettingsLayout';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { postJson, RequestError } from '~/lib/json-request';
 import { saveBlob } from '~/lib/save-blob';
 
 /** What erasing the account reports about what it could not do itself. */
 const accountDeletionSchema = z.looseObject({
-  cloudflareAuthorizationRevoked: z.boolean().nullable().optional().catch(undefined),
-  cloudflareAuthorizationsKept: z
-    .array(z.object({ teams: z.array(z.string()), someoneElsesOwnSpace: z.boolean() }))
-    .optional()
-    .catch(undefined),
-  workspacesLeftIn: z.array(z.string()).optional().catch(undefined),
+  cloudflareAuthorizationRevoked: z.catch(z.optional(z.nullable(z.boolean())), undefined),
+  cloudflareAuthorizationsKept: z.catch(
+    z.optional(z.array(z.object({ teams: z.array(z.string()), someoneElsesOwnSpace: z.boolean() }))),
+    undefined,
+  ),
+  workspacesLeftIn: z.catch(z.optional(z.array(z.string())), undefined),
 });
 
 const CLOUDFLARE_OAUTH_AUTHORIZATIONS_URL = 'https://dash.cloudflare.com/?to=/profile/access-management/authorization';
@@ -391,9 +391,9 @@ function builders(account: KeptAuthorization): number {
 }
 
 const accountExportPayloadSchema = z.looseObject({
-  code: z.string().optional().catch(undefined),
-  error: z.string().optional().catch(undefined),
-  unavailableSections: z.array(z.string()).optional().catch(undefined),
+  code: z.catch(z.optional(z.string()), undefined),
+  error: z.catch(z.optional(z.string()), undefined),
+  unavailableSections: z.catch(z.optional(z.array(z.string())), undefined),
 });
 
 function parseExportPayload(exportDocument: string) {

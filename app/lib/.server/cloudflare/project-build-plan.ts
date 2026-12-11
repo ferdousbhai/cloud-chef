@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * How CloudChef builds and deploys a commit of a project, worked out from the commit's own files in the Worker
@@ -54,8 +54,8 @@ const CF_CONFIG_FILES = [
 ] as const;
 
 const packageSchema = z.looseObject({
-  packageManager: z.string().optional().catch(undefined),
-  scripts: z.record(z.string(), z.string()).optional().catch(undefined),
+  packageManager: z.catch(z.optional(z.string()), undefined),
+  scripts: z.catch(z.optional(z.record(z.string(), z.string())), undefined),
 });
 
 /**

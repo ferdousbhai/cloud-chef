@@ -7,7 +7,7 @@ import {
   Link2Icon,
   Pencil1Icon,
   TrashIcon,
-} from '@radix-ui/react-icons';
+} from '~/components/ui/inline-icons';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import {
   builtVersionLines,
   CF_BUILD_OUTPUT_VERSIONS,
@@ -89,20 +89,20 @@ const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The parts of a built Worker's settings CloudChef reads; the rest goes to `cf` as the build wrote it. */
 const builtWorkerSchema = z.looseObject({
-  name: z.string().optional(),
-  domains: z.array(z.unknown()).optional(),
-  triggers: z.array(z.looseObject({ type: z.string() })).optional(),
-  env: z
-    .record(
+  name: z.optional(z.string()),
+  domains: z.optional(z.array(z.unknown())),
+  triggers: z.optional(z.array(z.looseObject({ type: z.string() }))),
+  env: z.optional(
+    z.record(
       z.string(),
       z.looseObject({
         type: z.string(),
-        id: z.string().optional(),
-        name: z.string().optional(),
-        worker: z.string().optional(),
+        id: z.optional(z.string()),
+        name: z.optional(z.string()),
+        worker: z.optional(z.string()),
       }),
-    )
-    .optional(),
+    ),
+  ),
 });
 type BuiltWorkerConfig = z.infer<typeof builtWorkerSchema>;
 /** A Worker's settings as `cf` reads them from Build Output: the build's own, or the ones CloudChef writes an app. */
@@ -253,12 +253,12 @@ export function cfPublishArgs(kind: 'production' | 'preview', alias: string, pro
     : `workers versions create --prebuilt --preview-alias ${shellQuote(alias)}`;
 }
 
-const subdomainSchema = z.object({ result: z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) }) });
+const subdomainSchema = z.object({ result: z.object({ subdomain: z.string().check(z.regex(/^[a-z0-9-]+$/)) }) });
 const workerSubdomainSchema = z.object({ result: z.object({ enabled: z.boolean() }) });
-const domainsSchema = z.object({ result: z.array(z.looseObject({ hostname: z.string().min(1) })) });
+const domainsSchema = z.object({ result: z.array(z.looseObject({ hostname: z.string().check(z.minLength(1)) })) });
 const versionSchema = z.looseObject({
-  metadata: z.looseObject({ has_preview: z.boolean().optional() }).optional(),
-  annotations: z.record(z.string(), z.unknown()).optional(),
+  metadata: z.optional(z.looseObject({ has_preview: z.optional(z.boolean()) })),
+  annotations: z.optional(z.record(z.string(), z.unknown())),
 });
 /** Newest first, as Cloudflare lists them. */
 const versionsSchema = z.object({

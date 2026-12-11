@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * What may go to Cloudflare's API, with the account's authorization, while CloudChef deploys a project it deploys
@@ -156,49 +156,49 @@ const NAMED_FIELDS = ['script_name', 'service', 'bucket_name', 'workflow_name', 
 
 const bindingSchema = z.looseObject({
   type: z.string(),
-  name: z.string().optional(),
-  script_name: z.string().optional(),
-  service: z.string().optional(),
-  bucket_name: z.string().optional(),
-  workflow_name: z.string().optional(),
-  queue_name: z.string().optional(),
-  namespace_id: z.string().optional(),
-  id: z.string().optional(),
-  database_id: z.string().optional(),
-  class_name: z.string().optional(),
-  dataset: z.string().optional(),
-  index_name: z.string().optional(),
-  pipeline: z.string().optional(),
+  name: z.optional(z.string()),
+  script_name: z.optional(z.string()),
+  service: z.optional(z.string()),
+  bucket_name: z.optional(z.string()),
+  workflow_name: z.optional(z.string()),
+  queue_name: z.optional(z.string()),
+  namespace_id: z.optional(z.string()),
+  id: z.optional(z.string()),
+  database_id: z.optional(z.string()),
+  class_name: z.optional(z.string()),
+  dataset: z.optional(z.string()),
+  index_name: z.optional(z.string()),
+  pipeline: z.optional(z.string()),
 });
 
-const consumersSchema = z.array(z.looseObject({ service: z.string().optional() })).optional();
-const transfersSchema = z.array(z.looseObject({ from_script: z.string().optional() })).optional();
+const consumersSchema = z.optional(z.array(z.looseObject({ service: z.optional(z.string()) })));
+const transfersSchema = z.optional(z.array(z.looseObject({ from_script: z.optional(z.string()) })));
 const migrationSchema = z.looseObject({ transferred_classes: transfersSchema });
 /**
  * What a Worker declares of its own classes, which is how `cf` (and a Wrangler config with `exports`) makes its
  * Durable Objects and Workflows: a Workflow by its name in the account, a Durable Object that may be taken over from
  * another Worker.
  */
-const exportsSchema = z
-  .record(
+const exportsSchema = z.optional(
+  z.record(
     z.string(),
     z.looseObject({
-      name: z.string().optional(),
-      state: z.string().optional(),
-      transferFrom: z.string().optional(),
-      transfer_from: z.string().optional(),
+      name: z.optional(z.string()),
+      state: z.optional(z.string()),
+      transferFrom: z.optional(z.string()),
+      transfer_from: z.optional(z.string()),
     }),
-  )
-  .optional();
+  ),
+);
 
 /** The parts of a Worker upload's `metadata` or `settings` that could reach beyond the Worker itself. */
 export const workerSettingsSchema = z.looseObject({
-  bindings: z.array(bindingSchema).optional(),
+  bindings: z.optional(z.array(bindingSchema)),
   tail_consumers: consumersSchema,
   streaming_tail_consumers: consumersSchema,
-  migrations: z
-    .union([migrationSchema.extend({ steps: z.array(migrationSchema).optional() }), z.array(migrationSchema)])
-    .optional(),
+  migrations: z.optional(
+    z.union([z.extend(migrationSchema, { steps: z.optional(z.array(migrationSchema)) }), z.array(migrationSchema)]),
+  ),
   exports: exportsSchema,
 });
 

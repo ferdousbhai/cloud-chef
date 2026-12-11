@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouterState } from '@tanstack/react-router';
-import { ArrowLeftIcon, AvatarIcon, IdCardIcon, LockClosedIcon } from '@radix-ui/react-icons';
+import { ArrowLeftIcon, AvatarIcon, IdCardIcon, LockClosedIcon } from '~/components/ui/inline-icons';
 import { ProfileCard } from '~/components/settings/ProfileCard';
 import { AppearanceCard } from '~/components/settings/AppearanceCard';
-import { Toaster } from '~/components/ui/Toaster';
+import { LazyToaster } from '~/components/ui/LazyToaster';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
 import { CloudflareCard } from '~/components/settings/CloudflareCard.client';
@@ -158,7 +158,7 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
         </div>
       </div>
       <TrustFooter className="mt-4" />
-      <Toaster />
+      <LazyToaster />
     </div>
   );
 }

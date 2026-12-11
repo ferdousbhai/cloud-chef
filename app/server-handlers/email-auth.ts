@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import {
   CloudflareAccountHoldsEmailError,
@@ -26,11 +26,11 @@ const EMAIL_SIGN_IN_PATH = '/sign-in/email';
 export const SENDER = { email: 'noreply@cloudchef.build', name: 'CloudChef' };
 
 const startSchema = z.strictObject({
-  email: z.email().max(254),
-  callbackURL: z.string().max(2_048).optional(),
+  email: z.email().check(z.maxLength(254)),
+  callbackURL: z.optional(z.string().check(z.maxLength(2_048))),
 });
-const describeSchema = z.strictObject({ token: z.string().min(32).max(128) });
-const completeSchema = describeSchema.extend({ separateAccount: z.boolean().optional() });
+const describeSchema = z.strictObject({ token: z.string().check(z.minLength(32), z.maxLength(128)) });
+const completeSchema = z.extend(describeSchema, { separateAccount: z.optional(z.boolean()) });
 
 export async function startEmailSignInAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   if (!hasSameOrigin(request)) {

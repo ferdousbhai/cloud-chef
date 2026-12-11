@@ -94,4 +94,36 @@ describe('a session that could not be checked', () => {
     expect(seen.at(-1)).toEqual({ email: 'sam@acme.com', error: null, isPending: false });
     await act(async () => root.unmount());
   });
+
+  test('reuses a recently loaded session across mounts until refreshed', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        session: { id: 's', userId: 'u', expiresAt: 2, createdAt: 1 },
+        user: { id: 'u', name: 'Sam', email: 'sam@acme.com', image: null, username: 'sam' },
+        context: null,
+        contexts: [],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    function Probe() {
+      authClient.useSession();
+      return null;
+    }
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const first = createRoot(document.createElement('div'));
+    await act(async () => first.render(createElement(Probe)));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const second = createRoot(document.createElement('div'));
+    await act(async () => second.render(createElement(Probe)));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => refreshSession());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      first.unmount();
+      second.unmount();
+    });
+  });
 });

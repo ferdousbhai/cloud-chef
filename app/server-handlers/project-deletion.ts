@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
@@ -33,8 +33,8 @@ export type DeleteProjectRepository = (args: {
   project: Project;
 }) => Promise<void>;
 
-const previewSchema = z.strictObject({ projectId: z.string().uuid() });
-const deleteSchema = z.strictObject({ projectId: z.string().uuid(), confirm: z.string().max(200) });
+const previewSchema = z.strictObject({ projectId: z.uuid() });
+const deleteSchema = z.strictObject({ projectId: z.uuid(), confirm: z.string().check(z.maxLength(200)) });
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -171,7 +171,7 @@ const deleteRepositoryThroughRuntime: DeleteProjectRepository = async ({ request
   await answer.body?.cancel();
 };
 
-const deletableSchema = z.object({ orgProjectId: z.string().uuid() }).strict();
+const deletableSchema = z.strictObject({ orgProjectId: z.uuid() });
 
 /**
  * A runtime asking, before it deletes a project's repository, whether its person may delete the project (its owner,

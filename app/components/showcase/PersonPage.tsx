@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
-import { EyeNoneIcon, EyeOpenIcon } from '@radix-ui/react-icons';
+import { EyeNoneIcon, EyeOpenIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';

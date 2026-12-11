@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { loadOpenThreads } from '~/lib/showcase-api';
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import {
   CopyIcon,
   CounterClockwiseClockIcon,
@@ -16,7 +15,7 @@ import {
   PlusIcon,
   TrashIcon,
   UploadIcon,
-} from '@radix-ui/react-icons';
+} from '~/components/ui/inline-icons';
 import { Button, buttonClassNames } from '@ui/Button';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
@@ -233,7 +232,7 @@ export const PUBLISHING_REFRESH_MS = 5_000;
 
 function download(projectId: string, name: string) {
   downloadProjectArchive(projectId, archiveName(name)).catch((error) =>
-    toast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.')),
+    lazyToast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.')),
   );
 }
 
@@ -354,14 +353,14 @@ async function changeVisibilityOf(
 ): Promise<ProjectVisibility | null> {
   try {
     const changed = await setProjectVisibility(project.id, visibility);
-    toast.success(
+    lazyToast.success(
       changed === 'public'
         ? `${project.name} is public. It goes on your page the next time it’s published.`
         : `${project.name} is private again, and off your page.`,
     );
     return changed;
   } catch (error) {
-    toast.error(
+    lazyToast.error(
       messageOf(error, `${project.name} could not be made ${visibility === 'public' ? 'public' : 'private'}.`),
     );
     return null;
@@ -376,7 +375,6 @@ type ConnectionProjects = {
   retry: (project: TeamProject, deploymentId: string, options?: { toWantedWorker?: true }) => Promise<void>;
   changeVisibility: (project: TeamProject, visibility: ProjectVisibility) => Promise<void>;
   forget: (project: TeamProject) => void;
-  openThreads: Record<string, number>;
 };
 
 function useConnectionProjects(
@@ -408,19 +406,6 @@ function useConnectionProjects(
       });
     return () => controller.abort();
   }, [orgId, attempt]);
-
-  const [openThreads, setOpenThreads] = useState<Record<string, number>>({});
-  const publicIds = (projects ?? [])
-    .filter((project) => project.visibility === 'public')
-    .map((project) => project.id)
-    .join(',');
-  useEffect(() => {
-    const controller = new AbortController();
-    loadOpenThreads(publicIds ? publicIds.split(',') : [], controller.signal)
-      .then(setOpenThreads)
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [publicIds]);
 
   const publishing = projects?.some((project) => deployInProgress(project.deployment?.state));
   useEffect(() => {
@@ -462,7 +447,7 @@ function useConnectionProjects(
           ) ?? null,
       );
     } catch (error) {
-      toast.error(messageOf(error, `${project.name} could not be published again. Try again.`));
+      lazyToast.error(messageOf(error, `${project.name} could not be published again. Try again.`));
     } finally {
       setRetrying(null);
     }
@@ -492,7 +477,6 @@ function useConnectionProjects(
     retry,
     changeVisibility,
     forget,
-    openThreads,
   };
 }
 
@@ -613,8 +597,8 @@ function ConnectionProjectCard({
       }
       deploy={deploy}
       openThreads={
-        project.fullName && connection.openThreads[project.id]
-          ? { count: connection.openThreads[project.id], href: `/${project.fullName}#comments` }
+        project.fullName && project.openThreadCount
+          ? { count: project.openThreadCount, href: `/${project.fullName}#comments` }
           : null
       }
       primary={primary}
@@ -872,11 +856,11 @@ function announceFinishedPublishes(
     }
     const siteUrl = project.siteUrl;
     if (now.state === 'succeeded') {
-      toast.success(`${project.name} is live.`, {
+      lazyToast.success(`${project.name} is live.`, {
         action: siteUrl ? { label: 'Open site', onClick: () => window.open(siteUrl, '_blank', 'noopener') } : undefined,
       });
     } else if (now.state === 'failed') {
-      toast.error(`${project.name} didn’t publish.`, {
+      lazyToast.error(`${project.name} didn’t publish.`, {
         action: {
           label: 'Show what happened',
           onClick: () =>

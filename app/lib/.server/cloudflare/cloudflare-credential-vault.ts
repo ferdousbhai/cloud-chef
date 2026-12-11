@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { base64ToBytes, bytesToBase64 } from '~/lib/hex-digest';
 import { CREDENTIAL_UNREFERENCED } from './cloudflare-connection-repository';
 const AES_GCM_IV_BYTES = 12;
@@ -394,16 +394,16 @@ type OAuthCredential = {
 
 const storedOAuthCredentialSchema = z.object({
   version: z.literal(1),
-  accessToken: z.string().min(1),
-  refreshToken: z.string().min(1),
-  expiresAt: z.number().finite(),
-}) satisfies z.ZodType<OAuthCredential>;
+  accessToken: z.string().check(z.minLength(1)),
+  refreshToken: z.string().check(z.minLength(1)),
+  expiresAt: z.number(),
+}) satisfies z.ZodMiniType<OAuthCredential>;
 
 /** Cloudflare's refresh response: decoded leniently so the explicit checks below own every message. */
 const refreshedTokenSchema = z.looseObject({
-  access_token: z.string().optional().catch(undefined),
-  refresh_token: z.string().optional().catch(undefined),
-  expires_in: z.number().optional().catch(undefined),
+  access_token: z.catch(z.optional(z.string()), undefined),
+  refresh_token: z.catch(z.optional(z.string()), undefined),
+  expires_in: z.catch(z.optional(z.number()), undefined),
 });
 
 export function parseStoredOAuthCredential(value: string): OAuthCredential {

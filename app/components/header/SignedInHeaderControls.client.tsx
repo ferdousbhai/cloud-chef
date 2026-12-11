@@ -1,4 +1,4 @@
-import { BellIcon, ExitIcon, GearIcon, PersonIcon, RocketIcon } from '@radix-ui/react-icons';
+import { BellIcon, ExitIcon, GearIcon, PersonIcon, RocketIcon } from '~/components/ui/inline-icons';
 import { useNavigate } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 import { Menu as MenuComponent, MenuItem as MenuItemComponent, MenuSeparator } from '@ui/Menu';

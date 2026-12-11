@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import {
   CloudflareAccountHoldsEmailError,
@@ -38,18 +38,18 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
 const startSchema = z.strictObject({
-  callbackURL: z.string().max(2_048).optional(),
-  separateAccount: z.boolean().optional(),
+  callbackURL: z.optional(z.string().check(z.maxLength(2_048))),
+  separateAccount: z.optional(z.boolean()),
 });
-const tokenSchema = z.looseObject({ access_token: z.string().min(1) });
+const tokenSchema = z.looseObject({ access_token: z.string().check(z.minLength(1)) });
 /** The OpenID userinfo claims CloudChef reads. `hd` is the Workspace domain, absent for gmail.com. */
 export const googleUserinfoSchema = z.looseObject({
-  sub: z.string().min(1),
+  sub: z.string().check(z.minLength(1)),
   email: z.email(),
   email_verified: z.boolean(),
-  name: z.string().optional(),
-  picture: z.url().optional(),
-  hd: z.string().optional(),
+  name: z.optional(z.string()),
+  picture: z.optional(z.url()),
+  hd: z.optional(z.string()),
 });
 
 export async function startGoogleSignInAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
@@ -178,7 +178,7 @@ export async function completeGoogleSignInAction({ request, env }: { request: Re
     if (error instanceof IdentityConflictError) {
       return Response.json({ error: error.message }, { status: 409 });
     }
-    if (error instanceof z.ZodError) {
+    if (error instanceof z.core.$ZodError) {
       return Response.json({ error: 'Google returned an unexpected response.' }, { status: 502 });
     }
     return signInFailed();

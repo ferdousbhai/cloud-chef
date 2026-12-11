@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Cross2Icon } from '@radix-ui/react-icons';
+import { Cross2Icon } from '~/components/ui/inline-icons';
 import { Spinner } from '@ui/Spinner';
 import { RequestError } from '~/lib/json-request';
 import { forgetWaitingCopy, loadWaitingCopies, makeWaitingCopy } from '~/lib/showcase-api';

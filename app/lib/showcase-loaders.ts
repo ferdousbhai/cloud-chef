@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
-import { findPerson, findPostByAddress, listPersonPosts } from '~/lib/cloudflare/data/posts.server';
+import { findPersonPage, findPostByAddress } from '~/lib/cloudflare/data/posts.server';
 import type { PostView, PublicPerson, ShowcaseCursor } from '~/lib/showcase';
 
 /**
@@ -29,11 +29,7 @@ export const loadPersonPage = createServerFn({ method: 'GET' })
     if (!db || !USERNAME.test(username)) {
       return null;
     }
-    const [person, page] = await Promise.all([findPerson(db, username), listPersonPosts(db, username)]);
-    if (!person) {
-      return null;
-    }
-    return { person, ...page };
+    return findPersonPage(db, username);
   });
 
 export type PostPageData = {

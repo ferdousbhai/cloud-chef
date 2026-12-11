@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ClientHeader, ClientHomepage } from '~/components/ClientRouteComponents';
+import { ClientHomepage } from '~/components/ClientRouteComponents';
+import { Header } from '~/components/header/Header';
 import { createSocialPageHead } from '~/lib/social-meta';
 import { TrustFooter } from '~/components/trust/TrustLinks';
 
@@ -18,7 +19,7 @@ export const Route = createFileRoute('/')({
 function Index() {
   return (
     <div className="flex min-h-full flex-col bg-bolt-elements-background-depth-1">
-      <ClientHeader />
+      <Header />
       <ClientHomepage />
       <TrustFooter />
     </div>

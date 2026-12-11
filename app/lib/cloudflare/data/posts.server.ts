@@ -173,12 +173,19 @@ function followCount(self: 'followee_id' | 'follower_id', other: 'followee_id' |
     WHERE follows.${self} = ${alias}.id AND ${hasPublicPage('counted')})`;
 }
 
-/**
- * A person's public page: who they are, their counts, and their newest visible posts. Null without such a person, or
- * while they have no post anyone may see.
- */
-export async function findPerson(db: D1Database, username: string): Promise<PublicPerson | null> {
-  const row = await db
+type PersonRow = {
+  id: string;
+  username: string;
+  name: string;
+  image: string | null;
+  bio: string | null;
+  followers: number;
+  following: number;
+  posts: number;
+};
+
+function personStatement(db: D1Database, username: string): D1PreparedStatement {
+  return db
     .prepare(
       `SELECT people.id, people.username, people.name, people.image, people.bio,
          ${followCount('followee_id', 'follower_id', 'people')} AS followers,
@@ -186,20 +193,10 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
          (SELECT COUNT(*) FROM ${POST_FROM} WHERE posts.author_id = people.id AND ${PUBLIC}) AS posts
        FROM "user" AS people WHERE people.username = ?1 AND ${hasPublicPage('people')}`,
     )
-    .bind(username)
-    .first<{
-      id: string;
-      username: string;
-      name: string;
-      image: string | null;
-      bio: string | null;
-      followers: number;
-      following: number;
-      posts: number;
-    }>();
-  if (!row) {
-    return null;
-  }
+    .bind(username);
+}
+
+function toPublicPerson(row: PersonRow): PublicPerson {
   return {
     username: row.username,
     name: row.name,
@@ -211,23 +208,91 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
   };
 }
 
+function personPostsStatement(db: D1Database, username: string, cursor?: ShowcaseCursor | null): D1PreparedStatement {
+  const [shownAt, id] = cursorValues(cursor);
+  return db
+    .prepare(
+      `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
+       WHERE authors.username = ?1 AND ${PUBLIC} AND ${beforeCursor('?2', '?3')}
+       ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?4`,
+    )
+    .bind(username, shownAt, id, PAGE_SIZE);
+}
+
+/**
+ * A person's public page: who they are, their counts, and their newest visible posts. Null without such a person, or
+ * while they have no post anyone may see.
+ */
+export async function findPerson(db: D1Database, username: string): Promise<PublicPerson | null> {
+  const row = await personStatement(db, username).first<PersonRow>();
+  return row ? toPublicPerson(row) : null;
+}
+
 /** A person's visible posts, newest first, a page at a time. */
 export async function listPersonPosts(
   db: D1Database,
   username: string,
   cursor?: ShowcaseCursor | null,
 ): Promise<{ posts: PostView[]; next: ShowcaseCursor | null }> {
-  const [shownAt, id] = cursorValues(cursor);
-  const { results } = await db
-    .prepare(
-      `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
-       WHERE authors.username = ?1 AND ${PUBLIC} AND ${beforeCursor('?2', '?3')}
-       ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?4`,
-    )
-    .bind(username, shownAt, id, PAGE_SIZE)
-    .all<PostRow>();
+  const { results } = await personPostsStatement(db, username, cursor).all<PostRow>();
   return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
 }
+
+/** A person's public profile and first page of posts in a single D1 batch round-trip. */
+export async function findPersonPage(
+  db: D1Database,
+  username: string,
+): Promise<{ person: PublicPerson; posts: PostView[]; next: ShowcaseCursor | null } | null> {
+  const [personResult, postsResult] = await db.batch([
+    personStatement(db, username),
+    personPostsStatement(db, username),
+  ]);
+  // SAFETY: batch[0] executes `personStatement` whose columns match `PersonRow`.
+  const personRow = (personResult?.results[0] as PersonRow | undefined) ?? null;
+  if (!personRow) {
+    return null;
+  }
+  // SAFETY: batch[1] executes `personPostsStatement` whose columns match `PostRow`.
+  const postRows = (postsResult?.results as PostRow[] | undefined) ?? [];
+  return {
+    person: toPublicPerson(personRow),
+    posts: postRows.map(toPostView),
+    next: cursorOf(postRows, PAGE_SIZE),
+  };
+}
+
+type AddressPostRow = {
+  target_project_id: string;
+  target_project_name: string;
+  target_project_slug: string;
+  target_project_visibility: 'public' | 'private';
+  target_project_site_url: string | null;
+  target_project_created_by: string;
+  id: string | null;
+  project_id: string | null;
+  caption: string | null;
+  site_url: string | null;
+  shown_at: number | null;
+  published_count: number | null;
+  like_count: number | null;
+  comment_count: number | null;
+  copy_count: number | null;
+  status: 'visible' | 'hidden' | 'removed' | null;
+  hidden_reason: 'author' | 'project_private' | 'reported' | null;
+  author_id: string | null;
+  project_name: string;
+  project_slug: string | null;
+  owner_username: string | null;
+  site_frameable: number | null;
+  author_username: string | null;
+  author_name: string | null;
+  author_image: string | null;
+  author_showcase_paused_at: number | null;
+  remixed_from_name: string | null;
+  remixed_from_slug: string | null;
+  remixed_from_username: string | null;
+  media: string | null;
+};
 
 /**
  * The post at a project's address, `/<owner>/<slug>`, as `viewerId` may see it: a public project's for anyone, a
@@ -244,53 +309,109 @@ export async function findPostByAddress(
   post: PostView | null;
   project: { id: string; name: string; slug: string; isPublic: boolean; siteUrl: string | null } | null;
 }> {
-  // The project at the address, else the one that had it before a rename: `slug` says which address is current.
-  const project = await db
+  // Single query joins the project (or its renamed slug redirect) with its visible post, halving D1 round-trips.
+  const visibilityClause = viewerId === null ? `AND projects.visibility = 'public'` : '';
+  const row = await db
     .prepare(
-      `SELECT projects.id, projects.name, projects.slug, projects.visibility, projects.site_url, projects.created_by
+      `SELECT projects.id AS target_project_id, projects.name AS target_project_name, projects.slug AS target_project_slug,
+              projects.visibility AS target_project_visibility, projects.site_url AS target_project_site_url,
+              projects.created_by AS target_project_created_by,
+              authors.showcase_paused_at AS author_showcase_paused_at,
+              ${POST_COLUMNS}
        FROM org_projects AS projects
        JOIN "user" AS owners ON owners.id = projects.created_by
-       WHERE owners.username = ?1 AND (projects.slug = ?2 OR projects.id = (
+       LEFT JOIN posts ON posts.project_id = projects.id AND posts.status = 'visible'
+       LEFT JOIN "user" AS authors ON authors.id = posts.author_id
+       LEFT JOIN org_projects AS source_projects
+         ON source_projects.id = projects.copied_from AND source_projects.visibility = 'public'
+       LEFT JOIN "user" AS source_owners ON source_owners.id = source_projects.created_by
+       WHERE owners.username = ?1 ${visibilityClause} AND (projects.slug = ?2 OR projects.id = (
          SELECT project_id FROM project_slug_redirects WHERE created_by = owners.id AND slug = ?2))
        ORDER BY projects.slug = ?2 DESC LIMIT 1`,
     )
     .bind(owner, slug)
-    .first<{
-      id: string;
-      name: string;
-      slug: string;
-      visibility: 'public' | 'private';
-      site_url: string | null;
-      created_by: string;
-    }>();
-  const isPublic = project?.visibility === 'public';
-  if (!project || !(await maySee(db, { id: project.id, isPublic }, viewerId))) {
+    .first<AddressPostRow>();
+  if (!row) {
     return { post: null, project: null };
   }
-  const found = { id: project.id, name: project.name, slug: project.slug, isPublic, siteUrl: project.site_url };
-  const read = () =>
-    db
-      .prepare(`SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE posts.project_id = ?1 AND ${isPublic ? PUBLIC : SHOWN}`)
-      .bind(project.id)
-      .first<PostRow>();
-  let row = await read();
-  if (!row && !isPublic && project.site_url) {
+  const isPublic = row.target_project_visibility === 'public';
+  if (!isPublic && !(await maySee(db, { id: row.target_project_id, isPublic }, viewerId))) {
+    return { post: null, project: null };
+  }
+  const found = {
+    id: row.target_project_id,
+    name: row.target_project_name,
+    slug: row.target_project_slug,
+    isPublic,
+    siteUrl: row.target_project_site_url,
+  };
+  const postShown =
+    row.id !== null &&
+    row.project_id !== null &&
+    row.site_url !== null &&
+    row.shown_at !== null &&
+    row.published_count !== null &&
+    row.like_count !== null &&
+    row.comment_count !== null &&
+    row.copy_count !== null &&
+    row.status === 'visible' &&
+    row.author_id !== null &&
+    row.author_name !== null &&
+    row.author_username !== null &&
+    row.author_showcase_paused_at === null &&
+    row.owner_username !== null &&
+    row.project_slug !== null;
+  if (postShown) {
+    return {
+      post: toPostView({
+        id: row.id!,
+        project_id: row.project_id!,
+        caption: row.caption,
+        site_url: row.site_url!,
+        shown_at: row.shown_at!,
+        published_count: row.published_count!,
+        like_count: row.like_count!,
+        comment_count: row.comment_count!,
+        copy_count: row.copy_count!,
+        status: row.status!,
+        hidden_reason: row.hidden_reason,
+        author_id: row.author_id!,
+        project_name: row.project_name,
+        project_slug: row.project_slug,
+        owner_username: row.owner_username,
+        site_frameable: row.site_frameable,
+        author_username: row.author_username,
+        author_name: row.author_name!,
+        author_image: row.author_image,
+        remixed_from_name: row.remixed_from_name,
+        remixed_from_slug: row.remixed_from_slug,
+        remixed_from_username: row.remixed_from_username,
+        media: row.media,
+      }),
+      project: found,
+    };
+  }
+  if (!isPublic && row.target_project_site_url) {
     const live = await db
       .prepare(
         `SELECT new_commit FROM project_main_pushes WHERE project_id = ? AND published_at IS NOT NULL
          ORDER BY published_at DESC LIMIT 1`,
       )
-      .bind(project.id)
+      .bind(row.target_project_id)
       .first<{ new_commit: string }>();
     await recordPublication(db, {
-      projectId: project.id,
+      projectId: row.target_project_id,
       commit: live?.new_commit ?? '',
-      by: project.created_by,
-      siteUrl: project.site_url,
+      by: row.target_project_created_by,
+      siteUrl: row.target_project_site_url,
     });
-    row = await read();
+    const backfilled = await db
+      .prepare(`SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE posts.project_id = ?1 AND ${SHOWN}`)
+      .bind(row.target_project_id)
+      .first<PostRow>();
+    return { post: backfilled ? toPostView(backfilled) : null, project: found };
   }
-  return { post: row ? toPostView(row) : null, project: found };
+  return { post: null, project: found };
 }
 
 /** A post anyone may see, by id. */
@@ -351,53 +472,76 @@ export async function listOwnHiddenPosts(db: D1Database, userId: string): Promis
   }));
 }
 
-/** What a signed-in person sees differently on the posts in front of them: which they liked, and which they manage. */
-export async function viewerStateOfPosts(
-  db: D1Database,
-  userId: string,
-  postIds: readonly string[],
-): Promise<{ liked: string[]; managed: string[]; editable: string[] }> {
-  if (postIds.length === 0) {
-    return { liked: [], managed: [], editable: [] };
-  }
-  const ids = JSON.stringify(postIds);
-  const [liked, managed, editable] = await Promise.all([
-    db
-      .prepare('SELECT post_id FROM post_likes WHERE user_id = ?1 AND post_id IN (SELECT value FROM json_each(?2))')
-      .bind(userId, ids)
-      .all<{ post_id: string }>(),
-    db
-      .prepare(
-        `SELECT posts.id FROM posts JOIN org_projects AS projects ON projects.id = posts.project_id
-         WHERE posts.id IN (SELECT value FROM json_each(?1)) AND ${MANAGES}`,
-      )
-      .bind(ids, userId)
-      .all<{ id: string }>(),
-    db
-      .prepare(
-        `SELECT posts.id FROM posts JOIN org_projects AS projects ON projects.id = posts.project_id
-         WHERE posts.id IN (SELECT value FROM json_each(?1)) AND ${EDITS}`,
-      )
-      .bind(ids, userId)
-      .all<{ id: string }>(),
-  ]);
-  return {
-    liked: liked.results.map((row) => row.post_id),
-    managed: managed.results.map((row) => row.id),
-    editable: editable.results.map((row) => row.id),
-  };
-}
+type ViewerPostRow = { id: string; liked: number; managed: number; editable: number };
+type ViewerMetaRow = { unread: number; following: number | null };
 
-/** Whether `userId` follows the person `username`. */
-export async function followsPerson(db: D1Database, userId: string, username: string): Promise<boolean> {
-  const row = await db
+/**
+ * Everything a signed-in viewer needs for a showcase page in a single D1 round-trip: liked/managed/editable post ids,
+ * whether they follow `followUsername`, and their unread notification count.
+ */
+export async function readShowcaseViewer(
+  db: D1Database,
+  args: { userId: string; postIds: readonly string[]; followUsername: string | null },
+): Promise<{ liked: string[]; managed: string[]; editable: string[]; following: boolean | null; unread: number }> {
+  const metaStmt = db
     .prepare(
-      `SELECT 1 AS yes FROM follows JOIN "user" AS people ON people.id = follows.followee_id
-       WHERE follows.follower_id = ?1 AND people.username = ?2`,
+      `SELECT (SELECT COUNT(*) FROM notifications WHERE user_id = ?1 AND read_at IS NULL) AS unread,
+              CASE WHEN ?2 IS NULL THEN NULL ELSE EXISTS (
+                SELECT 1 FROM follows JOIN "user" AS people ON people.id = follows.followee_id
+                WHERE follows.follower_id = ?1 AND people.username = ?2
+              ) END AS following`,
     )
-    .bind(userId, username)
-    .first<{ yes: number }>();
-  return row !== null;
+    .bind(args.userId, args.followUsername);
+
+  if (args.postIds.length === 0) {
+    const meta = await metaStmt.first<ViewerMetaRow>();
+    return {
+      liked: [],
+      managed: [],
+      editable: [],
+      following: meta?.following === null || meta?.following === undefined ? null : meta.following === 1,
+      unread: meta?.unread ?? 0,
+    };
+  }
+
+  const postsStmt = db
+    .prepare(
+      `SELECT posts.id,
+              EXISTS (SELECT 1 FROM post_likes WHERE post_likes.user_id = ?2 AND post_likes.post_id = posts.id) AS liked,
+              (${MANAGES}) AS managed,
+              (${EDITS}) AS editable
+       FROM posts
+       JOIN org_projects AS projects ON projects.id = posts.project_id
+       WHERE posts.id IN (SELECT value FROM json_each(?1))`,
+    )
+    .bind(JSON.stringify(args.postIds), args.userId);
+
+  const [postsResult, metaResult] = await db.batch([postsStmt, metaStmt]);
+  // SAFETY: batch[0] executes `postsStmt` whose columns match `ViewerPostRow`.
+  const postRows = (postsResult?.results as ViewerPostRow[] | undefined) ?? [];
+  // SAFETY: batch[1] executes `metaStmt` whose columns match `ViewerMetaRow`.
+  const meta = (metaResult?.results[0] as ViewerMetaRow | undefined) ?? null;
+  const liked: string[] = [];
+  const managed: string[] = [];
+  const editable: string[] = [];
+  for (const row of postRows) {
+    if (row.liked === 1) {
+      liked.push(row.id);
+    }
+    if (row.managed === 1) {
+      managed.push(row.id);
+    }
+    if (row.editable === 1) {
+      editable.push(row.id);
+    }
+  }
+  return {
+    liked,
+    managed,
+    editable,
+    following: meta?.following === null || meta?.following === undefined ? null : meta.following === 1,
+    unread: meta?.unread ?? 0,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1105,15 +1249,6 @@ export async function removePendingCopy(db: D1Database, userId: string, projectI
 // ---------------------------------------------------------------------------------------------------------------
 // Notifications
 // ---------------------------------------------------------------------------------------------------------------
-
-/** How many notifications `userId` hasn't read, for the dot on their avatar. */
-export async function unreadNotifications(db: D1Database, userId: string): Promise<number> {
-  const row = await db
-    .prepare('SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL')
-    .bind(userId)
-    .first<{ count: number }>();
-  return row?.count ?? 0;
-}
 
 /**
  * The newest notifications of `userId`. Likes of one post on one day are grouped: "Sara and 3 others liked Recipe

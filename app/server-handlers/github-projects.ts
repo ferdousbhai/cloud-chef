@@ -1,5 +1,5 @@
 import { GITHUB_UNREACHABLE, IMPORT_DIALOG_ACCESS_FIX } from '~/lib/github-return-messages';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { GitHubReturnMessage } from '~/lib/github-return-messages';
 import { getAuthSession } from '~/lib/.server/auth';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
@@ -28,14 +28,14 @@ const STATE_COOKIE = 'cloudchef_github_state';
 const STATE_TTL_MS = 15 * 60_000;
 
 /** A team's projects with `orgId`, else the person's own. */
-const scopeFields = { orgId: z.string().uuid().optional() };
+const scopeFields = { orgId: z.optional(z.uuid()) };
 const scopeSchema = z.strictObject(scopeFields);
-const disconnectSchema = z.strictObject({ ...scopeFields, installationId: z.number().int().positive() });
-const startSchema = z.strictObject({ ...scopeFields, callbackURL: z.string().max(2_048).optional() });
+const disconnectSchema = z.strictObject({ ...scopeFields, installationId: z.int().check(z.positive()) });
+const startSchema = z.strictObject({ ...scopeFields, callbackURL: z.optional(z.string().check(z.maxLength(2_048))) });
 const reuseSchema = z.strictObject({
   ...scopeFields,
-  installationId: z.number().int().positive(),
-  callbackURL: z.string().max(2_048).optional(),
+  installationId: z.int().check(z.positive()),
+  callbackURL: z.optional(z.string().check(z.maxLength(2_048))),
 });
 
 const UNAVAILABLE = 'GitHub is not configured for this environment.';

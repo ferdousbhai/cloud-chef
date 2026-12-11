@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNowStrict } from '~/lib/dates';
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import {
@@ -103,7 +103,7 @@ export function ProjectHistoryDialog({
       setCommits([...commits, ...page]);
       setHasOlder(page.length === HISTORY_PAGE_SIZE);
     } catch (error) {
-      toast.error(messageOf(error, 'Older versions could not be loaded.'));
+      lazyToast.error(messageOf(error, 'Older versions could not be loaded.'));
     } finally {
       setLoadingOlder(false);
     }
@@ -114,7 +114,7 @@ export function ProjectHistoryDialog({
     try {
       await downloadProjectArchive(projectId, archiveName(name), commit.hash);
     } catch (error) {
-      toast.error(messageOf(error, 'That did not work. Try again.'));
+      lazyToast.error(messageOf(error, 'That did not work. Try again.'));
     } finally {
       setBusyHash(null);
     }

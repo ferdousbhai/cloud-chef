@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { ClientHeader } from '~/components/ClientRouteComponents';
+import { Header } from '~/components/header/Header';
 import { LazyToaster } from '~/components/ui/LazyToaster';
 
 /** The frame of every showcase page: CloudChef's header, then the page, scrolling under it. */
 export function ShowcaseShell({ children }: { children: ReactNode }) {
   return (
     <div className="showcase-page flex size-full flex-col overflow-y-auto">
-      <ClientHeader />
+      <Header />
       {children}
       <LazyToaster />
     </div>

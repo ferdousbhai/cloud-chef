@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
@@ -202,7 +202,7 @@ async function requireCliQueryProject(
     return userId;
   }
   const projectId = new URL(request.url).searchParams.get('project') ?? '';
-  if (!z.string().uuid().safeParse(projectId).success) {
+  if (!z.uuid().safeParse(projectId).success) {
     return Response.json({ error: 'Name one project.' }, { status: 400, headers: NO_STORE });
   }
   return { userId, projectId };
@@ -213,17 +213,17 @@ async function requireCliQueryProject(
 // ---------------------------------------------------------------------------------------------------------------
 
 const secretSetBodySchema = z.strictObject({
-  name: z.string().trim().regex(SECRET_NAME, 'Secret names use letters, digits, and underscores.'),
-  value: z.string().min(1, 'Provide a non-empty secret value.').max(65_536),
+  name: z.string().check(z.trim(), z.regex(SECRET_NAME, 'Secret names use letters, digits, and underscores.')),
+  value: z.string().check(z.minLength(1, 'Provide a non-empty secret value.'), z.maxLength(65_536)),
 });
 
-const cliSecretSetSchema = secretSetBodySchema.extend({ project: z.string().uuid() });
+const cliSecretSetSchema = z.extend(secretSetBodySchema, { project: z.uuid() });
 
 const secretDeleteBodySchema = z.strictObject({
-  name: z.string().trim().regex(SECRET_NAME, 'Name the secret to delete.'),
+  name: z.string().check(z.trim(), z.regex(SECRET_NAME, 'Name the secret to delete.')),
 });
 
-const cliSecretDeleteSchema = secretDeleteBodySchema.extend({ project: z.string().uuid() });
+const cliSecretDeleteSchema = z.extend(secretDeleteBodySchema, { project: z.uuid() });
 
 async function listSecretsFor(
   env: Env,
@@ -368,29 +368,30 @@ export async function commandLineSecretsDeleteAction({
 // ---------------------------------------------------------------------------------------------------------------
 
 const hostnameSchema = z
-  .string()
-  .trim()
-  .transform((value) =>
-    value
-      .toLowerCase()
-      .replace(/^https?:\/\//, '')
-      .replace(/\/.*$/, ''),
+  .pipe(
+    z.string().check(z.trim()),
+    z.transform((value) =>
+      value
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, ''),
+    ),
   )
-  .refine((value) => HOSTNAME.test(value), 'Enter a valid domain name like app.example.com.');
+  .check(z.refine((value) => HOSTNAME.test(value), 'Enter a valid domain name like app.example.com.'));
 
 const domainAddBodySchema = z.strictObject({ hostname: hostnameSchema });
 
 const cliDomainAddSchema = z.strictObject({
-  project: z.string().uuid(),
+  project: z.uuid(),
   hostname: hostnameSchema,
 });
 
 const domainDeleteBodySchema = z.strictObject({
-  hostname: hostnameSchema.optional(),
-  domainId: z.string().min(1).max(128).optional(),
+  hostname: z.optional(hostnameSchema),
+  domainId: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
 });
 
-const cliDomainDeleteSchema = domainDeleteBodySchema.extend({ project: z.string().uuid() });
+const cliDomainDeleteSchema = z.extend(domainDeleteBodySchema, { project: z.uuid() });
 
 async function listDomainsFor(
   env: Env,
@@ -735,22 +736,22 @@ async function postIdForProject(db: D1Database, projectId: string): Promise<stri
 }
 
 const cliThreadCreateSchema = z.strictObject({
-  project: z.string().uuid(),
-  body: z.string().trim().min(1).max(4_000),
+  project: z.uuid(),
+  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
 });
 
 const cliThreadReplySchema = z.strictObject({
-  project: z.string().uuid(),
-  number: z.number().int().positive(),
-  body: z.string().trim().min(1).max(4_000),
+  project: z.uuid(),
+  number: z.int().check(z.positive()),
+  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
 });
 
 const cliThreadStateSchema = z.strictObject({
-  project: z.string().uuid(),
-  number: z.number().int().positive(),
+  project: z.uuid(),
+  number: z.int().check(z.positive()),
   action: z.enum(['close', 'reopen']),
-  reason: z.enum(['changed', 'done', 'not_planned', 'duplicate']).optional(),
-  sameAs: z.number().int().positive().nullable().optional(),
+  reason: z.optional(z.enum(['changed', 'done', 'not_planned', 'duplicate'])),
+  sameAs: z.optional(z.nullable(z.int().check(z.positive()))),
 });
 
 async function findProjectThread(
@@ -944,14 +945,14 @@ export async function commandLineThreadStateAction({
 // ---------------------------------------------------------------------------------------------------------------
 
 const cliShareAddSchema = z.strictObject({
-  project: z.string().uuid(),
-  to: z.string().trim().min(1).max(320),
+  project: z.uuid(),
+  to: z.string().check(z.trim(), z.minLength(1), z.maxLength(320)),
   role: z.enum(['view', 'edit']),
 });
 
 const cliShareRemoveSchema = z.strictObject({
-  project: z.string().uuid(),
-  target: z.string().trim().min(1).max(320),
+  project: z.uuid(),
+  target: z.string().check(z.trim(), z.minLength(1), z.maxLength(320)),
 });
 
 export async function commandLineSharesAction({ request, env }: { request: Request; env: Env }): Promise<Response> {

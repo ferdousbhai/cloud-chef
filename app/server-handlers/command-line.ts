@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
 import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
@@ -53,8 +53,8 @@ const GIT_ID_PATH = new RegExp(`^\\/git\\/([0-9a-f-]{36})\\.git\\/${GIT_SERVICE}
 /** The request headers git's smart HTTP needs passed on; nothing else of the person's reaches their runtime. */
 const GIT_HEADERS = ['accept', 'content-type', 'content-encoding', 'git-protocol', 'user-agent'];
 
-const createSchema = z.strictObject({ label: z.string().trim().min(1).max(60) });
-const revokeSchema = z.strictObject({ id: z.string().uuid() });
+const createSchema = z.strictObject({ label: z.string().check(z.trim(), z.minLength(1), z.maxLength(60)) });
+const revokeSchema = z.strictObject({ id: z.uuid() });
 
 /** Whether `pathname` is one of a project's git addresses. */
 export function isCommandLineGitPath(pathname: string): boolean {
@@ -274,10 +274,8 @@ export async function commandLineLogAction({ request, env }: { request: Request;
   const url = new URL(request.url);
   const projectId = url.searchParams.get('project') ?? '';
   const deploymentId = url.searchParams.get('deployment') ?? '';
-  const project = z.string().uuid().safeParse(projectId).success
-    ? await findAccessibleProject(env.DB, projectId, userId)
-    : null;
-  if (!project || !z.string().uuid().safeParse(deploymentId).success) {
+  const project = z.uuid().safeParse(projectId).success ? await findAccessibleProject(env.DB, projectId, userId) : null;
+  if (!project || !z.uuid().safeParse(deploymentId).success) {
     return Response.json({ error: 'Not found.' }, { status: 404 });
   }
   const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
@@ -345,9 +343,9 @@ function tsv(rows: string[][]): Response {
   });
 }
 
-const loginStartSchema = z.strictObject({ label: z.string().trim().min(1).max(80) });
-const loginPollSchema = z.strictObject({ deviceCode: z.string().min(20).max(100) });
-const loginApproveSchema = z.strictObject({ userCode: z.string().min(8).max(20) });
+const loginStartSchema = z.strictObject({ label: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)) });
+const loginPollSchema = z.strictObject({ deviceCode: z.string().check(z.minLength(20), z.maxLength(100)) });
+const loginApproveSchema = z.strictObject({ userCode: z.string().check(z.minLength(8), z.maxLength(20)) });
 /** How often the command line asks whether its sign-in was approved. */
 const LOGIN_POLL_SECONDS = 5;
 
@@ -448,9 +446,7 @@ export async function commandLineRunsAction({ request, env }: { request: Request
   }
   const url = new URL(request.url);
   const projectId = url.searchParams.get('project') ?? '';
-  const project = z.string().uuid().safeParse(projectId).success
-    ? await findAccessibleProject(env.DB, projectId, userId)
-    : null;
+  const project = z.uuid().safeParse(projectId).success ? await findAccessibleProject(env.DB, projectId, userId) : null;
   if (!project) {
     return Response.json({ error: 'Not found.' }, { status: 404 });
   }
@@ -484,7 +480,7 @@ export async function commandLineRunsAction({ request, env }: { request: Request
   return Response.json({ runs }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-const rerunSchema = z.strictObject({ project: z.string().uuid(), deployment: z.string().uuid() });
+const rerunSchema = z.strictObject({ project: z.uuid(), deployment: z.uuid() });
 
 /** `POST /api/command-line/runs/rerun`: a failed publish of the project, started again. */
 export async function commandLineRerunAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
@@ -608,7 +604,7 @@ export async function commandLineCreateProjectAction({
   );
 }
 
-const usernameSchema = z.strictObject({ username: z.string().trim().toLowerCase().max(39) });
+const usernameSchema = z.strictObject({ username: z.string().check(z.trim(), z.toLowerCase(), z.maxLength(39)) });
 
 /** `POST /api/profile/username`: sets or changes the person's username, which their projects' addresses use. */
 export function setUsernameAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
@@ -692,7 +688,7 @@ const readAccessSchema = z.object({
   url: z.string(),
   authorization: z.string(),
   branch: z.string(),
-  tokenId: z.string().optional(),
+  tokenId: z.optional(z.string()),
 });
 
 /**
@@ -779,7 +775,10 @@ async function copyFrom(
   return { projectId, initialId, fullName: made?.fullName ?? null };
 }
 
-const browserCopySchema = z.strictObject({ projectId: z.string().uuid(), name: z.string().trim().max(80).optional() });
+const browserCopySchema = z.strictObject({
+  projectId: z.uuid(),
+  name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
+});
 
 /** `POST /api/projects/copy`: a copy of a project the person may read, in the account they're working in now. */
 export function copyProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
@@ -826,9 +825,9 @@ export async function copyProjectFor(
 }
 
 const commandLineCopySchema = z.strictObject({
-  project: z.string().uuid(),
-  name: z.string().trim().max(80).optional(),
-  account: z.string().max(120).optional(),
+  project: z.uuid(),
+  name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
+  account: z.optional(z.string().check(z.maxLength(120))),
 });
 
 /** `POST /api/command-line/projects/copy`: `cloudchef repo fork`, into Personal or a named team's account. */
@@ -889,12 +888,12 @@ async function accountNamed(env: Env, userId: string, name: string) {
 }
 
 const safetyScanResponseSchema = z.object({
-  commit: z.string().nullable(),
+  commit: z.nullable(z.string()),
   ok: z.boolean(),
   findings: z.array(
     z.object({
       path: z.string(),
-      line: z.number().int().positive().nullable(),
+      line: z.nullable(z.int().check(z.positive())),
       kind: z.enum(['secret_file', 'secret_value']),
       label: z.string(),
     }),
@@ -941,7 +940,7 @@ export async function scanProjectSafety(
   }
 }
 
-const visibilitySchema = z.strictObject({ projectId: z.string().uuid(), visibility: z.enum(['private', 'public']) });
+const visibilitySchema = z.strictObject({ projectId: z.uuid(), visibility: z.enum(['private', 'public']) });
 
 type SetVisibilityOutcome =
   { kind: 'ok' } | { kind: 'forbidden' } | { kind: 'blocked'; error: string; findings: SecretFinding[] };
@@ -1008,7 +1007,7 @@ export function setVisibilityAction({ request, env }: { request: Request; env: E
 }
 
 const commandLineVisibilitySchema = z.strictObject({
-  project: z.string().uuid(),
+  project: z.uuid(),
   visibility: z.enum(['private', 'public']),
 });
 
@@ -1034,7 +1033,10 @@ export async function commandLineVisibilityAction({ request, env }: { request: R
     : Response.json({ error: 'Only its owner, or an admin of the space, can change who can see it.' }, { status: 403 });
 }
 
-const browserRenameSchema = z.strictObject({ projectId: z.string().uuid(), name: z.string().min(1).max(100) });
+const browserRenameSchema = z.strictObject({
+  projectId: z.uuid(),
+  name: z.string().check(z.minLength(1), z.maxLength(100)),
+});
 
 async function renameProjectResponse(env: Env, userId: string, projectId: string, name: string): Promise<Response> {
   const renamed = await renameProject(env.DB, { userId, projectId, slug: name });
@@ -1061,7 +1063,10 @@ export function renameProjectAction({ request, env }: { request: Request; env: E
   });
 }
 
-const commandLineRenameSchema = z.strictObject({ project: z.string().uuid(), name: z.string().min(1).max(100) });
+const commandLineRenameSchema = z.strictObject({
+  project: z.uuid(),
+  name: z.string().check(z.minLength(1), z.maxLength(100)),
+});
 
 /** `POST /api/command-line/projects/rename`: `cloudchef repo rename`. */
 export async function commandLineRenameAction({ request, env }: { request: Request; env: Env }): Promise<Response> {

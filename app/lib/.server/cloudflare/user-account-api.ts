@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY } from './account-runtime-image';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '~/lib/bounded-body';
 
@@ -10,11 +10,11 @@ const containersEntitledSchema = z.looseObject({
   success: z.literal(true),
   result: z.looseObject({ limits: plainObjectSchema }),
 });
-const r2ObjectSchema = z.looseObject({ key: z.string().min(1).max(1_024) });
+const r2ObjectSchema = z.looseObject({ key: z.string().check(z.minLength(1), z.maxLength(1_024)) });
 const cloudflareErrorPayloadSchema = z.looseObject({
-  message: z.string().min(1).optional(),
-  error: z.string().min(1).optional(),
-  errors: z.array(z.looseObject({ message: z.string().min(1).optional() })).optional(),
+  message: z.optional(z.string().check(z.minLength(1))),
+  error: z.optional(z.string().check(z.minLength(1))),
+  errors: z.optional(z.array(z.looseObject({ message: z.optional(z.string().check(z.minLength(1))) }))),
 });
 
 const API_ROOT = 'https://api.cloudflare.com/client/v4';
@@ -78,60 +78,60 @@ type CloudflareResultInfo = {
 type EnvelopeResult<T> = { result: T; resultInfo: CloudflareResultInfo | undefined };
 
 const workerSecretSchema = z.looseObject({
-  name: z.string().min(1),
-  type: z.string().default('secret_text'),
+  name: z.string().check(z.minLength(1)),
+  type: z._default(z.string(), 'secret_text'),
 });
 
 const workerDomainSchema = z.looseObject({
-  id: z.string().min(1),
-  hostname: z.string().min(1),
-  zone_id: z.string().min(1),
-  zone_name: z.string().default(''),
-  service: z.string().default(''),
-  environment: z.string().default('production'),
+  id: z.string().check(z.minLength(1)),
+  hostname: z.string().check(z.minLength(1)),
+  zone_id: z.string().check(z.minLength(1)),
+  zone_name: z._default(z.string(), ''),
+  service: z._default(z.string(), ''),
+  environment: z._default(z.string(), 'production'),
 });
 
 const accountZoneSchema = z.looseObject({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  status: z.string().default('active'),
+  id: z.string().check(z.minLength(1)),
+  name: z.string().check(z.minLength(1)),
+  status: z._default(z.string(), 'active'),
 });
 
 const telemetryEventSchema = z.looseObject({
-  timestamp: z.number().optional(),
-  source: z
-    .looseObject({
-      level: z.string().optional(),
-      message: z.unknown().optional(),
-    })
-    .optional(),
-  $metadata: z
-    .looseObject({
-      level: z.string().optional(),
-      message: z.string().optional(),
-      statusCode: z.number().optional(),
-      requestId: z.string().optional(),
-    })
-    .optional(),
-  $workers: z
-    .looseObject({
-      outcome: z.string().optional(),
-      event: z
-        .looseObject({
-          request: z.looseObject({ method: z.string().optional(), url: z.string().optional() }).optional(),
-          response: z.looseObject({ status: z.number().optional() }).optional(),
-        })
-        .optional(),
-    })
-    .optional(),
+  timestamp: z.optional(z.number()),
+  source: z.optional(
+    z.looseObject({
+      level: z.optional(z.string()),
+      message: z.optional(z.unknown()),
+    }),
+  ),
+  $metadata: z.optional(
+    z.looseObject({
+      level: z.optional(z.string()),
+      message: z.optional(z.string()),
+      statusCode: z.optional(z.number()),
+      requestId: z.optional(z.string()),
+    }),
+  ),
+  $workers: z.optional(
+    z.looseObject({
+      outcome: z.optional(z.string()),
+      event: z.optional(
+        z.looseObject({
+          request: z.optional(z.looseObject({ method: z.optional(z.string()), url: z.optional(z.string()) })),
+          response: z.optional(z.looseObject({ status: z.optional(z.number()) })),
+        }),
+      ),
+    }),
+  ),
 });
 
 const telemetryQueryResultSchema = z.looseObject({
-  events: z
-    .looseObject({
-      events: z.array(telemetryEventSchema).optional(),
-    })
-    .optional(),
+  events: z.optional(
+    z.looseObject({
+      events: z.optional(z.array(telemetryEventSchema)),
+    }),
+  ),
 });
 
 export type WorkerSecretInfo = { name: string; type: string };
@@ -158,49 +158,52 @@ const kvNamespaceSchema = z.looseObject({ id: z.string(), title: z.string() });
 const workerDeploymentsSchema = z.looseObject({
   deployments: z.array(
     z.looseObject({
-      id: z.string().min(1),
-      created_on: z.string().min(1),
-      versions: z.array(z.looseObject({ percentage: z.number(), version_id: z.string().min(1) })),
+      id: z.string().check(z.minLength(1)),
+      created_on: z.string().check(z.minLength(1)),
+      versions: z.array(z.looseObject({ percentage: z.number(), version_id: z.string().check(z.minLength(1)) })),
     }),
   ),
 });
 type WorkerDeploymentRow = z.infer<typeof workerDeploymentsSchema>['deployments'][number];
 /** The account's container applications, each named. */
-const containerApplicationsSchema = z.array(z.looseObject({ name: z.string().min(1) }));
+const containerApplicationsSchema = z.array(z.looseObject({ name: z.string().check(z.minLength(1)) }));
 /**
  * A container application CloudChef found by name: its id, the Durable Object namespace it serves, and its scheduling
  * policy (absent or `default` on one a release before the `durable_object` policy created).
  */
 const containerApplicationSchema = z.looseObject({
-  id: z.string().min(1),
-  durable_objects: z.looseObject({ namespace_id: z.string().min(1) }),
-  scheduling_policy: z.string().optional(),
+  id: z.string().check(z.minLength(1)),
+  durable_objects: z.looseObject({ namespace_id: z.string().check(z.minLength(1)) }),
+  scheduling_policy: z.optional(z.string()),
 });
 /** The application Cloudflare created: the name and namespace asked for, on the `durable_object` policy. */
 const createdContainerApplicationSchema = z.looseObject({
-  name: z.string().min(1),
-  durable_objects: z.looseObject({ namespace_id: z.string().min(1) }),
-  scheduling_policy: z.literal(ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY).optional(),
+  name: z.string().check(z.minLength(1)),
+  durable_objects: z.looseObject({ namespace_id: z.string().check(z.minLength(1)) }),
+  scheduling_policy: z.optional(z.literal(ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY)),
 });
 
 /** A Worker's tag, as the account lists it. */
 const SCRIPT_TAG_PATTERN = /^[0-9a-f]{32}$/;
 
-const workerScriptSchema = z.looseObject({ id: z.string().regex(SCRIPT_TAG_PATTERN), script_name: z.string().min(1) });
+const workerScriptSchema = z.looseObject({
+  id: z.string().check(z.regex(SCRIPT_TAG_PATTERN)),
+  script_name: z.string().check(z.minLength(1)),
+});
 
 export type WorkerScriptSummary = { tag: string; name: string };
 
 /** A Worker's binding as its settings report it, by what it names: a resource of the account, or something else. */
 const workerBindingSchema = z.looseObject({
   type: z.string(),
-  name: z.string().optional(),
-  id: z.string().optional(),
-  bucket_name: z.string().optional(),
-  namespace_id: z.string().optional(),
-  queue_name: z.string().optional(),
-  index_name: z.string().optional(),
+  name: z.optional(z.string()),
+  id: z.optional(z.string()),
+  bucket_name: z.optional(z.string()),
+  namespace_id: z.optional(z.string()),
+  queue_name: z.optional(z.string()),
+  index_name: z.optional(z.string()),
 });
-const workerSettingsSchema = z.looseObject({ bindings: z.array(workerBindingSchema).nullish() });
+const workerSettingsSchema = z.looseObject({ bindings: z.nullish(z.array(workerBindingSchema)) });
 
 /**
  * A resource a Worker binds: a D1 database, KV namespace or Hyperdrive config by id, an R2 bucket, queue or
@@ -221,8 +224,8 @@ export type AccountQueue = { id: string; name: string; workers: string[] };
 const queueSchema = z.looseObject({
   queue_id: z.string(),
   queue_name: z.string(),
-  consumers: z.array(z.looseObject({ script: z.string().nullish(), script_name: z.string().nullish() })).nullish(),
-  producers: z.array(z.looseObject({ script: z.string().nullish(), script_name: z.string().nullish() })).nullish(),
+  consumers: z.nullish(z.array(z.looseObject({ script: z.nullish(z.string()), script_name: z.nullish(z.string()) }))),
+  producers: z.nullish(z.array(z.looseObject({ script: z.nullish(z.string()), script_name: z.nullish(z.string()) }))),
 });
 const QUEUE_LIST_PAGE_SIZE = 100;
 

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { readJsonBodyWithLimit } from '~/lib/bounded-body';
 import type { RuntimeConnectionIdentity } from './cloudflare-api-runtime-identity';
 import { importedProjectRepo } from './project-repo-name';
@@ -22,40 +22,43 @@ type RuntimeEnv = {
 type Identity = Pick<RuntimeConnectionIdentity, 'userId' | 'connectionId' | 'connectionGeneration' | 'runtimeKind'>;
 
 const importSourceSchema = z.object({
-  url: z.string().url(),
-  branch: z.string().min(1).max(256),
+  url: z.url(),
+  branch: z.string().check(z.minLength(1), z.maxLength(256)),
   /** An `Authorization` header value for git over HTTPS (read-only, short-lived); none for a public repository. */
-  authorization: z.string().min(1).max(4096).nullable().optional(),
+  authorization: z.optional(z.nullable(z.string().check(z.minLength(1), z.maxLength(4096)))),
 });
 
-const memberSchema = z.object({ name: z.string().min(1).max(256), email: z.string().min(3).max(320) });
+const memberSchema = z.object({
+  name: z.string().check(z.minLength(1), z.maxLength(256)),
+  email: z.string().check(z.minLength(3), z.maxLength(320)),
+});
 
 const openedProjectSchema = z.object({
-  orgProjectId: z.string().min(1),
-  name: z.string().min(1).max(256),
+  orgProjectId: z.string().check(z.minLength(1)),
+  name: z.string().check(z.minLength(1), z.maxLength(256)),
   /** The project's Artifacts repository; null until its first open imports it. */
-  repo: z.string().min(1).max(256).nullable(),
-  defaultBranch: z.string().min(1).max(256),
+  repo: z.nullable(z.string().check(z.minLength(1), z.maxLength(256))),
+  defaultBranch: z.string().check(z.minLength(1), z.maxLength(256)),
   role: z.enum(['view', 'edit']),
-  importSource: importSourceSchema.optional(),
+  importSource: z.optional(importSourceSchema),
   /** Who is asking, for the commits made in their name and their branch. */
-  member: memberSchema.nullable().optional().catch(null),
+  member: z.catch(z.optional(z.nullable(memberSchema)), null),
   /** What it was made from: 'chat' for an app made in a chat, which the chat names. */
-  createdFrom: z.string().nullable().optional().catch(null),
+  createdFrom: z.catch(z.optional(z.nullable(z.string())), null),
   /**
    * Set when the person was added to someone else's project (they neither made it nor run its account): whose it is.
    * What they publish is held to what the project already has there.
    */
-  addedTo: z.string().max(256).nullable().optional().catch(null),
+  addedTo: z.catch(z.optional(z.nullable(z.string().check(z.maxLength(256)))), null),
 });
 type OpenedProject = z.infer<typeof openedProjectSchema>;
 
 const registeredImportSchema = z.object({
-  projectId: z.string().min(1),
+  projectId: z.string().check(z.minLength(1)),
   importSource: importSourceSchema,
 });
 
-const refusalSchema = z.object({ error: z.string(), code: z.string().optional() });
+const refusalSchema = z.object({ error: z.string(), code: z.optional(z.string()) });
 
 /**
  * Thrown when the control plane refuses what was asked, in words for the person: a 4xx, or an answer naming
@@ -109,7 +112,7 @@ export async function openProject(
   return readAnswer(response, openedProjectSchema, 'CloudChef could not open the project.');
 }
 
-const deletableSchema = z.object({ repo: z.string().nullable() });
+const deletableSchema = z.object({ repo: z.nullable(z.string()) });
 
 /**
  * The repository of a project this runtime's person may delete (its owner, or one of its team's admins), for the
@@ -130,7 +133,7 @@ export async function deletableProjectRepository(
   return (await readAnswer(response, deletableSchema, 'CloudChef could not check the project.')).repo;
 }
 
-const mainRewriteSchema = z.object({ repo: z.string().min(1) });
+const mainRewriteSchema = z.object({ repo: z.string().check(z.minLength(1)) });
 
 /** Said when someone who doesn't run the project asks to replace its main. */
 export const MAIN_REWRITE_OWNER_ONLY =
@@ -181,7 +184,7 @@ export async function reportMainPushed(
   await response.body?.cancel().catch(() => undefined);
 }
 
-const accessMemberSchema = z.object({ member: memberSchema.nullable().optional().catch(null) });
+const accessMemberSchema = z.object({ member: z.catch(z.optional(z.nullable(memberSchema)), null) });
 
 /**
  * Who this runtime's person is, as their commits name them: what the control plane's access answer
@@ -295,7 +298,7 @@ export async function ensureProjectRepository(
   return repo;
 }
 
-async function readAnswer<T>(response: Response, schema: z.ZodType<T>, fallback: string): Promise<T> {
+async function readAnswer<T>(response: Response, schema: z.ZodMiniType<T>, fallback: string): Promise<T> {
   if (!response.ok) {
     throw await failure(response, fallback);
   }
@@ -326,19 +329,19 @@ async function failure(response: Response, fallback: string): Promise<Error> {
 
 /** A build and deploy of one commit, as the control plane hands it to this runtime. */
 const claimedDeploymentSchema = z.object({
-  deploymentId: z.string().uuid(),
+  deploymentId: z.uuid(),
   claimed: z.boolean(),
   kind: z.enum(['production', 'preview']),
   state: z.string(),
-  attempt: z.number().int().positive(),
+  attempt: z.int().check(z.positive()),
   /** A collaborator's publish: it may use what the project's Worker already uses, and add nothing. */
-  restricted: z.boolean().optional(),
+  restricted: z.optional(z.boolean()),
   /** Public projects fail closed if the pre-deploy safety scan detects committed secrets or `.env` files. */
-  isPublic: z.boolean().optional(),
-  repo: z.string().min(1),
-  workerName: z.string().nullable(),
+  isPublic: z.optional(z.boolean()),
+  repo: z.string().check(z.minLength(1)),
+  workerName: z.nullable(z.string()),
   /** The project's name in addresses, which a CloudChef app's Worker is named after. */
-  slug: z.string().nullable(),
+  slug: z.nullable(z.string()),
 });
 type ClaimedDeployment = z.infer<typeof claimedDeploymentSchema>;
 
@@ -360,11 +363,11 @@ export async function claimProjectDeployment(
 }
 
 const retriedDeploymentSchema = z.object({
-  deploymentId: z.string().uuid(),
+  deploymentId: z.uuid(),
   kind: z.enum(['production', 'preview']),
-  branch: z.string().min(1),
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  attempt: z.number().int().positive(),
+  branch: z.string().check(z.minLength(1)),
+  commit: z.string().check(z.regex(/^[0-9a-f]{40}$/)),
+  attempt: z.int().check(z.positive()),
 });
 
 /** Starts a failed deploy again, as a new attempt of the same commit. */
@@ -412,7 +415,7 @@ export async function reportProjectDeployment(
 const deploymentReportSchema = z.object({
   outcome: z.enum(['recorded', 'superseded', 'refused', 'busy', 'worker_taken']),
   /** The Worker the project deploys as now, once one is held. */
-  workerName: z.string().nullable(),
+  workerName: z.nullable(z.string()),
 });
 
 /** What a report did, and the Worker the project deploys as now. */
@@ -434,7 +437,7 @@ export async function projectDeploymentCredential(
   return (
     await readAnswer(
       response,
-      z.object({ accessToken: z.string().min(1) }),
+      z.object({ accessToken: z.string().check(z.minLength(1)) }),
       'CloudChef could not authorize the deploy.',
     )
   ).accessToken;

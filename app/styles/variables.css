@@ -6,12 +6,7 @@
  * Day. Token names are unchanged so every component inherits the new theme.
  */
 :root {
-  /* Only the greys the --bolt-elements-* layer actually reads. Semantic colour
-     lives in the light/dark blocks below, not in ramps. */
   --cc-neutral-2: rgb(192, 202, 245);
-  --cc-neutral-9: rgb(65, 72, 104);
-  --cc-neutral-10: rgb(41, 46, 66);
-  --cc-neutral-11: rgb(36, 40, 59);
   --cc-neutral-12: rgb(22, 22, 30);
 }
 
@@ -26,7 +21,6 @@ html.light {
   --cc-background-success: rgb(219, 243, 194);
   --cc-background-warning: rgb(245, 227, 181);
   --cc-background-error: rgb(255, 218, 224);
-  --cc-background-error-secondary: rgb(255, 190, 201);
   --cc-content-primary: rgb(51, 53, 91);
   --cc-content-secondary: rgb(97, 114, 176);
   --cc-content-tertiary: rgb(132, 140, 181);
@@ -63,7 +57,6 @@ html.dark {
   --cc-background-success: rgb(45, 63, 30);
   --cc-background-warning: rgb(84, 58, 24);
   --cc-background-error: rgb(74, 25, 38);
-  --cc-background-error-secondary: rgb(153, 43, 62);
   --cc-content-primary: rgb(192, 202, 245);
   --cc-content-secondary: rgb(169, 177, 214);
   --cc-content-tertiary: rgb(122, 132, 176);
@@ -92,52 +85,9 @@ html.dark {
 :root {
   --bolt-elements-bg-depth-1: var(--cc-background-secondary);
   --bolt-elements-bg-depth-2: var(--cc-background-primary);
-
-  --bolt-elements-button-primary-background: var(--cc-accent);
-  --bolt-elements-button-primary-backgroundHover: color-mix(in srgb, var(--cc-accent) 80%, transparent);
-  --bolt-elements-button-primary-text: var(--cc-accent-ink);
-
-  --bolt-elements-button-secondary-background: var(--cc-background-secondary);
-  --bolt-elements-button-secondary-backgroundHover: var(--cc-background-tertiary);
-  --bolt-elements-button-secondary-text: var(--cc-content-primary);
-
-  --bolt-elements-button-danger-background: var(--cc-background-error);
-  --bolt-elements-button-danger-backgroundHover: var(--cc-background-error-secondary);
-  --bolt-elements-button-danger-text: var(--cc-content-error);
-
-  --bolt-elements-loader-background: var(--cc-neutral-9);
-  --bolt-elements-loader-progress: var(--cc-content-accent);
-
-  --bolt-elements-item-backgroundAccent: var(--cc-background-tertiary);
-  --bolt-elements-item-contentAccent: var(--cc-content-primary);
-
-  /* Theme-independent once routed through --cc-*: the light and dark blocks
-     below carry only the values that actually differ. */
   --bolt-elements-bg-depth-3: var(--cc-background-tertiary);
-  --bolt-elements-code-text: var(--cc-content-primary);
-  --bolt-elements-item-contentActive: var(--cc-content-primary);
-  --bolt-elements-item-contentDanger: var(--cc-content-error-secondary);
-  --bolt-elements-item-backgroundDanger: color-mix(in srgb, var(--cc-content-error-secondary) 12%, transparent);
   --bolt-elements-icon-success: var(--cc-content-success);
   --bolt-elements-icon-error: var(--cc-content-error-secondary);
-}
-
-:root,
-html.light {
-  --bolt-elements-code-background: var(--cc-background-secondary);
-
-  --bolt-elements-item-contentDefault: rgb(var(--content-primary-rgb) / 0.6);
-  --bolt-elements-item-backgroundDefault: rgba(0, 0, 0, 0);
-  --bolt-elements-item-backgroundActive: rgb(var(--content-primary-rgb) / 0.08);
-}
-
-:root,
-html.dark {
-  --bolt-elements-code-background: var(--cc-neutral-11);
-
-  --bolt-elements-item-contentDefault: rgb(var(--content-primary-rgb) / 0.55);
-  --bolt-elements-item-backgroundDefault: rgba(255, 255, 255, 0);
-  --bolt-elements-item-backgroundActive: rgb(var(--content-primary-rgb) / 0.09);
 }
 
 :root {

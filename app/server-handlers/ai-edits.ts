@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { findAccessibleProject } from '~/lib/cloudflare/data/org-projects.server';
@@ -23,36 +23,33 @@ export const PROJECT_AI_EDIT_DISCARD_ROUTE = '/api/projects/:projectId/ai-edit/d
 const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
 
 const aiEditStartBodySchema = z.strictObject({
-  prompt: z.string().trim().min(1, 'Tell Gemini what to change.').max(4_000),
+  prompt: z.string().check(z.trim(), z.minLength(1, 'Tell Gemini what to change.'), z.maxLength(4_000)),
   provider: z.enum(['openrouter', 'google']),
-  apiKey: z.string().trim().min(8, 'Connect your AI account first.').max(512),
-  branch: z
-    .string()
-    .regex(/^edit\/[a-z0-9-]{4,40}$/)
-    .optional(),
+  apiKey: z.string().check(z.trim(), z.minLength(8, 'Connect your AI account first.'), z.maxLength(512)),
+  branch: z.optional(z.string().check(z.regex(/^edit\/[a-z0-9-]{4,40}$/))),
 });
 
 const aiEditActionBodySchema = z.strictObject({
-  editId: z.string().uuid(),
+  editId: z.uuid(),
 });
 
 const runtimeEditSchema = z.object({
-  edit: z
-    .object({
-      editId: z.string().uuid(),
-      orgProjectId: z.string().uuid(),
+  edit: z.nullable(
+    z.object({
+      editId: z.uuid(),
+      orgProjectId: z.uuid(),
       userId: z.string(),
       branch: z.string(),
-      commit: z.string().nullable(),
+      commit: z.nullable(z.string()),
       state: z.enum(['running', 'building_preview', 'ready', 'published', 'failed', 'discarded']),
       stepLabel: z.string(),
-      summary: z.string().nullable(),
+      summary: z.nullable(z.string()),
       changedFiles: z.array(z.string()),
-      error: z.string().nullable(),
+      error: z.nullable(z.string()),
       createdAt: z.number(),
       updatedAt: z.number(),
-    })
-    .nullable(),
+    }),
+  ),
 });
 
 async function requireEditableProject(request: Request, env: Env, userId: string) {

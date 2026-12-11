@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckIcon, CopyIcon } from '@radix-ui/react-icons';
+import { CheckIcon, CopyIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { openProjectInAiPrompt, remixProjectInAiPrompt } from '~/lib/ai-prompts';

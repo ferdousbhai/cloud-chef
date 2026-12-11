@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { requireManagedProject } from '~/lib/cloudflare/data/org-projects.server';
 import { getAuthSession, type CloudflareAuthSession } from '~/lib/.server/auth';
 import { readJsonRequest } from '~/lib/.server/request-guards';
@@ -9,7 +9,6 @@ import {
   decideReports,
   deletePost,
   fileReport,
-  followsPerson,
   listFollowPeople,
   listLikers,
   listNotifications,
@@ -18,6 +17,7 @@ import {
   listPendingCopies,
   listPersonPosts,
   markNotificationsRead,
+  readShowcaseViewer,
   removePendingCopy,
   setBio,
   setFollowing,
@@ -26,8 +26,6 @@ import {
   setPostShown,
   ShowcaseError,
   unpausePerson,
-  unreadNotifications,
-  viewerStateOfPosts,
   findPostByAddress,
 } from '~/lib/cloudflare/data/posts.server';
 import {
@@ -38,7 +36,6 @@ import {
   listOwnSuggestableCopies,
   listReplies,
   listThreads,
-  openThreadsOfProjects,
   reopenThread,
   setThreadFollowing,
   setThreadLocked,
@@ -62,8 +59,8 @@ import { answeringOrganizationErrors } from './signed-in';
 
 type Handler = (args: { request: Request; env: Env }) => Promise<Response>;
 
-const ID = z.string().uuid();
-const USERNAME = z.string().regex(/^[a-z0-9-]{1,39}$/);
+const ID = z.uuid();
+const USERNAME = z.string().check(z.regex(/^[a-z0-9-]{1,39}$/));
 
 function json<Answer>(body: Answer, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -139,13 +136,11 @@ export const viewerAction: Handler = ({ request, env }) =>
       .filter((id) => ID.safeParse(id).success)
       .slice(0, 100);
     const person = USERNAME.safeParse(url.searchParams.get('person'));
-    const [posts, following, unread] = await Promise.all([
-      viewerStateOfPosts(env.DB, session.user.id, postIds),
-      person.success && person.data !== session.user.username
-        ? followsPerson(env.DB, session.user.id, person.data)
-        : Promise.resolve(null),
-      unreadNotifications(env.DB, session.user.id),
-    ]);
+    const viewerState = await readShowcaseViewer(env.DB, {
+      userId: session.user.id,
+      postIds,
+      followUsername: person.success && person.data !== session.user.username ? person.data : null,
+    });
     return json({
       signedIn: true,
       me: {
@@ -154,11 +149,11 @@ export const viewerAction: Handler = ({ request, env }) =>
         image: session.user.image,
         hasSpace: session.context !== null,
       },
-      liked: posts.liked,
-      managed: posts.managed,
-      editable: posts.editable,
-      following,
-      unread,
+      liked: viewerState.liked,
+      managed: viewerState.managed,
+      editable: viewerState.editable,
+      following: viewerState.following,
+      unread: viewerState.unread,
     });
   });
 
@@ -180,17 +175,6 @@ export const threadsAction: Handler = ({ request, env }) =>
     }
     const session = await getAuthSession(env, request);
     return json(await listThreads(env.DB, postId.data, session?.user.id ?? null));
-  });
-
-/** `GET /api/showcase/open-threads?projectIds=a,b`: how many open threads each project's post has, for its card. */
-export const openThreadsAction: Handler = ({ request, env }) =>
-  answering(async () => {
-    const ids = (new URL(request.url).searchParams.get('projectIds') ?? '').split(',').filter(Boolean);
-    const parsed = z.array(z.string().min(1).max(64)).max(200).safeParse(ids);
-    if (!parsed.success) {
-      return json({ error: 'Name up to 200 projects.' }, 400);
-    }
-    return json({ open: await openThreadsOfProjects(env.DB, parsed.data) });
   });
 
 /** A refusing site is asked again at most this often for a post, in this isolate, so a page view rarely waits on it. */
@@ -220,7 +204,7 @@ export const postByAddressAction: Handler = ({ request, env }) =>
     const owner = USERNAME.safeParse(url.searchParams.get('owner'));
     const slug = z
       .string()
-      .regex(/^[a-z0-9-]{1,64}$/)
+      .check(z.regex(/^[a-z0-9-]{1,64}$/))
       .safeParse(url.searchParams.get('slug'));
     if (!owner.success || !slug.success) {
       return json({ error: 'Name a project.' }, 400);
@@ -322,8 +306,8 @@ export const likersAction: Handler = ({ request, env }) =>
   });
 
 const commentSchema = z.union([
-  z.strictObject({ postId: ID, body: z.string().max(COMMENT_MAX * 2), suggestFrom: ID.optional() }),
-  z.strictObject({ threadId: ID, body: z.string().max(COMMENT_MAX * 2) }),
+  z.strictObject({ postId: ID, body: z.string().check(z.maxLength(COMMENT_MAX * 2)), suggestFrom: z.optional(ID) }),
+  z.strictObject({ threadId: ID, body: z.string().check(z.maxLength(COMMENT_MAX * 2)) }),
 ]);
 
 /**
@@ -355,7 +339,7 @@ const threadStateSchema = z.discriminatedUnion('action', [
     threadId: ID,
     action: z.literal('close'),
     reason: z.enum(['changed', 'not_planned', 'duplicate']),
-    sameAs: z.number().int().positive().nullable().default(null),
+    sameAs: z._default(z.nullable(z.int().check(z.positive())), null),
   }),
   z.strictObject({ threadId: ID, action: z.literal('reopen') }),
   z.strictObject({ threadId: ID, action: z.literal('lock'), locked: z.boolean() }),
@@ -405,9 +389,9 @@ export const deleteCommentAction: Handler = ({ request, env }) =>
 
 const reportSchema = z.strictObject({
   postId: ID,
-  commentId: ID.nullable().default(null),
+  commentId: z._default(z.nullable(ID), null),
   reason: z.enum(REPORT_REASONS),
-  note: z.string().trim().max(1000).default(''),
+  note: z._default(z.string().check(z.trim(), z.maxLength(1000)), ''),
 });
 
 /**
@@ -445,7 +429,7 @@ export const reportAction: Handler = ({ request, env }) =>
 // The author's controls
 // ---------------------------------------------------------------------------------------------------------------
 
-const captionSchema = z.strictObject({ postId: ID, caption: z.string().max(CAPTION_MAX) });
+const captionSchema = z.strictObject({ postId: ID, caption: z.string().check(z.maxLength(CAPTION_MAX)) });
 
 /** `POST /api/showcase/posts/caption`: set or clear a post's caption. */
 export const captionAction: Handler = ({ request, env }) =>
@@ -491,7 +475,7 @@ export const hiddenPostsAction: Handler = ({ request, env }) =>
     json({ posts: await listOwnHiddenPosts(env.DB, session.user.id) }),
   );
 
-const bioSchema = z.strictObject({ bio: z.string().max(BIO_MAX) });
+const bioSchema = z.strictObject({ bio: z.string().check(z.maxLength(BIO_MAX)) });
 
 /** `POST /api/showcase/profile`: the line under the person's name on their page. */
 export const profileAction: Handler = ({ request, env }) =>
@@ -525,7 +509,10 @@ export const readNotificationsAction: Handler = ({ request, env }) =>
 // Copies waiting for a space
 // ---------------------------------------------------------------------------------------------------------------
 
-const copyLaterSchema = z.strictObject({ projectId: ID, name: z.string().trim().min(1).max(80) });
+const copyLaterSchema = z.strictObject({
+  projectId: ID,
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
+});
 
 /**
  * `POST /api/showcase/copies/wait`: "Make a copy" by someone signed in with no space to copy into yet. The copy is
@@ -638,7 +625,7 @@ export const reportMediaAction: Handler = ({ request, env }) =>
 
 const decideSchema = z.strictObject({
   postId: ID,
-  commentId: ID.nullable().default(null),
+  commentId: z._default(z.nullable(ID), null),
   decision: z.enum(['dismiss', 'remove', 'pause_author']),
 });
 
@@ -674,7 +661,7 @@ export const decideReportAction: Handler = ({ request, env }) =>
     return json({ decided: true });
   });
 
-const unpauseSchema = z.strictObject({ userId: z.string().min(1).max(200) });
+const unpauseSchema = z.strictObject({ userId: z.string().check(z.minLength(1), z.maxLength(200)) });
 
 /** `POST /api/showcase/reports/unpause`: lifts the pause on a person's page. */
 export const unpauseAction: Handler = ({ request, env }) =>

@@ -116,10 +116,4 @@
       animation: none;
     }
   }
-
-  .showcase-chip {
-    border: 1px solid var(--showcase-rule);
-    border-radius: 999px;
-    color: var(--cc-content-secondary);
-  }
 }

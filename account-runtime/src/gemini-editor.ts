@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { isSecretFilePath, scanTextForSecrets } from '../../app/lib/.server/cloudflare/secret-scanner';
 
 /**
@@ -37,13 +37,13 @@ export type GeminiEditResult = {
 };
 
 const toolArgsSchema = z.object({
-  dir: z.string().optional(),
-  path: z.string().optional(),
-  startLine: z.number().int().positive().optional(),
-  endLine: z.number().int().positive().optional(),
-  oldText: z.string().optional(),
-  newText: z.string().optional(),
-  content: z.string().optional(),
+  dir: z.optional(z.string()),
+  path: z.optional(z.string()),
+  startLine: z.optional(z.int().check(z.positive())),
+  endLine: z.optional(z.int().check(z.positive())),
+  oldText: z.optional(z.string()),
+  newText: z.optional(z.string()),
+  content: z.optional(z.string()),
 });
 type ToolArgs = z.infer<typeof toolArgsSchema>;
 
@@ -178,9 +178,9 @@ const openRouterResponseSchema = z.object({
   choices: z.array(
     z.object({
       message: z.object({
-        content: z.string().nullable().optional(),
-        tool_calls: z
-          .array(
+        content: z.optional(z.nullable(z.string())),
+        tool_calls: z.optional(
+          z.array(
             z.object({
               id: z.string(),
               function: z.object({
@@ -188,39 +188,39 @@ const openRouterResponseSchema = z.object({
                 arguments: z.string(),
               }),
             }),
-          )
-          .optional(),
+          ),
+        ),
       }),
     }),
   ),
 });
 
 const googleResponseSchema = z.object({
-  candidates: z
-    .array(
+  candidates: z.optional(
+    z.array(
       z.object({
-        content: z
-          .object({
+        content: z.optional(
+          z.object({
             parts: z.array(
               z.object({
-                text: z.string().optional(),
-                functionCall: z
-                  .object({
+                text: z.optional(z.string()),
+                functionCall: z.optional(
+                  z.object({
                     name: z.string(),
-                    args: toolArgsSchema.optional(),
-                  })
-                  .optional(),
+                    args: z.optional(toolArgsSchema),
+                  }),
+                ),
               }),
             ),
-          })
-          .optional(),
+          }),
+        ),
       }),
-    )
-    .optional(),
+    ),
+  ),
 });
 
 const apiErrorSchema = z.object({
-  error: z.union([z.string(), z.object({ message: z.string().optional() })]).optional(),
+  error: z.optional(z.union([z.string(), z.object({ message: z.optional(z.string()) })])),
 });
 
 async function readApiError(response: Response, provider: AiProvider): Promise<string> {

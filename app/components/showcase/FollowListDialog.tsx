@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { Modal } from '@ui/Modal';
 import { getJson } from '~/lib/json-request';
 import { Avatar } from './Avatar';
 
 const peopleSchema = z.object({
-  people: z.array(z.object({ username: z.string(), name: z.string(), image: z.string().nullable() })),
+  people: z.array(z.object({ username: z.string(), name: z.string(), image: z.nullable(z.string()) })),
 });
 
 /** Who follows the person, or whom they follow: lists only they see. */

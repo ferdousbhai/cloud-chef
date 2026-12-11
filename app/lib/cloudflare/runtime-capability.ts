@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { constantTimeEqual } from '~/lib/constant-time-equal';
 import { base64ToBytes, bytesToBase64Url } from '~/lib/hex-digest';
 
@@ -15,10 +15,10 @@ type RuntimeCapability = {
 
 const runtimeCapabilitySchema = z.object({
   version: z.literal(CAPABILITY_VERSION),
-  subject: z.string().min(1).max(512),
+  subject: z.string().check(z.minLength(1), z.maxLength(512)),
   origin: z.string(),
-  expiresAt: z.number().int(),
-  nonce: z.string().regex(/^[0-9a-f-]{36}$/i),
+  expiresAt: z.int(),
+  nonce: z.string().check(z.regex(/^[0-9a-f-]{36}$/i)),
 });
 
 export async function mintRuntimeCapability(args: {

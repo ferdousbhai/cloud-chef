@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * Cloudflare sometimes refuses a token for a few seconds around when it was refreshed, while the token is good. The
@@ -9,10 +9,14 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
 const MAX_MESSAGE_CHARACTERS = 200;
 
 const answerSchema = z.looseObject({
-  result: z
-    .looseObject({ name: z.string().optional(), title: z.string().optional(), queue_name: z.string().optional() })
-    .nullish(),
-  errors: z.array(z.looseObject({ code: z.number().optional(), message: z.string().optional() })).nullish(),
+  result: z.nullish(
+    z.looseObject({
+      name: z.optional(z.string()),
+      title: z.optional(z.string()),
+      queue_name: z.optional(z.string()),
+    }),
+  ),
+  errors: z.nullish(z.array(z.looseObject({ code: z.optional(z.number()), message: z.optional(z.string()) }))),
 });
 
 function parsedAnswer(text: string): z.infer<typeof answerSchema> | undefined {

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { createGitHubAppJwt } from './app-jwt';
 import { callGitHub, callGitHubOrNull, fetchGitHub, GitHubError, type GitHubRequestInit } from './github-api';
 
@@ -13,21 +13,24 @@ type GitHubTokenPermissions = {
 
 const accountSchema = z.looseObject({ login: z.string(), type: z.enum(['User', 'Organization']) });
 const installationSchema = z.looseObject({
-  id: z.number().int(),
+  id: z.int(),
   account: accountSchema,
   /** `all` when it reaches every repository of its account, `selected` when only those chosen. */
-  repository_selection: z.string().optional(),
+  repository_selection: z.optional(z.string()),
 });
-const tokenSchema = z.looseObject({ token: z.string().min(1), expires_at: z.string() });
-const userTokenSchema = z.looseObject({ access_token: z.string().min(1).optional(), error: z.string().optional() });
+const tokenSchema = z.looseObject({ token: z.string().check(z.minLength(1)), expires_at: z.string() });
+const userTokenSchema = z.looseObject({
+  access_token: z.optional(z.string().check(z.minLength(1))),
+  error: z.optional(z.string()),
+});
 const gitHubRepositorySchema = z.looseObject({
-  id: z.number().int(),
+  id: z.int(),
   full_name: z.string(),
   default_branch: z.string(),
   private: z.boolean(),
 });
 const repositoriesPageSchema = z.looseObject({
-  total_count: z.number().int(),
+  total_count: z.int(),
   repositories: z.array(gitHubRepositorySchema),
 });
 
@@ -107,7 +110,7 @@ export class GitHubApp {
    */
   async installation(installationId: number): Promise<GitHubInstallation | null> {
     const jwt = await createGitHubAppJwt(this.config.clientId, this.config.privateKey);
-    return callGitHubOrNull(`/app/installations/${installationId}`, jwt, installationSchema.nullable().catch(null));
+    return callGitHubOrNull(`/app/installations/${installationId}`, jwt, z.catch(z.nullable(installationSchema), null));
   }
 
   /** A token for `installationId`, limited to `repositoryIds` (all it reaches when empty) and `permissions`. */
@@ -143,7 +146,7 @@ export class GitHubApp {
     return repositories;
   }
 
-  private call<T>(path: string, token: string, schema: z.ZodType<T>, init: GitHubRequestInit = {}): Promise<T> {
+  private call<T>(path: string, token: string, schema: z.ZodMiniType<T>, init: GitHubRequestInit = {}): Promise<T> {
     return callGitHub(path, token, schema, init);
   }
 }

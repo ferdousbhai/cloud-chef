@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { InvalidJsonBodyError, PayloadTooLargeError, readJsonBodyWithLimit } from '~/lib/bounded-body';
 import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { constantTimeEqual } from '~/lib/constant-time-equal';
@@ -23,7 +23,7 @@ type AuthenticatedRuntimeRequest<T> = {
 export async function readAuthenticatedRuntimeRequest<T>(
   env: Env,
   request: Request,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   options: { maxBytes: number; label: string; invalid: string; allowAccountPublicReader?: boolean },
 ): Promise<AuthenticatedRuntimeRequest<T> | Response> {
   const identity = readRuntimeIdentityHeaders(request.headers);
@@ -45,7 +45,7 @@ export async function readAuthenticatedRuntimeRequest<T>(
 
 async function readRuntimeBody<T>(
   request: Request,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   options: { maxBytes: number; label: string; invalid: string },
 ): Promise<T | Response> {
   try {
@@ -54,7 +54,7 @@ async function readRuntimeBody<T>(
     if (error instanceof PayloadTooLargeError) {
       return credentialResponse({ error: error.message }, 413);
     }
-    if (error instanceof InvalidJsonBodyError || error instanceof z.ZodError) {
+    if (error instanceof InvalidJsonBodyError || error instanceof z.core.$ZodError) {
       return credentialResponse({ error: options.invalid }, 400);
     }
     throw error;

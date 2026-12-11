@@ -1,4 +1,4 @@
-import { ExclamationTriangleIcon, ReloadIcon } from '@radix-ui/react-icons';
+import { ExclamationTriangleIcon, ReloadIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';

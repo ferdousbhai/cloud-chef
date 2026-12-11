@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { authClient, refreshSession } from '~/lib/auth-client';

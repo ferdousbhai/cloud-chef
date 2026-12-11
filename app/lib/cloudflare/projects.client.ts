@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getJson, postJson, RequestError } from '~/lib/json-request';
 
 export const HISTORY_PAGE_SIZE = 30;
@@ -25,7 +25,7 @@ const treeEntrySchema = z.object({
 export type ProjectTreeEntry = z.infer<typeof treeEntrySchema>;
 
 const treeResponseSchema = z.object({
-  commit: commitSchema.nullable(),
+  commit: z.nullable(commitSchema),
   files: z.array(treeEntrySchema),
 });
 export type ProjectTree = z.infer<typeof treeResponseSchema>;
@@ -36,7 +36,7 @@ const blobResponseSchema = z.object({
   size: z.number(),
   binary: z.boolean(),
   truncated: z.boolean(),
-  content: z.string().nullable(),
+  content: z.nullable(z.string()),
 });
 export type ProjectBlob = z.infer<typeof blobResponseSchema>;
 
@@ -46,13 +46,13 @@ const deploymentRunSchema = z.object({
   branch: z.string(),
   commit: z.string(),
   state: z.enum(['queued', 'building', 'deploying', 'succeeded', 'failed', 'superseded', 'not_deployable']),
-  step: z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing']).nullish(),
-  stepStartedAt: z.number().nullish(),
-  failureStage: z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted']).nullish(),
-  reason: z.string().nullish(),
-  url: z.string().nullish(),
-  workerName: z.string().nullish(),
-  wantedWorkerName: z.string().nullish(),
+  step: z.nullish(z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing'])),
+  stepStartedAt: z.nullish(z.number()),
+  failureStage: z.nullish(z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted'])),
+  reason: z.nullish(z.string()),
+  url: z.nullish(z.string()),
+  workerName: z.nullish(z.string()),
+  wantedWorkerName: z.nullish(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -61,18 +61,18 @@ export type ProjectDeploymentRun = z.infer<typeof deploymentRunSchema>;
 const deploymentsResponseSchema = z.object({
   deployments: z.array(deploymentRunSchema),
   canRetry: z.boolean(),
-  canViewLogs: z.boolean().optional(),
+  canViewLogs: z.optional(z.boolean()),
 });
 export type ProjectDeploymentsResponse = z.infer<typeof deploymentsResponseSchema>;
 
 const projectSecretsResponseSchema = z.object({
-  workerName: z.string().nullable(),
+  workerName: z.nullable(z.string()),
   secrets: z.array(z.object({ name: z.string(), type: z.string() })),
 });
 export type ProjectSecretsResponse = z.infer<typeof projectSecretsResponseSchema>;
 
 const projectDomainsResponseSchema = z.object({
-  workerName: z.string().nullable(),
+  workerName: z.nullable(z.string()),
   domains: z.array(
     z.object({
       id: z.string(),
@@ -88,17 +88,17 @@ export type ProjectDomainsResponse = z.infer<typeof projectDomainsResponseSchema
 
 const secretFindingSchema = z.object({
   path: z.string(),
-  line: z.number().int().positive().nullable(),
+  line: z.nullable(z.int().check(z.positive())),
   kind: z.enum(['secret_file', 'secret_value']),
   label: z.string(),
 });
 
 const projectHealthResponseSchema = z.object({
-  siteUrl: z.string().nullable(),
-  siteFrameable: z.boolean().nullable(),
+  siteUrl: z.nullable(z.string()),
+  siteFrameable: z.nullable(z.boolean()),
   isPublic: z.boolean(),
-  workerName: z.string().nullable(),
-  secretsCount: z.number().int().nonnegative().nullable(),
+  workerName: z.nullable(z.string()),
+  secretsCount: z.nullable(z.int().check(z.nonnegative())),
   domains: z.array(z.string()),
   safety: z.object({
     status: z.enum(['ok', 'warning', 'unavailable']),
@@ -106,12 +106,12 @@ const projectHealthResponseSchema = z.object({
   }),
   runtime: z.object({
     status: z.enum(['ok', 'errors', 'unavailable']),
-    errorCount24h: z.number().int().nonnegative(),
+    errorCount24h: z.int().check(z.nonnegative()),
     recentErrors: z.array(
       z.object({
         timestamp: z.number(),
-        statusCode: z.number().nullable(),
-        outcome: z.string().nullable(),
+        statusCode: z.nullable(z.number()),
+        outcome: z.nullable(z.string()),
         message: z.string(),
       }),
     ),
@@ -124,27 +124,27 @@ const aiEditSchema = z.object({
   orgProjectId: z.string(),
   userId: z.string(),
   branch: z.string(),
-  commit: z.string().nullable(),
+  commit: z.nullable(z.string()),
   state: z.enum(['running', 'building_preview', 'ready', 'published', 'failed', 'discarded']),
   stepLabel: z.string(),
-  summary: z.string().nullable(),
+  summary: z.nullable(z.string()),
   changedFiles: z.array(z.string()),
-  error: z.string().nullable(),
+  error: z.nullable(z.string()),
   createdAt: z.number(),
   updatedAt: z.number(),
-  previewUrl: z.string().nullable().optional(),
+  previewUrl: z.optional(z.nullable(z.string())),
 });
 export type ProjectAiEdit = z.infer<typeof aiEditSchema>;
 
 const createdProjectSchema = z.object({
   projectId: z.string(),
-  initialId: z.string().optional(),
-  fullName: z.string().nullable(),
+  initialId: z.optional(z.string()),
+  fullName: z.nullable(z.string()),
 });
 export type ProjectCreatedResult = z.infer<typeof createdProjectSchema>;
 
 const retriedSchema = z.object({ deploymentId: z.string() });
-const errorBodySchema = z.object({ error: z.string().optional(), code: z.string().optional() });
+const errorBodySchema = z.object({ error: z.optional(z.string()), code: z.optional(z.string()) });
 
 function projectApi(projectId: string, suffix: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/${suffix}`;
@@ -309,7 +309,7 @@ export async function loadProjectAiEdit(
   return (
     await getJson(
       `${projectApi(projectId, 'ai-edit')}${query}`,
-      z.object({ edit: aiEditSchema.nullable() }),
+      z.object({ edit: z.nullable(aiEditSchema) }),
       'Could not check Gemini progress.',
       signal,
     )
@@ -322,7 +322,7 @@ export async function publishProjectAiEdit(projectId: string, editId: string): P
     await postJson(
       projectApi(projectId, 'ai-edit/publish'),
       { editId },
-      z.object({ edit: aiEditSchema.nullable() }),
+      z.object({ edit: z.nullable(aiEditSchema) }),
       'The preview could not be published. Try again.',
     )
   ).edit;
@@ -333,7 +333,7 @@ export async function discardProjectAiEdit(projectId: string, editId: string): P
   await postJson(
     projectApi(projectId, 'ai-edit/discard'),
     { editId },
-    z.object({ edit: aiEditSchema.nullable() }),
+    z.object({ edit: z.nullable(aiEditSchema) }),
     'The preview could not be discarded.',
   );
 }
@@ -420,13 +420,13 @@ const mainChangesSchema = z.object({
   changes: z.array(
     z.object({
       kind: z.enum(['push', 'rewrite']),
-      by: z.object({ id: z.string(), name: z.string() }).nullable(),
-      oldCommit: z.string().nullable(),
+      by: z.nullable(z.object({ id: z.string(), name: z.string() })),
+      oldCommit: z.nullable(z.string()),
       newCommit: z.string(),
       at: z.number(),
     }),
   ),
-  publishes: z.record(z.string(), publishStateSchema).catch({}),
+  publishes: z.catch(z.record(z.string(), publishStateSchema), {}),
 });
 
 /** Who published each version of main, and when, by commit, with what became of each where known. */

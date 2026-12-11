@@ -3,10 +3,10 @@ import { useToasterRequested } from '~/lib/lazy-toast';
 
 const Toaster = lazy(() => import('./Toaster').then((module) => ({ default: module.Toaster })));
 
-/** Mounts `sonner` only once requested (or when `active` is true), keeping it off initial public page loads. */
-export function LazyToaster({ active = false }: { active?: boolean }) {
+/** Mounts `sonner` only once a toast is requested, keeping it off initial page loads. */
+export function LazyToaster() {
   const requested = useToasterRequested();
-  if (!active && !requested) {
+  if (!requested) {
     return null;
   }
   return (

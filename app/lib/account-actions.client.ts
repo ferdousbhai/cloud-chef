@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { lazyToast } from '~/lib/lazy-toast';
 import { signOutOfCloudChef, switchWorkspace } from '~/lib/auth-client';
 import { messageOf } from '~/lib/json-request';
 
@@ -7,7 +7,7 @@ export async function logOut(): Promise<void> {
   try {
     await signOutOfCloudChef();
   } catch (error) {
-    toast.error(messageOf(error, 'Unable to sign out. Please try again.'));
+    lazyToast.error(messageOf(error, 'Unable to sign out. Please try again.'));
   }
 }
 
@@ -20,7 +20,7 @@ export async function switchAccount(connectionId: string): Promise<boolean> {
     await switchWorkspace(connectionId);
     return false;
   } catch (error) {
-    toast.error(messageOf(error, 'Unable to switch accounts.'));
+    lazyToast.error(messageOf(error, 'Unable to switch accounts.'));
     return true;
   }
 }

@@ -109,6 +109,9 @@ describe('the sign-in prompt', () => {
 
   it('asks for a username first, as GitHub does, with a suggestion that can be saved as it is', async () => {
     await renderPrompt(signedInWithoutAccount, { title: 'Sign in to open settings.' });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    });
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('Choose your username');
     expect(dialog?.querySelector('input')?.value).toBe('sam');

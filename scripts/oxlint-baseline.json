@@ -1,5 +1,5 @@
 {
-  "total": 208,
+  "total": 194,
   "counts": {
     "app/components/settings/AccountDataCard.client.test.tsx": {
       "anti-slop/no-module-mocking": 2,
@@ -27,14 +27,9 @@
       "anti-slop/no-chained-type-assertions": 2,
       "anti-slop/require-safety-comment-for-type-assertion": 16
     },
-    "app/lib/.server/cloudflare/user-account-api.test.ts": {
-      "anti-slop/no-unsafe-dictionary-type": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 5
-    },
     "app/lib/.server/cloudflare/user-account-api.ts": {
-      "anti-slop/no-runtime-typeof": 8,
-      "anti-slop/no-unknown-parameters": 7,
-      "anti-slop/no-unsafe-dictionary-type": 3,
+      "anti-slop/no-runtime-typeof": 6,
+      "anti-slop/no-unknown-parameters": 4,
       "anti-slop/require-safety-comment-for-type-assertion": 4
     },
     "app/lib/.server/env.ts": {

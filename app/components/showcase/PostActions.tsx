@@ -1,4 +1,4 @@
-import { ChatBubbleIcon, CopyIcon, ExternalLinkIcon, HeartFilledIcon, HeartIcon } from '@radix-ui/react-icons';
+import { ChatBubbleIcon, CopyIcon, ExternalLinkIcon, HeartFilledIcon, HeartIcon } from '~/components/ui/inline-icons';
 import type { PostView } from '~/lib/showcase';
 import { countLabel } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';

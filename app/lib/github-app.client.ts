@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { createCloudflareReturnURL } from '~/lib/auth-client';
 import { getJson, postJson } from '~/lib/json-request';
 
@@ -11,9 +11,9 @@ import { getJson, postJson } from '~/lib/json-request';
 const installStartedSchema = z.object({ installUrl: z.string() });
 const reuseStartedSchema = z.object({ authorizeUrl: z.string() });
 const repositoriesSchema = z.object({
-  unreachable: z.array(z.string()).default([]),
+  unreachable: z._default(z.array(z.string()), []),
   /** The person's own GitHub account, with the App on it, that they connected elsewhere and not here yet. */
-  reusable: z.array(z.object({ installationId: z.number(), accountLogin: z.string() })).default([]),
+  reusable: z._default(z.array(z.object({ installationId: z.number(), accountLogin: z.string() })), []),
   repositories: z.array(
     z.object({ id: z.number(), fullName: z.string(), defaultBranch: z.string(), private: z.boolean() }),
   ),

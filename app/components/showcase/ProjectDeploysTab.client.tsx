@@ -6,7 +6,7 @@ import {
   ExclamationTriangleIcon,
   ExternalLinkIcon,
   ReloadIcon,
-} from '@radix-ui/react-icons';
+} from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Spinner } from '@ui/Spinner';

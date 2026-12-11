@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatMediumDate } from '~/lib/dates';
-import { CheckIcon, CopyIcon } from '@radix-ui/react-icons';
-import { z } from 'zod';
+import { CheckIcon, CopyIcon } from '~/components/ui/inline-icons';
+import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { errorFeedback, FeedbackLine, type Feedback } from './Feedback';
 import { SettingsCard } from './SettingsLayout';
@@ -13,7 +13,7 @@ const tokenSchema = z.object({
   id: z.string(),
   label: z.string(),
   createdAt: z.number(),
-  lastUsedAt: z.number().nullable(),
+  lastUsedAt: z.nullable(z.number()),
   expiresAt: z.number(),
 });
 const tokensSchema = z.object({ tokens: z.array(tokenSchema) });

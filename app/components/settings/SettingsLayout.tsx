@@ -1,4 +1,4 @@
-import { DotsHorizontalIcon } from '@radix-ui/react-icons';
+import { DotsHorizontalIcon } from '~/components/ui/inline-icons';
 import type { ReactNode } from 'react';
 import { Menu } from '@ui/Menu';
 import { classNames } from '~/utils/classNames';

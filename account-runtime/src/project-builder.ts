@@ -1,5 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { accountRuntimeConnectionIdentity } from '../../app/lib/.server/cloudflare/cloudflare-api-runtime-identity';
 import {
   addedResources,
@@ -204,15 +204,15 @@ type JobRow = {
 };
 
 const jobSchema = z.object({
-  orgProjectId: z.string().uuid(),
-  userId: z.string().min(1).max(128),
-  branch: z.string().regex(/^[A-Za-z0-9._/-]{1,255}$/),
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  headReadAt: z.number().int().positive().optional(),
+  orgProjectId: z.uuid(),
+  userId: z.string().check(z.minLength(1), z.maxLength(128)),
+  branch: z.string().check(z.regex(/^[A-Za-z0-9._/-]{1,255}$/)),
+  commit: z.string().check(z.regex(/^[0-9a-f]{40}$/)),
+  headReadAt: z.optional(z.int().check(z.positive())),
   /** Whose push it is, when not the acting member themselves. */
-  pushedBy: z.string().min(1).max(128).optional(),
+  pushedBy: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
   /** A change someone offered: held to what the project already uses, whoever builds it. */
-  asCollaborator: z.literal(true).optional(),
+  asCollaborator: z.optional(z.literal(true)),
 });
 
 const planSchema = z.looseObject({
@@ -221,7 +221,7 @@ const planSchema = z.looseObject({
   install: z.string(),
   build: z.string(),
   workerName: z.string(),
-  migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.string().optional() })),
+  migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.optional(z.string()) })),
 });
 
 /** What a step leads to: the next step, a wait before this one is tried again, or the end of the job. */
@@ -774,7 +774,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /** Executes a tiny Node helper inside the build container as the unprivileged `build` user using base64-encoded JSON. */
-  private async runWorkspaceNode<T>(script: string, payloadJson: string, schema: z.ZodType<T>): Promise<T> {
+  private async runWorkspaceNode<T>(script: string, payloadJson: string, schema: z.ZodMiniType<T>): Promise<T> {
     const encoded = toBase64Utf8(payloadJson);
     const cmd = `node -e ${shellQuote(script)} ${shellQuote(encoded)}`;
     const out = await this.command(asBuildUserCommand(cmd), SHORT_TIMEOUT_MS);
@@ -842,7 +842,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const result = await this.runWorkspaceNode(
           script,
           JSON.stringify({ path, oldText, newText }),
-          z.object({ ok: z.boolean(), error: z.string().optional() }),
+          z.object({ ok: z.boolean(), error: z.optional(z.string()) }),
         );
         if (!result.ok) {
           throw new Error(result.error ?? 'Could not apply edit.');
@@ -907,7 +907,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     const rows = await this.runWorkspaceNode(
       script,
       '{}',
-      z.array(z.object({ path: z.string(), base64: z.string().nullable() })),
+      z.array(z.object({ path: z.string(), base64: z.nullable(z.string()) })),
     );
     return rows.map((row) => ({
       path: row.path,
@@ -1687,9 +1687,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const named = parseJson(
           text,
           z.looseObject({
-            name: z.string().optional(),
-            title: z.string().optional(),
-            queue_name: z.string().optional(),
+            name: z.optional(z.string()),
+            title: z.optional(z.string()),
+            queue_name: z.optional(z.string()),
           }),
         );
         const resourceName = named?.name ?? named?.title ?? named?.queue_name ?? '';
@@ -1712,7 +1712,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const text = await request.text();
         const consumer = parseJson(
           text,
-          z.looseObject({ script: z.string().optional(), service: z.string().optional() }),
+          z.looseObject({ script: z.optional(z.string()), service: z.optional(z.string()) }),
         );
         const targetWorker = consumer?.script ?? consumer?.service;
         if (!consumer || targetWorker !== gate.workerName) {
@@ -1742,7 +1742,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       }
       case 'check_workflow': {
         const text = await request.text();
-        const workflow = parseJson(text, z.looseObject({ script_name: z.string().optional() }));
+        const workflow = parseJson(text, z.looseObject({ script_name: z.optional(z.string()) }));
         if (!workflow || workflow.script_name !== gate.workerName) {
           return DEPLOY_REFUSED('A project can only register Workflows for its own Worker.');
         }
@@ -2048,7 +2048,7 @@ function boundDatabaseIdForBinding(settings: WorkerSettings | null, bindingName:
 }
 
 /** `text` as JSON of `schema`'s shape, or undefined when it is neither. */
-function parseJson<T>(text: string, schema: z.ZodType<T>): T | undefined {
+function parseJson<T>(text: string, schema: z.ZodMiniType<T>): T | undefined {
   try {
     const parsed = schema.safeParse(JSON.parse(text));
     return parsed.success ? parsed.data : undefined;

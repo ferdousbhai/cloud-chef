@@ -88,7 +88,7 @@ button,
   position: fixed;
   top: 12px;
   left: 12px;
-  z-index: var(--z-index-max);
+  z-index: 999;
   border: 1px solid var(--cc-border-selected);
   border-radius: var(--cc-radius);
   background: var(--cc-background-secondary);
@@ -119,34 +119,6 @@ button,
 .cloudchef-header a,
 .cloudchef-header a:visited {
   color: var(--cc-content-primary);
-}
-
-.cloudchef-header__menu-button {
-  display: inline-flex;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--cc-border-transparent);
-  border-radius: var(--cc-radius-sm);
-  background: var(--cc-background-secondary);
-  color: var(--cc-content-secondary);
-  transition:
-    border-color var(--cc-duration-fade) var(--cc-ease),
-    background-color var(--cc-duration-fade) var(--cc-ease),
-    color var(--cc-duration-fade) var(--cc-ease),
-    transform var(--cc-duration-move) var(--cc-ease);
-}
-
-.cloudchef-header__menu-button:hover {
-  border-color: var(--cc-content-accent);
-  background: var(--cc-background-tertiary);
-  color: var(--cc-content-accent);
-}
-
-.cloudchef-header__menu-button:active {
-  transform: translateY(1px);
 }
 
 .app-page-shell {
@@ -204,10 +176,6 @@ button,
   font-size: 14px;
   line-height: 20px;
   text-wrap: pretty;
-}
-
-.app-page-content {
-  margin-top: 36px;
 }
 
 .app-card {
@@ -300,16 +268,9 @@ button,
   }
 }
 
-@media (max-width: 1023px) {
-  .cloudchef-header[data-chat-started='true'] .cloudchef-brand-name {
-    display: none;
-  }
-}
-
 @media (pointer: coarse) {
   .cc-button,
-  .cc-icon-button,
-  .cloudchef-header__menu-button {
+  .cc-icon-button {
     min-width: 44px;
     min-height: 44px;
   }

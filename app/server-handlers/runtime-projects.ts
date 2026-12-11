@@ -1,5 +1,5 @@
 import { GITHUB_ACCESS_FIX, GITHUB_UNREACHABLE } from '~/lib/github-return-messages';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { GitHubError } from '~/lib/.server/github/github-api';
 import { gitHubAppFromEnv, type GitHubApp } from '~/lib/.server/github/github-app';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
@@ -31,31 +31,31 @@ import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
  * and how its publishes went, which the control plane records.
  */
 const MAX_REQUEST_BYTES = 8 * 1024;
-const COMMIT = z.string().regex(/^[0-9a-f]{40}$/);
+const COMMIT = z.string().check(z.regex(/^[0-9a-f]{40}$/));
 /** An Artifacts repository name as CloudChef makes a project's: `t-<project>`. */
-const REPO = z.string().regex(/^t-[A-Za-z0-9_-]{1,120}$/);
+const REPO = z.string().check(z.regex(/^t-[A-Za-z0-9_-]{1,120}$/));
 
-const projectFields = { orgProjectId: z.string().uuid() };
+const projectFields = { orgProjectId: z.uuid() };
 const projectSchema = z.strictObject(projectFields);
 const openProjectSchema = z.strictObject({
   ...projectFields,
   /** A per-account runtime opening a public or readable project for a read-only operation. */
-  readOnly: z.literal(true).optional(),
+  readOnly: z.optional(z.literal(true)),
 });
 const importedSchema = z.strictObject({ ...projectFields, repo: REPO, commit: COMMIT });
 const abandonSchema = z.strictObject(projectFields);
 const registerImportSchema = z.strictObject({
-  url: z.string().min(1).max(2_048),
-  name: z.string().trim().max(80).optional(),
+  url: z.string().check(z.minLength(1), z.maxLength(2_048)),
+  name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
 });
 const registerUploadSchema = z.strictObject({
   ...projectFields,
-  name: z.string().trim().min(1).max(80),
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
   repo: REPO,
   /** A copy's source project, which the person must be able to read. */
-  copiedFrom: z.string().uuid().optional(),
+  copiedFrom: z.optional(z.uuid()),
   /** Made empty, for history pushed from the person's own computer. */
-  pushed: z.literal(true).optional(),
+  pushed: z.optional(z.literal(true)),
 });
 /**
  * What the runtime may do with a project: its repository (null until imported), the member's role, and,
@@ -397,7 +397,7 @@ export async function runtimeAbandonImportAction(args: { request: Request; env: 
 
 const mainPushedSchema = z.strictObject({
   ...projectFields,
-  oldCommit: COMMIT.nullable(),
+  oldCommit: z.nullable(COMMIT),
   newCommit: COMMIT,
 });
 
@@ -432,7 +432,7 @@ export async function runtimeMainPushedAction(args: { request: Request; env: Env
  */
 export async function openProject<T extends z.infer<typeof projectSchema>>(
   args: { request: Request; env: Env },
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
 ): Promise<
   | {
       project: AccessibleProject;
