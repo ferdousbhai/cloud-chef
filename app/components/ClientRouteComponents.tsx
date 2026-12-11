@@ -39,16 +39,12 @@ const LazyNotifications = lazy(() =>
 const LazyReports = lazy(() =>
   import('~/components/showcase/Reports.client').then((mod) => ({ default: mod.Reports })),
 );
-const LazyTelemetryPreference = lazy(() =>
-  import('~/components/trust/TelemetryPreference.client').then((mod) => ({ default: mod.TelemetryPreference })),
-);
 
 const getClientHeader = createClientOnlyFn(() => LazyHeader);
 const getClientHomepage = createClientOnlyFn(() => LazyHomepage);
 const getClientSettingsContent = createClientOnlyFn(() => LazySettingsContent);
 const getClientNotifications = createClientOnlyFn(() => LazyNotifications);
 const getClientReports = createClientOnlyFn(() => LazyReports);
-const getClientTelemetryPreference = createClientOnlyFn(() => LazyTelemetryPreference);
 
 export const ClientHeader = createClientComponent<EmptyProps>(getClientHeader, <HeaderLoadingFallback />);
 export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
@@ -65,7 +61,6 @@ export const ClientReports = createClientComponent<EmptyProps>(
   getClientReports,
   <Loading message="Loading reports…" />,
 );
-export const ClientTelemetryPreference = createClientComponent<EmptyProps>(getClientTelemetryPreference, null);
 
 function HeaderLoadingFallback() {
   return (

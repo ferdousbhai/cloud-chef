@@ -6,10 +6,9 @@ import {
 } from '~/lib/cloudflare/data/posts.server';
 
 /**
- * Showcase media in CloudChef's own R2 (`SHOWCASE_MEDIA`): screenshots of public projects' live sites, and the clips
- * their authors approved (a timeline, its pictures and spoken lines, app/lib/reel.ts), the account boundary's one
- * exception (ARCHITECTURE.md). Each object is `posts/<post id>/<media id>.<ext>`, served at `/media/<media id>.<ext>`
- * only while its post is shown, and deleted once its row is gone.
+ * Showcase media in CloudChef's own R2 (`SHOWCASE_MEDIA`): screenshots of public projects' live sites, the account
+ * boundary's one exception (ARCHITECTURE.md). Each object is `posts/<post id>/<media id>.<ext>`, served at
+ * `/media/<media id>.<ext>` only while its post is shown, and deleted once its row is gone.
  */
 
 /** The R2 key of a post's media item. */
@@ -20,7 +19,7 @@ export function mediaKey(postId: string, mediaId: string, contentType: string): 
 
 /** The media id in a `/media/<id>.<ext>` path, or null when it isn't one. */
 function mediaIdOf(pathname: string): string | null {
-  const match = /^\/media\/([0-9a-f-]{36})\.(?:webp|png|jpeg|json|mpeg)$/.exec(pathname);
+  const match = /^\/media\/([0-9a-f-]{36})\.(?:webp|png|jpeg)$/.exec(pathname);
   return match?.[1] ?? null;
 }
 
@@ -52,9 +51,8 @@ function mediaHeaders(media: { contentType: string }, cacheControl: string, etag
 }
 
 /**
- * Serves a media item from R2, as the type its row records and nothing a browser could sniff into another. A byte
- * range is answered as one (Safari asks for a clip's sound that way before it plays it), HEAD reads metadata only,
- * and a matching ETag returns 304 without transferring bytes.
+ * Serves a media item from R2, as the type its row records and nothing a browser could sniff into another. Byte
+ * ranges are answered with 206, HEAD reads metadata only, and a matching ETag returns 304 without transferring bytes.
  */
 async function serveObject(
   env: Env,

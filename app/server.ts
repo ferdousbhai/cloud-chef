@@ -69,7 +69,6 @@ import {
   projectSecretsDeleteAction,
   projectSecretsSetAction,
 } from './server-handlers/project-operations';
-import { moveRequestsAction, saveMoveRequestAction, withdrawMoveRequestAction } from './server-handlers/move-requests';
 import {
   PROJECT_AI_EDIT_DISCARD_ROUTE,
   PROJECT_AI_EDIT_PUBLISH_ROUTE,
@@ -162,7 +161,6 @@ import {
   projectDeletionPreviewAction,
   runtimeDeletableProjectAction,
 } from './server-handlers/project-deletion';
-import { clientTelemetryAction } from './server-handlers/client-telemetry';
 import * as showcase from './server-handlers/showcase';
 import { deleteGoneMediaBestEffort, serveMediaAction } from './lib/.server/showcase/media';
 import { runShowcaseJobs, type ShowcaseJob } from './lib/.server/showcase/jobs';
@@ -230,7 +228,6 @@ type RouteHandler = (args: { request: Request; env: Env }) => Response | Promise
 const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
   Object.entries({
     '/api/health': ['GET', healthAction],
-    '/api/client-telemetry': ['POST', clientTelemetryAction],
     '/api/auth/session': ['GET', authSessionAction],
     '/api/auth/sign-out': ['POST', signOutAction],
     '/api/auth/email/start': ['POST', startEmailSignInAction],
@@ -304,9 +301,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/command-line/runs/rerun': ['POST', commandLineRerunAction],
     '/api/command-line/user': ['GET', commandLineUserAction],
     '/api/profile/username': ['POST', setUsernameAction],
-    '/api/move-requests': ['GET', moveRequestsAction],
-    '/api/move-requests/save': ['POST', saveMoveRequestAction],
-    '/api/move-requests/withdraw': ['POST', withdrawMoveRequestAction],
     '/api/projects/visibility': ['POST', setVisibilityAction],
     '/api/projects/rename': ['POST', renameProjectAction],
     '/api/projects/copy': ['POST', copyProjectAction],
@@ -358,7 +352,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/showcase/posts/caption': ['POST', showcase.captionAction],
     '/api/showcase/posts/shown': ['POST', showcase.shownAction],
     '/api/showcase/posts/delete': ['POST', showcase.deletePostAction],
-    '/api/showcase/posts/clip/remove': ['POST', showcase.removeReelAction],
     '/api/showcase/posts/hidden': ['GET', showcase.hiddenPostsAction],
     '/api/showcase/profile': ['POST', showcase.profileAction],
     '/api/showcase/notifications': ['GET', showcase.notificationsAction],

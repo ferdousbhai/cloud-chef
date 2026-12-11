@@ -312,7 +312,6 @@ function ProjectPageContent({
               post={post}
               onCaption={(caption) => setPost((current) => (current ? { ...current, caption } : current))}
               onGone={() => setGone(true)}
-              onReelRemoved={() => setPost((current) => (current ? { ...current, reel: null } : current))}
               onRemix={canEdit && (isPublic || canManage) ? copy.start : undefined}
               isPrivate={!isPublic}
             />
@@ -732,18 +731,16 @@ const noChanges = () => () => undefined;
 /**
  * The app itself, running, where the post's picture would be: anyone can use it right here. The picture shows until
  * it has loaded, and stays when the app doesn't let other sites show it (then its maker gets a 1-click AI fix prompt).
- * A post with a clip can switch to it.
  */
 function PostApp({ post, fullName }: { post: PostView; fullName: string | null }) {
   const { manages } = useShowcaseViewer();
-  const [clip, setClip] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const mounted = useSyncExternalStore(
     noChanges,
     () => true,
     () => false,
   );
-  const live = post.siteFrameable && !clip;
+  const live = post.siteFrameable;
 
   const copyEmbedFix = () => {
     const prompt = allowEmbedPrompt(fullName ?? post.projectId, window.location.origin);
@@ -774,15 +771,6 @@ function PostApp({ post, fullName }: { post: PostView; fullName: string | null }
         <div className={classNames('size-full', { 'pointer-events-none absolute inset-0': live })}>
           <PostMedia post={post} variant="page" priority />
         </div>
-      ) : null}
-      {post.siteFrameable && post.reel ? (
-        <button
-          type="button"
-          onClick={() => setClip((current) => !current)}
-          className="absolute bottom-3 right-3 rounded-full bg-black/65 px-3.5 py-1.5 text-sm font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur-sm hover:bg-black/75"
-        >
-          {clip ? 'Use the app' : 'Watch the clip'}
-        </button>
       ) : null}
       {!post.siteFrameable && manages(post.id) ? (
         <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-black/75 px-3 py-2 text-xs text-white backdrop-blur-sm">

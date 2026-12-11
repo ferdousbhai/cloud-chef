@@ -77,9 +77,9 @@ const POST_COLUMNS = `posts.id, posts.project_id, posts.caption, posts.site_url,
   source_projects.name AS remixed_from_name, source_projects.slug AS remixed_from_slug,
   source_owners.username AS remixed_from_username,
   (SELECT json_group_array(json_object('id', media.id, 'kind', media.kind, 'width', media.width,
-     'height', media.height, 'contentType', media.content_type, 'durationMs', media.duration_ms))
+     'height', media.height, 'contentType', media.content_type))
    FROM post_media AS media WHERE media.post_id = posts.id AND media.state = 'ready'
-     AND (media.part_of IS NULL OR (media.kind = 'reel_still' AND media.position = 0))) AS media`;
+     AND media.kind = 'screenshot') AS media`;
 
 /** What a post is read with: its project, its author, its project's author, and any public remix source. */
 const POST_JOINS = `JOIN org_projects AS projects ON projects.id = posts.project_id
@@ -101,17 +101,13 @@ const PUBLIC = `posts.status = 'visible' AND projects.visibility = 'public' AND 
 const beforeCursor = (shownAt: string, id: string) =>
   `(posts.shown_at < ${shownAt} OR (posts.shown_at = ${shownAt} AND posts.id < ${id}))`;
 
-/**
- * A media row as POST_COLUMNS gathers it: the screenshot, and a clip's timeline with its first picture (the rest of
- * a clip's files are read by the player from its timeline). Any other kind is not shown.
- */
+/** A media row as POST_COLUMNS gathers it: the post's live-site screenshot. */
 type MediaJson = {
   id: string;
   kind: string;
   width: number | null;
   height: number | null;
   contentType: string;
-  durationMs: number | null;
 };
 
 /** Where a media item is served: CloudChef's own address, by its id, so a replaced picture is a new address. */
@@ -123,8 +119,6 @@ function toPostView(row: PostRow): PostView {
   // SAFETY: `media` is the json_group_array of POST_COLUMNS, whose objects have exactly these fields.
   const media: MediaJson[] = row.media ? (JSON.parse(row.media) as MediaJson[]) : [];
   const screenshot = media.find((item) => item.kind === 'screenshot');
-  const reel = media.find((item) => item.kind === 'reel');
-  const poster = media.find((item) => item.kind === 'reel_still');
   return {
     id: row.id,
     projectId: row.project_id,
@@ -137,14 +131,6 @@ function toPostView(row: PostRow): PostView {
     screenshot: screenshot
       ? { url: mediaPath(screenshot), width: screenshot.width ?? 1280, height: screenshot.height ?? 800 }
       : null,
-    reel:
-      reel && poster
-        ? {
-            url: mediaPath(reel),
-            poster: { url: mediaPath(poster), width: poster.width ?? 1280, height: poster.height ?? 800 },
-            seconds: (reel.durationMs ?? 0) / 1000,
-          }
-        : null,
     updated: row.published_count > 1,
     shownAt: row.shown_at,
     likeCount: row.like_count,
@@ -632,20 +618,13 @@ export async function setBio(db: D1Database, userId: string, bio: string): Promi
 
 export type NewMedia = {
   id: string;
-  /**
-   * An automatic screenshot; or a clip the agent made and its author approved (migrations/0059): its timeline, and
-   * its pictures and spoken lines (`partOf` the timeline, in `position` order).
-   */
-  kind: 'screenshot' | 'reel' | 'reel_still' | 'reel_audio';
-  origin: 'automatic' | 'agent';
+  kind: 'screenshot';
+  origin: 'automatic';
   r2Key: string;
   contentType: string;
   bytes: number;
   width: number | null;
   height: number | null;
-  durationMs?: number | null;
-  partOf?: string | null;
-  position?: number;
   commit: string | null;
   state: 'pending' | 'ready';
 };
@@ -655,7 +634,7 @@ function insertMedia(db: D1Database, postId: string, media: NewMedia, now: numbe
     .prepare(
       `INSERT INTO post_media (id, post_id, kind, origin, r2_key, content_type, bytes, width, height, duration_ms,
          part_of, position, commit_sha, state, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, 0, ?10, ?11, ?12)`,
     )
     .bind(
       media.id,
@@ -667,9 +646,6 @@ function insertMedia(db: D1Database, postId: string, media: NewMedia, now: numbe
       media.bytes,
       media.width,
       media.height,
-      media.durationMs ?? null,
-      media.partOf ?? null,
-      media.position ?? 0,
       media.commit,
       media.state,
       now,
@@ -696,46 +672,6 @@ export async function replaceScreenshot(
     insertMedia(db, args.postId, args.media, Date.now()),
   ]);
   return true;
-}
-
-/**
- * A clip its author approved in the chat, replacing the post's clip before it (whose objects are deleted with their
- * rows). Only someone who manages the post, while it isn't removed and its project is public. A new clip moves a
- * visible post back to the top of its author's page when it last moved more than a day ago, as a publish does.
- */
-export async function replaceReel(
-  db: D1Database,
-  args: { postId: string; userId: string; reel: NewMedia; parts: readonly NewMedia[]; now?: number },
-): Promise<ManagedPost> {
-  const post = await requireManagedPost(db, args.postId, args.userId);
-  if (post.status === 'removed' || !post.projectPublic) {
-    throw new ShowcaseError('This post can’t take a clip now.', 409);
-  }
-  const now = args.now ?? Date.now();
-  await db.batch([
-    db
-      .prepare(`DELETE FROM post_media WHERE post_id = ? AND kind IN ('reel', 'reel_still', 'reel_audio')`)
-      .bind(args.postId),
-    insertMedia(db, args.postId, args.reel, now),
-    ...args.parts.map((part) => insertMedia(db, args.postId, { ...part, partOf: args.reel.id }, now)),
-    db
-      .prepare(
-        `UPDATE posts SET updated_at = ?2,
-           shown_at = CASE WHEN status = 'visible' AND ?2 - shown_at > ?3 THEN ?2 ELSE shown_at END
-         WHERE id = ?1`,
-      )
-      .bind(args.postId, now, POST_MOVE_INTERVAL_MS),
-  ]);
-  return post;
-}
-
-/** Takes a post's clip off it, leaving its screenshot. */
-export async function removeReel(db: D1Database, args: { postId: string; userId: string }): Promise<void> {
-  await requireManagedPost(db, args.postId, args.userId);
-  await db
-    .prepare(`DELETE FROM post_media WHERE post_id = ? AND kind IN ('reel', 'reel_still', 'reel_audio')`)
-    .bind(args.postId)
-    .run();
 }
 
 /** A media item to serve: only a ready one of a post anyone may see. */

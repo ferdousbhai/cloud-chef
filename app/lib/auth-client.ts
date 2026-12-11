@@ -1,19 +1,12 @@
-import { createClientOnlyFn } from '@tanstack/react-start';
 import { useEffect } from 'react';
 import * as z from 'zod/mini';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
-import { captureProductEvent } from '~/lib/telemetry.client';
 import {
   CLOUDFLARE_AUTHORIZATION_ERROR_PARAM,
   CLOUDFLARE_CONNECT_MESSAGE_PARAM,
 } from '~/lib/cloudflare/authorization-recovery';
 import { getJson, noContentSchema, postJson, RequestError } from '~/lib/json-request';
 import { createAtom, useAtom } from '~/lib/observable';
-
-// Client-only: the telemetry module may not be reached from server code, which imports this file.
-const captureCloudflareConnectStarted = createClientOnlyFn(() => {
-  void captureProductEvent('cloudflare_connect_started');
-});
 
 type AuthState = {
   data: CloudflareAuthSession | null;
@@ -107,7 +100,6 @@ export async function signInWithCloudflare(
   callbackURL = window.location.href,
   options: { organizationId?: string } = {},
 ): Promise<boolean> {
-  captureCloudflareConnectStarted();
   try {
     const { authorizationUrl } = await postJson(
       '/api/cloudflare/connection/start',

@@ -5,14 +5,13 @@ import {
   ExclamationTriangleIcon,
   EyeNoneIcon,
   Link2Icon,
-  MinusCircledIcon,
   Pencil1Icon,
   TrashIcon,
 } from '@radix-ui/react-icons';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
-import { removeReel, setPostShown } from '~/lib/showcase-api';
+import { setPostShown } from '~/lib/showcase-api';
 import type { PostView } from '~/lib/showcase';
 import { useShowcaseViewer } from './ViewerContext';
 
@@ -23,14 +22,13 @@ const ReportDialog = lazy(() => import('./PostDialogs').then((module) => ({ defa
 type Dialog = 'caption' | 'delete' | 'report' | null;
 
 /**
- * A post's own menu. Its author (and a team project's admins) can edit the caption, remove its clip, hide it from
+ * A post's own menu. Its author (and a team project's admins) can edit the caption, hide it from
  * their page, or delete it; anyone can copy its link or report it.
  */
 export function PostMenu({
   post,
   onCaption,
   onGone,
-  onReelRemoved,
   onRemix,
   isPrivate = false,
 }: {
@@ -40,8 +38,6 @@ export function PostMenu({
   onCaption: (caption: string | null) => void;
   /** Hidden or deleted: gone from this page. */
   onGone: () => void;
-  /** Its clip was taken off; the post stays. */
-  onReelRemoved?: () => void;
   /** Starts remixing this app when Remix is tucked into the menu. */
   onRemix?: () => void;
 }) {
@@ -64,15 +60,6 @@ export function PostMenu({
       .catch((error) => lazyToast.error(messageOf(error, 'The post couldn’t be hidden. Try again.')));
   };
 
-  const takeOffClip = () => {
-    removeReel(post.id)
-      .then(() => {
-        lazyToast.success('Clip removed.');
-        onReelRemoved?.();
-      })
-      .catch((error) => lazyToast.error(messageOf(error, 'The clip couldn’t be removed. Try again.')));
-  };
-
   return (
     <>
       <Menu
@@ -90,12 +77,6 @@ export function PostMenu({
               <Pencil1Icon />
               Edit caption
             </MenuItem>
-            {post.reel ? (
-              <MenuItem action={takeOffClip}>
-                <MinusCircledIcon />
-                Remove clip
-              </MenuItem>
-            ) : null}
             {isPrivate ? null : (
               <MenuItem action={hide}>
                 <EyeNoneIcon />

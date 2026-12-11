@@ -9,7 +9,6 @@ const cloudflareConnectionStatusAction = vi.hoisted(() => vi.fn());
 const startCloudflareConnectionAction = vi.hoisted(() => vi.fn());
 const pruneCloudflareAuthDataBestEffort = vi.hoisted(() => vi.fn());
 const runtimeOpenProjectAction = vi.hoisted(() => vi.fn());
-const clientTelemetryAction = vi.hoisted(() => vi.fn());
 
 vi.mock('@tanstack/react-start/server-entry', () => ({ default: { fetch: tanstackFetch } }));
 vi.mock('./lib/.server/auth', () => ({ getAuthSession }));
@@ -25,7 +24,6 @@ vi.mock('./server-handlers/runtime-projects', async (importOriginal) => ({
   ...(await importOriginal<typeof RuntimeProjects>()),
   runtimeOpenProjectAction,
 }));
-vi.mock('./server-handlers/client-telemetry', () => ({ clientTelemetryAction }));
 vi.mock('./lib/cloudflare/data/cloudflare-auth-retention.server', () => ({ pruneCloudflareAuthDataBestEffort }));
 
 import server from './server';
@@ -61,7 +59,6 @@ describe('server Agent routing boundary', () => {
       .mockResolvedValue(Response.json({ error: 'Invalid request.' }, { status: 400 }));
     pruneCloudflareAuthDataBestEffort.mockReset().mockResolvedValue(undefined);
     runtimeOpenProjectAction.mockReset().mockResolvedValue(Response.json({ repo: 't-site' }));
-    clientTelemetryAction.mockReset().mockResolvedValue(new Response(null, { status: 202 }));
   });
 
   it('leaves non-Builder Agent-looking routes to the application router', async () => {
@@ -267,19 +264,6 @@ describe('server Agent routing boundary', () => {
     expect(rejected.status).toBe(405);
     expect(rejected.headers.get('Allow')).toBe('POST');
     expect(runtimeOpenProjectAction).toHaveBeenCalledOnce();
-  });
-
-  it('routes only POST requests to privacy-safe client telemetry ingestion', async () => {
-    const request = new Request('https://cloudchef.build/api/client-telemetry', { method: 'POST' });
-
-    const response = await server.fetch(request, testEnv());
-
-    expect(response.status).toBe(202);
-    expect(clientTelemetryAction).toHaveBeenCalledWith({ request, env: {} });
-    const rejected = await server.fetch(new Request('https://cloudchef.build/api/client-telemetry'), testEnv());
-    expect(rejected.status).toBe(405);
-    expect(rejected.headers.get('Allow')).toBe('POST');
-    expect(clientTelemetryAction).toHaveBeenCalledOnce();
   });
 
   it('preserves an explicit application cache policy', async () => {

@@ -1,5 +1,5 @@
 {
-  "total": 213,
+  "total": 208,
   "counts": {
     "app/components/settings/AccountDataCard.client.test.tsx": {
       "anti-slop/no-module-mocking": 2,
@@ -54,9 +54,6 @@
     "app/lib/hex-digest.ts": {
       "anti-slop/no-runtime-typeof": 1
     },
-    "app/lib/telemetry.client.ts": {
-      "anti-slop/no-unknown-parameters": 1
-    },
     "app/routes/__root.tsx": {
       "anti-slop/no-runtime-typeof": 2,
       "anti-slop/no-unknown-parameters": 2
@@ -73,10 +70,6 @@
     "app/server-handlers/auth.test.ts": {
       "anti-slop/no-module-mocking": 1
     },
-    "app/server-handlers/client-telemetry.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
     "app/server-handlers/cloudflare-integration.test.ts": {
       "anti-slop/no-chained-type-assertions": 4,
       "anti-slop/no-module-mocking": 3,
@@ -91,7 +84,7 @@
     },
     "app/server.test.ts": {
       "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/no-module-mocking": 9
+      "anti-slop/no-module-mocking": 8
     },
     "app/utils/classNames.ts": {
       "anti-slop/no-runtime-typeof": 2

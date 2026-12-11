@@ -15,7 +15,6 @@ const SAMPLE_POST: PostView = {
   path: '/ferdous/glossary',
   author: { username: 'ferdous', name: 'Ferdous', image: null },
   screenshot: null,
-  reel: null,
   likeCount: 3,
   commentCount: 2,
   copyCount: 1,

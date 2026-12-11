@@ -1,7 +1,6 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { LazyToaster } from '~/components/ui/LazyToaster';
 import { authClient } from '~/lib/auth-client';
-import { captureProductEvent } from '~/lib/telemetry.client';
 
 const ProjectsHome = lazy(() =>
   import('./projects/ProjectsHome.client').then((module) => ({ default: module.ProjectsHome })),
@@ -10,11 +9,6 @@ const SignInPrompt = lazy(() => import('./SignInPrompt').then((module) => ({ def
 
 export function Homepage() {
   const { data: session, isPending } = authClient.useSession();
-
-  useEffect(() => {
-    void captureProductEvent('landing_viewed');
-  }, []);
-
   const signedIn = Boolean(session);
 
   return (

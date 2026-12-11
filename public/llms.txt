@@ -47,7 +47,6 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 
 - [Home](https://cloudchef.build/): your projects (or sign-in when signed out).
 - Project pages (`/<owner>/<slug>`) and user pages (`/<username>`): public projects to try, inspect, discuss, or remix, with App, Comments, Versions, Code, and Settings tabs.
-- [Move your site](https://cloudchef.build/move): for someone with a Shopify shop, a WordPress site or another hosted site who wants it rebuilt as their own web app in their own Cloudflare account. Done with them by CloudChef's maintainer, not self-serve: signed in, they ask with the form there. For a shop, Shopify stays as the backend.
 - [Settings](https://cloudchef.build/settings): the connected Cloudflare account, spaces, and command-line tokens.
 - [Sign in](https://cloudchef.build/sign-in): with Cloudflare, Google, or a link sent by email.
 

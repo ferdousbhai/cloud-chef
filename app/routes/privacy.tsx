@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { ClientTelemetryPreference } from '~/components/ClientRouteComponents';
 import { TrustPage, TrustPairs, TrustSection } from '~/components/trust/TrustPage';
 import { CLOUDCHEF_OPERATOR, TRUST_PAGE_HEADINGS, createPublicBetaTrustPageHead } from '~/lib/trust';
 
@@ -20,17 +19,13 @@ function PrivacyPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.privacy}
-      summary="CloudChef’s own account stores only the records needed to authenticate you, connect Cloudflare, locate your user-owned runtime, and operate the service, plus narrow product telemetry if you opt in. Project and conversation data stays in the Cloudflare account you build in: your own, or that of someone who shared a project with you; the browser keeps only rebuildable in-memory views."
+      summary="CloudChef’s own account stores only the records needed to authenticate you, connect Cloudflare, locate your user-owned runtime, and operate the service. Project data stays in the Cloudflare account you build in: your own, or that of someone who shared a project with you."
     >
       <TrustSection title="What CloudChef stores in its own account">
         <p>The operator control plane stores:</p>
         <ul>
           <li>your sign-in identity: Cloudflare, Google, or a verified email address</li>
           <li>your Cloudflare account details, if you connect one</li>
-          <li>
-            each site you asked to have moved (on <Link to="/move">Move your site</Link>): its address, the platform you
-            chose, your note if you left one, and when you asked, until you withdraw the request or erase your account
-          </li>
           <li>
             whose Cloudflare accounts you work in (your own, and those of people who shared a project with you) and what
             you may do there; and each project shared with you or by you: who it was shared with, what they may do, and,
@@ -58,10 +53,9 @@ function PrivacyPage() {
           </li>
           <li>
             your page and posts: the line about you, a post for each public project you publish (its caption, live
-            address, a screenshot of it, and any clip of it you approved, kept in CloudChef&apos;s own storage), who you
-            follow, what you liked, your comments, your notifications, copies you asked for before you connected
-            Cloudflare, and reports you sent (a visitor who reports is kept only as a one-way hash of their internet
-            address, to limit reports)
+            address, and a screenshot of it, kept in CloudChef&apos;s own storage), who you follow, what you liked, your
+            comments, your notifications, copies you asked for before you connected Cloudflare, and reports you sent (a
+            visitor who reports is kept only as a one-way hash of their internet address, to limit reports)
           </li>
           <li>hashed authentication sessions and emailed sign-in links</li>
           <li>encrypted OAuth credentials</li>
@@ -70,7 +64,7 @@ function PrivacyPage() {
           <li>provisioning status</li>
           <li>narrow operational records</li>
         </ul>
-        <p>It also holds sampled service logs and, only if you opt in, allowlisted product telemetry.</p>
+        <p>It also holds sampled service logs.</p>
         <p>The control-plane database does not store:</p>
         <ul>
           <li>prompt or transcript bodies</li>
@@ -80,16 +74,12 @@ function PrivacyPage() {
           <li>raw AI responses</li>
         </ul>
         <p>
-          Your page, your posts, their screenshots and clips, their captions, comments and like and follower counts are
-          public: anyone on the web can see them. Who follows you is shown only to you; who liked a post, only to its
-          author. Your email is never shown. Making a project private takes its post off your page and deletes its
-          screenshot; erasing your account deletes all of it. Screenshots are taken by Cloudflare Browser Rendering in
+          Your page, your posts, their screenshots, their captions, comments and like and follower counts are public:
+          anyone on the web can see them. Who follows you is shown only to you; who liked a post, only to its author.
+          Your email is never shown. Making a project private takes its post off your page and deletes its screenshot;
+          erasing your account deletes all of it. Screenshots are taken by Cloudflare Browser Rendering in
           CloudChef&apos;s own account, which opens your site&apos;s public address as any visitor would, and each
-          posted site&apos;s address is checked with Cloudflare&apos;s URL Scanner. A clip of your app is made by the
-          builder in your own workspace and Cloudflare account, when you ask for one: pictures of your live site and
-          lines spoken by Workers AI. It stays in your account until you press Approve in the chat, and goes on your
-          post only then; Remove clip on the post takes it off. The picture of your site on a project&apos;s card is
-          taken by Browser Rendering in your own Cloudflare account, and kept there.
+          posted site&apos;s address is checked with Cloudflare&apos;s URL Scanner.
         </p>
         <p>
           Chat catalogs, transcripts, generated files, workspace state, deployment records, and generated Cloudflare
@@ -103,10 +93,9 @@ function PrivacyPage() {
           {CLOUDCHEF_OPERATOR.legalName}, a {CLOUDCHEF_OPERATOR.legalForm}, operates CloudChef and is the controller for
           personal data CloudChef processes to operate the service. Its business correspondence address is{' '}
           {CLOUDCHEF_OPERATOR.correspondenceAddress}. This includes account, authentication, Cloudflare-connection,
-          requested AI-building workflow, support, security, and optional product-telemetry processing. Persistent
-          server-side project and conversation state remains in the connected Cloudflare account. You control that
-          account and are responsible for processing performed by applications you publish. Cloudflare and GitHub also
-          process data under their own terms and privacy roles.
+          support, and security processing. Persistent server-side project and conversation state remains in the
+          connected Cloudflare account. You control that account and are responsible for processing performed by
+          applications you publish. Cloudflare and GitHub also process data under their own terms and privacy roles.
         </p>
       </TrustSection>
 
@@ -193,13 +182,6 @@ function PrivacyPage() {
             requests, protecting users and infrastructure, enforcing the Terms, and establishing or defending legal
             claims, or to meet a legal obligation.
           </li>
-          <li>
-            <strong>Optional product telemetry:</strong> allowlisted events, opaque journey or error-event identifiers,
-            status values, and bounded numeric metrics. Consent is requested before CloudChef sends this telemetry.
-            Prompts, source code, credentials, URLs, and direct user identifiers are excluded. The request omits browser
-            credentials; a client IP supplied by Cloudflare is used transiently as a rate-limit key and is not included
-            in the application event log.
-          </li>
         </ul>
       </TrustSection>
 
@@ -231,20 +213,13 @@ function PrivacyPage() {
         </p>
       </TrustSection>
 
-      <TrustSection title="Browser storage and telemetry choice">
+      <TrustSection title="Browser storage">
         <p>
           Essential browser storage includes a 30-day authentication cookie, short-lived OAuth and recovery state, theme
-          and builder-model preferences, and a pending prompt in tab-scoped session storage. Chat, transcript, and
-          workspace presentation caches remain only in memory and are rebuilt from your Cloudflare account after a
-          reload. Preferences remain until replaced or cleared in your browser.
+          preferences, and any optional AI API key you choose to save for Ask Gemini (kept only in your browser and
+          never stored by CloudChef). Preferences remain until replaced or cleared in your browser. CloudChef does not
+          collect client-side product telemetry.
         </p>
-        <p>
-          Optional product telemetry is off until you allow it. Your choice is stored locally. CloudChef also honors
-          Global Privacy Control and Do Not Track. Disabling telemetry stops future telemetry but does not remove events
-          already received. You may withdraw telemetry consent at any time without affecting processing that occurred
-          before withdrawal.
-        </p>
-        <ClientTelemetryPreference />
       </TrustSection>
 
       <TrustSection title="Where data is held and disclosed">
@@ -317,7 +292,6 @@ function PrivacyPage() {
           <li>connection metadata, granted scopes, and model settings</li>
           <li>your runtime locators, and your place in other people&apos;s accounts</li>
           <li>the Cloudflare changes you asked an owner to approve, and GitHub connections you started</li>
-          <li>the sites you asked to have moved</li>
         </ul>
         <p>
           It also deletes your workspace in each Cloudflare account someone else added you to, as leaving it would, and
@@ -345,7 +319,6 @@ function PrivacyPage() {
           <li>your own projects and the projects shared with you, and the Cloudflare changes you asked for</li>
           <li>GitHub connections you started, and sign-in links emailed to you</li>
           <li>your authentication-session and OAuth-state records</li>
-          <li>the sites you asked to have moved</li>
         </ul>
         <p>
           Encrypted credential material, initialisation vectors, credential handles, session token hashes, and the
@@ -366,11 +339,11 @@ function PrivacyPage() {
             deployed are retained, keep running, keep billing to your account, and are yours to remove.
           </strong>{' '}
           Chats, transcripts, project files, and deployment records also stay there under that account’s controls, and
-          the account export does not contain them: download individual project source with Download code in the project
-          header, and use your Cloudflare account’s own tools for the rest. The browser holds no persistent chat,
-          transcript, or project replica. Its theme, model, telemetry-choice, and tab-session data are not reachable
-          from the server and are in no export; the authentication cookie is sent with requests so the server can verify
-          sign-in. Settings lists exactly what to clear.
+          the account export does not contain them: download individual project source with Download ZIP on the project
+          page, and use your Cloudflare account’s own tools for the rest. The browser holds no persistent project
+          replica. Its theme and optional local AI key are not reachable from the server and are in no export; the
+          authentication cookie is sent with requests so the server can verify sign-in. Settings lists exactly what to
+          clear.
         </p>
         <p>
           Workspace Worker and Computer container logs, AI Gateway request logs (when you have not turned them off), and
