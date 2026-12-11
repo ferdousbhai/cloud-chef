@@ -1,24 +1,27 @@
 ---
 name: cloudchef
-description: Work on CloudChef (cloudchef.build) projects from this computer with the `cloudchef` command - list, clone and copy projects, make one public or private, publish changes by pushing to main, preview a branch, wait for a publish to finish, and read a publish log to fix a failed one. Use when the user mentions CloudChef or cloudchef.build, or when the current git repository has a remote on a CloudChef host, such as https://cloudchef.build/ferdous/alberta-plan-glossary.git.
+description: Work on CloudChef (cloudchef.build) projects from this computer with the `cloudchef` command - list, clone, create, fork, and ship projects via git + Cloudflare `cf` (`cloudflare.config.ts`), manage Worker secrets, custom domains, runtime logs, threads, and collaborator shares, wait for publishes, and read build logs. Use when the user mentions CloudChef or cloudchef.build, or when the current git repository has a remote on a CloudChef host, such as https://cloudchef.build/ferdous/alberta-plan-glossary.git.
 ---
 
 # CloudChef
 
-CloudChef keeps each project as a git repository and publishes it to the project owner's Cloudflare account. The
-`cloudchef` command works with CloudChef the way `gh` works with GitHub. Run `cloudchef help` for every command.
+CloudChef keeps each project as a git repository in Cloudflare Artifacts and builds and publishes it to the project
+owner's own Cloudflare account (`cloudflare.config.ts` + `cf`). The `cloudchef` command works with CloudChef the way
+`gh` works with GitHub. Run `cloudchef help` for every command.
 
 ## Projects are git repositories
 
 - A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, and its git address is
   `https://cloudchef.build/ferdous/alberta-plan-glossary.git`.
+- Every deployable project has a `package.json` with a `build` script (running `cf build` or `vite build` with
+  `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at the repository root.
 - `cloudchef repo list` lists the projects you can use: name, account, your role (view or edit), whether it is public
   or private, last publish, site.
 - `cloudchef repo clone ferdous/alberta-plan-glossary` clones one into `~/cloudchef.build/ferdous/alberta-plan-glossary`
   (change the folder with `cloudchef config set clone-dir PATH`, or pass a folder as the second argument). Just the
   name works too when only one of your projects has it.
 - Git signs in through `cloudchef` (set up by `cloudchef auth login`), so plain `git pull` and `git push` work.
-- Pushing to `main` publishes the project to its live site.
+- Pushing to `main` builds and publishes the project to its live site. On owner/admin pushes, `cf deploy --prebuilt --provision=true` automatically provisions missing D1, KV, R2, Queue, and Workflow resources and applies `migrations/*.sql` to a single D1 database.
 - Pushing any other branch builds a preview of that branch and leaves the live site alone.
 - With the view role you can clone and pull but not push.
 - A push only adds to `main`'s history: one that would rewrite it is refused (`git pull`, then push again). When the
@@ -58,13 +61,34 @@ CloudChef keeps each project as a git repository and publishes it to the project
    again.
 3. `cloudchef run rerun` publishes the same commit again, for failures the code didn't cause (a timeout, a service
    outage).
-4. `cloudchef browse` opens the live site, or, on a branch other than `main`, that branch's preview.
+4. `cloudchef logs [--since 1h] [--errors] [--limit 50]` reads recent Workers Observability runtime logs from the
+   project's Cloudflare account.
+5. `cloudchef browse` opens the live site, or, on a branch other than `main`, that branch's preview.
 
 Run these inside the clone. Elsewhere, name the project: `cloudchef run watch --project ferdous/alberta-plan-glossary`.
 
-## Secrets
+## Secrets, domains, threads, and sharing
 
-- API keys and other secrets belong in Cloudflare (the project's Worker secrets), never in files in the repository.
+- **Secrets** (owner/admin only; stored directly on the Cloudflare Worker, never in CloudChef):
+  - `cloudchef secret list` — list secret names
+  - `cloudchef secret set NAME [VALUE]` — set or update a secret (reads stdin or prompts if `VALUE` is omitted)
+  - `cloudchef secret delete NAME` — remove a secret
+- **Custom domains** (owner/admin only; any hostname inside an active zone in the Cloudflare account):
+  - `cloudchef domain list`
+  - `cloudchef domain add app.example.com`
+  - `cloudchef domain remove app.example.com`
+- **Threads** (issues and feedback on a project's page):
+  - `cloudchef thread list` / `cloudchef thread view NUMBER`
+  - `cloudchef thread create "Title and details"` / `cloudchef thread reply NUMBER "Reply"`
+  - `cloudchef thread close NUMBER [--reason done|not_planned|duplicate]` / `cloudchef thread reopen NUMBER`
+- **Collaborators** (owner/admin only):
+  - `cloudchef share list`
+  - `cloudchef share add USERNAME_OR_EMAIL [--role edit|view]`
+  - `cloudchef share remove USERNAME_OR_EMAIL`
+
+## Security
+
+- API keys and other secrets belong in Cloudflare (`cloudchef secret set`), never in files in the repository.
 - `.env` and `.dev.vars` files aren't pushed; keep them listed in `.gitignore`.
 - Never print, log, commit, or paste the CloudChef token (`cloudchef auth token`, `~/.config/cloudchef/token`, or
   `CLOUDCHEF_TOKEN`). Git gets it from `cloudchef` by itself.

@@ -494,11 +494,18 @@ Projects
   repo fork PROJECT    Copy a project into your own account
   repo rewrite-main BRANCH  Replace a project's main with a branch's history (owner only)
 
-Publishes
+Publishes & Operations
   run list [PROJECT]   List a project's publishes and previews
   run view [RUN_ID]    Show a publish, or its log with --log
   run watch [RUN_ID]   Wait for a publish to finish
   run rerun [RUN_ID]   Publish the same commit again
+  secret               Manage Worker secrets (list, set, delete)
+  domain               Manage custom domains (list, add, remove)
+  logs                 Read recent Worker runtime logs
+
+Collaboration
+  thread               List, view, open, reply to, close, or reopen threads
+  share                Manage collaborator access (list, add, remove)
 
 More
   browse [PROJECT]     Open a project's site, or the current branch's preview
@@ -658,6 +665,52 @@ EOF
     "run view") echo "Usage: cloudchef run view [RUN_ID] [--project PROJECT] [--log]${NL}${NL}Without RUN_ID, the newest publish. url: is where to see it: the preview's address for a branch,${NL}the site for main." ;;
     "run watch") echo "Usage: cloudchef run watch [RUN_ID] [--project PROJECT] [--interval SECONDS]${NL}${NL}Waits for a publish to finish (inside a clone: the publish of its current commit) and${NL}exits 0 if it succeeded, 1 if not. On success it prints where to see it: Live at the site for main,${NL}Preview at the preview's address for another branch." ;;
     "run rerun") echo "Usage: cloudchef run rerun [RUN_ID] [--project PROJECT]${NL}${NL}Without RUN_ID, the newest publish." ;;
+    secret)
+      cat <<EOF
+Usage: cloudchef secret <list|set|delete> [-R PROJECT]
+
+  list [--json]                List secret names on the project's Worker (values are never returned)
+  set NAME [VALUE]             Set or update a Worker secret (reads stdin or prompts if VALUE is omitted)
+  delete NAME                  Delete a Worker secret
+EOF
+      ;;
+    domain)
+      cat <<EOF
+Usage: cloudchef domain <list|add|remove> [-R PROJECT]
+
+  list [--json]                List Workers Custom Domains attached to the project
+  add HOSTNAME                 Attach a hostname from an active zone in your Cloudflare account
+  remove HOSTNAME              Detach a custom domain from the project's Worker
+EOF
+      ;;
+    logs)
+      cat <<EOF
+Usage: cloudchef logs [-R PROJECT] [--since 1h] [--limit 50] [--errors] [--json]
+
+Reads recent Workers Observability runtime logs from the project's Cloudflare account.
+EOF
+      ;;
+    thread)
+      cat <<EOF
+Usage: cloudchef thread <list|view|create|reply|close|reopen> [-R PROJECT]
+
+  list [--json]                            List comment threads on the project
+  view NUMBER [--json]                     Show a thread and all of its replies
+  create BODY                              Open a new thread on the project
+  reply NUMBER BODY                        Reply to a thread
+  close NUMBER [--reason R] [--same-as N]  Close a thread (reason: done, not_planned, duplicate)
+  reopen NUMBER                            Reopen a closed thread
+EOF
+      ;;
+    share)
+      cat <<EOF
+Usage: cloudchef share <list|add|remove> [-R PROJECT]
+
+  list [--json]                            List members and pending invitations
+  add USER_OR_EMAIL [--role edit|view]     Share by username or send an email invitation (default role: edit)
+  remove USER_OR_EMAIL                     Remove a collaborator or cancel an invitation
+EOF
+      ;;
     browse) echo "Usage: cloudchef browse [PROJECT] [--no-browser]${NL}${NL}Opens the project's site (or the projects page when it has none); inside a clone on a branch other${NL}than main, that branch's preview. --no-browser prints the address." ;;
     api) echo "Usage: cloudchef api PATH [-X METHOD] [-d DATA]${NL}${NL}Requests $HOST/PATH with your token and prints the answer. -d sends JSON and defaults the method to POST." ;;
     config)
@@ -1561,29 +1614,321 @@ cmd_config() {
   esac
 }
 
+# ---------- secrets, domains, logs, threads, shares ----------
+
+cmd_secret() {
+  local sub="$1" project="" json=0 name="" value="" body
+  [ $# -gt 0 ] && shift
+  if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage secret; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project) need_value "$1" $#; project="$2"; shift ;;
+      --project=*) project="${1#--project=}" ;;
+      --json) json=1 ;;
+      --) shift; break ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        if [ -z "$name" ]; then name="$1"
+        elif [ -z "$value" ]; then value="$1"
+        else die "Unexpected argument: $1"
+        fi
+        ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    list)
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/secrets?project=$(urlencode "$P_ID")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/secrets?project=$(urlencode "$P_ID")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    set)
+      [ -n "$name" ] || die "Usage: cloudchef secret set NAME [VALUE] [-R PROJECT]"
+      if [ -z "$value" ]; then
+        if [ -t 0 ]; then
+          printf 'Secret value for %s: ' "$name" >&2
+          IFS= read -r -s value
+          printf '\n' >&2
+        else
+          IFS= read -r value
+        fi
+      fi
+      [ -n "$value" ] || die "Secret value cannot be empty."
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"name\":\"$(json_escape "$name")\",\"value\":\"$(json_escape "$value")\"}"
+      api_post_json "/api/command-line/secrets/set" "$body"
+      printf 'Saved secret %s on %s.\n' "$name" "$P_REF"
+      ;;
+    delete | rm)
+      [ -n "$name" ] || die "Usage: cloudchef secret delete NAME [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"name\":\"$(json_escape "$name")\"}"
+      api_post_json "/api/command-line/secrets/delete" "$body"
+      printf 'Deleted secret %s from %s.\n' "$name" "$P_REF"
+      ;;
+    *) die "Unknown command: secret $sub. See: cloudchef help secret" ;;
+  esac
+}
+
+cmd_domain() {
+  local sub="$1" project="" json=0 hostname="" body
+  [ $# -gt 0 ] && shift
+  if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage domain; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project) need_value "$1" $#; project="$2"; shift ;;
+      --project=*) project="${1#--project=}" ;;
+      --json) json=1 ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        [ -z "$hostname" ] || die "Unexpected argument: $1"
+        hostname="$1"
+        ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    list)
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/domains?project=$(urlencode "$P_ID")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/domains?project=$(urlencode "$P_ID")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    add)
+      [ -n "$hostname" ] || die "Usage: cloudchef domain add HOSTNAME [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"hostname\":\"$(json_escape "$hostname")\"}"
+      api_post_json "/api/command-line/domains/add" "$body"
+      printf 'Attached %s to %s.\n' "$hostname" "$P_REF"
+      ;;
+    remove | delete | rm)
+      [ -n "$hostname" ] || die "Usage: cloudchef domain remove HOSTNAME [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"hostname\":\"$(json_escape "$hostname")\"}"
+      api_post_json "/api/command-line/domains/delete" "$body"
+      printf 'Removed %s from %s.\n' "$hostname" "$P_REF"
+      ;;
+    *) die "Unknown command: domain $sub. See: cloudchef help domain" ;;
+  esac
+}
+
+cmd_logs() {
+  local project="" since="1h" limit="50" errors=0 json=0 query
+  if wants_help "$@"; then usage logs; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project) need_value "$1" $#; project="$2"; shift ;;
+      --project=*) project="${1#--project=}" ;;
+      --since) need_value "$1" $#; since="$2"; shift ;;
+      --since=*) since="${1#--since=}" ;;
+      --limit) need_value "$1" $#; limit="$2"; shift ;;
+      --limit=*) limit="${1#--limit=}" ;;
+      --errors) errors=1 ;;
+      --json) json=1 ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        [ -z "$project" ] || die "Unexpected argument: $1"
+        project="$1"
+        ;;
+    esac
+    shift
+  done
+  resolve_project "$project"
+  query="project=$(urlencode "$P_ID")&since=$(urlencode "$since")&limit=$(urlencode "$limit")"
+  [ "$errors" -eq 0 ] || query="${query}&level=error"
+  if [ "$json" -eq 1 ]; then
+    api_get "/api/command-line/logs?$query"
+    printf '%s\n' "$HTTP_BODY"
+  else
+    api_get "/api/command-line/logs?$query&format=tsv"
+    printf '%s\n' "$HTTP_BODY" | print_table
+  fi
+}
+
+cmd_thread() {
+  local sub="$1" project="" json=0 number="" text="" reason="done" same_as="" body
+  [ $# -gt 0 ] && shift
+  if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage thread; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project) need_value "$1" $#; project="$2"; shift ;;
+      --project=*) project="${1#--project=}" ;;
+      --reason) need_value "$1" $#; reason="$2"; shift ;;
+      --reason=*) reason="${1#--reason=}" ;;
+      --same-as) need_value "$1" $#; same_as="$2"; shift ;;
+      --same-as=*) same_as="${1#--same-as=}" ;;
+      --json) json=1 ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        case "$sub" in
+          create)
+            text="${text:+$text }$1"
+            ;;
+          reply)
+            if [ -z "$number" ]; then number="${1#\#}"
+            else text="${text:+$text }$1"
+            fi
+            ;;
+          *)
+            [ -z "$number" ] || die "Unexpected argument: $1"
+            number="${1#\#}"
+            ;;
+        esac
+        ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    list)
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/threads?project=$(urlencode "$P_ID")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/threads?project=$(urlencode "$P_ID")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    view)
+      [ -n "$number" ] || die "Usage: cloudchef thread view NUMBER [-R PROJECT]"
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/threads?project=$(urlencode "$P_ID")&number=$(urlencode "$number")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/threads?project=$(urlencode "$P_ID")&number=$(urlencode "$number")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    create)
+      [ -n "$text" ] || die "Usage: cloudchef thread create BODY [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"body\":\"$(json_escape "$text")\"}"
+      api_post_json "/api/command-line/threads/create" "$body"
+      printf 'Opened thread #%s on %s.\n' "$(json_field number "$HTTP_BODY")" "$P_REF"
+      ;;
+    reply)
+      [ -n "$number" ] && [ -n "$text" ] || die "Usage: cloudchef thread reply NUMBER BODY [-R PROJECT]"
+      case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"body\":\"$(json_escape "$text")\"}"
+      api_post_json "/api/command-line/threads/reply" "$body"
+      printf 'Replied to thread #%s on %s.\n' "$number" "$P_REF"
+      ;;
+    close)
+      [ -n "$number" ] || die "Usage: cloudchef thread close NUMBER [--reason done|not_planned|duplicate] [-R PROJECT]"
+      case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
+      resolve_project "$project"
+      if [ -n "$same_as" ]; then
+        case "$same_as" in *[!0-9]*) die "--same-as must be a positive integer." ;; esac
+        body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"action\":\"close\",\"reason\":\"$(json_escape "$reason")\",\"sameAs\":$same_as}"
+      else
+        body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"action\":\"close\",\"reason\":\"$(json_escape "$reason")\"}"
+      fi
+      api_post_json "/api/command-line/threads/state" "$body"
+      printf 'Closed thread #%s on %s.\n' "$number" "$P_REF"
+      ;;
+    reopen)
+      [ -n "$number" ] || die "Usage: cloudchef thread reopen NUMBER [-R PROJECT]"
+      case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"action\":\"reopen\"}"
+      api_post_json "/api/command-line/threads/state" "$body"
+      printf 'Reopened thread #%s on %s.\n' "$number" "$P_REF"
+      ;;
+    *) die "Unknown command: thread $sub. See: cloudchef help thread" ;;
+  esac
+}
+
+cmd_share() {
+  local sub="$1" project="" json=0 target="" role="edit" body invited shared
+  [ $# -gt 0 ] && shift
+  if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage share; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project) need_value "$1" $#; project="$2"; shift ;;
+      --project=*) project="${1#--project=}" ;;
+      --role) need_value "$1" $#; role="$2"; shift ;;
+      --role=*) role="${1#--role=}" ;;
+      --json) json=1 ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        [ -z "$target" ] || die "Unexpected argument: $1"
+        target="$1"
+        ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    list)
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/shares?project=$(urlencode "$P_ID")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/shares?project=$(urlencode "$P_ID")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    add)
+      [ -n "$target" ] || die "Usage: cloudchef share add USER_OR_EMAIL [--role edit|view] [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"to\":\"$(json_escape "$target")\",\"role\":\"$(json_escape "$role")\"}"
+      api_post_json "/api/command-line/shares/add" "$body"
+      invited="$(json_field invited "$HTTP_BODY")"
+      shared="$(json_field shared "$HTTP_BODY")"
+      if [ -n "$invited" ]; then
+        printf 'Invited %s (%s) to %s.\n' "$invited" "$role" "$P_REF"
+      else
+        printf 'Shared %s with %s (%s).\n' "$P_REF" "${shared:-$target}" "$role"
+      fi
+      ;;
+    remove | rm)
+      [ -n "$target" ] || die "Usage: cloudchef share remove USER_OR_EMAIL [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"target\":\"$(json_escape "$target")\"}"
+      api_post_json "/api/command-line/shares/remove" "$body"
+      printf 'Removed %s from %s.\n' "$target" "$P_REF"
+      ;;
+    *) die "Unknown command: share $sub. See: cloudchef help share" ;;
+  esac
+}
+
 skill_text() {
   cat <<'CLOUDCHEF_SKILL_END'
 ---
 name: cloudchef
-description: Work on CloudChef (cloudchef.build) projects from this computer with the `cloudchef` command - list, clone and copy projects, make one public or private, publish changes by pushing to main, preview a branch, wait for a publish to finish, and read a publish log to fix a failed one. Use when the user mentions CloudChef or cloudchef.build, or when the current git repository has a remote on a CloudChef host, such as https://cloudchef.build/ferdous/alberta-plan-glossary.git.
+description: Work on CloudChef (cloudchef.build) projects from this computer with the `cloudchef` command - list, clone, create, fork, and ship projects via git + Cloudflare `cf` (`cloudflare.config.ts`), manage Worker secrets, custom domains, runtime logs, threads, and collaborator shares, wait for publishes, and read build logs. Use when the user mentions CloudChef or cloudchef.build, or when the current git repository has a remote on a CloudChef host, such as https://cloudchef.build/ferdous/alberta-plan-glossary.git.
 ---
 
 # CloudChef
 
-CloudChef keeps each project as a git repository and publishes it to the project owner's Cloudflare account. The
-`cloudchef` command works with CloudChef the way `gh` works with GitHub. Run `cloudchef help` for every command.
+CloudChef keeps each project as a git repository in Cloudflare Artifacts and builds and publishes it to the project
+owner's own Cloudflare account (`cloudflare.config.ts` + `cf`). The `cloudchef` command works with CloudChef the way
+`gh` works with GitHub. Run `cloudchef help` for every command.
 
 ## Projects are git repositories
 
 - A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, and its git address is
   `https://cloudchef.build/ferdous/alberta-plan-glossary.git`.
+- Every deployable project has a `package.json` with a `build` script (running `cf build` or `vite build` with
+  `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at the repository root.
 - `cloudchef repo list` lists the projects you can use: name, account, your role (view or edit), whether it is public
   or private, last publish, site.
 - `cloudchef repo clone ferdous/alberta-plan-glossary` clones one into `~/cloudchef.build/ferdous/alberta-plan-glossary`
   (change the folder with `cloudchef config set clone-dir PATH`, or pass a folder as the second argument). Just the
   name works too when only one of your projects has it.
 - Git signs in through `cloudchef` (set up by `cloudchef auth login`), so plain `git pull` and `git push` work.
-- Pushing to `main` publishes the project to its live site.
+- Pushing to `main` builds and publishes the project to its live site. On owner/admin pushes, `cf deploy --prebuilt --provision=true` automatically provisions missing D1, KV, R2, Queue, and Workflow resources and applies `migrations/*.sql` to a single D1 database.
 - Pushing any other branch builds a preview of that branch and leaves the live site alone.
 - With the view role you can clone and pull but not push.
 - A push only adds to `main`'s history: one that would rewrite it is refused (`git pull`, then push again). When the
@@ -1623,13 +1968,34 @@ CloudChef keeps each project as a git repository and publishes it to the project
    again.
 3. `cloudchef run rerun` publishes the same commit again, for failures the code didn't cause (a timeout, a service
    outage).
-4. `cloudchef browse` opens the live site, or, on a branch other than `main`, that branch's preview.
+4. `cloudchef logs [--since 1h] [--errors] [--limit 50]` reads recent Workers Observability runtime logs from the
+   project's Cloudflare account.
+5. `cloudchef browse` opens the live site, or, on a branch other than `main`, that branch's preview.
 
 Run these inside the clone. Elsewhere, name the project: `cloudchef run watch --project ferdous/alberta-plan-glossary`.
 
-## Secrets
+## Secrets, domains, threads, and sharing
 
-- API keys and other secrets belong in Cloudflare (the project's Worker secrets), never in files in the repository.
+- **Secrets** (owner/admin only; stored directly on the Cloudflare Worker, never in CloudChef):
+  - `cloudchef secret list` — list secret names
+  - `cloudchef secret set NAME [VALUE]` — set or update a secret (reads stdin or prompts if `VALUE` is omitted)
+  - `cloudchef secret delete NAME` — remove a secret
+- **Custom domains** (owner/admin only; any hostname inside an active zone in the Cloudflare account):
+  - `cloudchef domain list`
+  - `cloudchef domain add app.example.com`
+  - `cloudchef domain remove app.example.com`
+- **Threads** (issues and feedback on a project's page):
+  - `cloudchef thread list` / `cloudchef thread view NUMBER`
+  - `cloudchef thread create "Title and details"` / `cloudchef thread reply NUMBER "Reply"`
+  - `cloudchef thread close NUMBER [--reason done|not_planned|duplicate]` / `cloudchef thread reopen NUMBER`
+- **Collaborators** (owner/admin only):
+  - `cloudchef share list`
+  - `cloudchef share add USERNAME_OR_EMAIL [--role edit|view]`
+  - `cloudchef share remove USERNAME_OR_EMAIL`
+
+## Security
+
+- API keys and other secrets belong in Cloudflare (`cloudchef secret set`), never in files in the repository.
 - `.env` and `.dev.vars` files aren't pushed; keep them listed in `.gitignore`.
 - Never print, log, commit, or paste the CloudChef token (`cloudchef auth token`, `~/.config/cloudchef/token`, or
   `CLOUDCHEF_TOKEN`). Git gets it from `cloudchef` by itself.
@@ -1724,6 +2090,11 @@ main() {
     auth) cmd_auth "$@" ;;
     repo) cmd_repo "$@" ;;
     run) cmd_run "$@" ;;
+    secret) cmd_secret "$@" ;;
+    domain) cmd_domain "$@" ;;
+    logs) cmd_logs "$@" ;;
+    thread) cmd_thread "$@" ;;
+    share) cmd_share "$@" ;;
     browse) cmd_browse "$@" ;;
     api) cmd_api "$@" ;;
     config) cmd_config "$@" ;;

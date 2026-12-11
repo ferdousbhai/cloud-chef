@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react';
-import { GlobeIcon, LockClosedIcon, PersonIcon, TrashIcon } from '@radix-ui/react-icons';
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ExternalLinkIcon, GlobeIcon, LockClosedIcon, PersonIcon, TrashIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
+import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
 import {
   deleteProject,
@@ -9,6 +10,16 @@ import {
   setProjectVisibility,
   type ProjectVisibility,
 } from '~/lib/cloudflare/org-projects.client';
+import {
+  addProjectDomain,
+  deleteProjectDomain,
+  deleteProjectSecret,
+  loadProjectDomains,
+  loadProjectSecrets,
+  setProjectSecret,
+  type ProjectDomainsResponse,
+  type ProjectSecretsResponse,
+} from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
 
@@ -23,7 +34,7 @@ const DeleteProjectDialog = lazy(() =>
 
 /**
  * Settings tab for a project owner or space admin: rename address slug, toggle public/private visibility,
- * manage collaborator sharing, and delete the project.
+ * manage Worker secrets and custom domains in the owner's Cloudflare account, share access, and delete.
  */
 export function ProjectSettingsTab({
   projectId,
@@ -82,7 +93,7 @@ export function ProjectSettingsTab({
   };
 
   return (
-    <div className="grid gap-4 max-w-2xl">
+    <div className="grid max-w-2xl gap-4">
       <section className="showcase-card grid gap-3 p-5">
         <h2 className="text-sm font-semibold text-content-primary">Address</h2>
         <form className="grid gap-3" onSubmit={(event) => void submitRename(event)}>
@@ -139,10 +150,14 @@ export function ProjectSettingsTab({
         </div>
         <p className="text-xs text-content-secondary">
           {isPublic
-            ? 'Anyone can view this project on Explore, inspect its code, and fork it into their own Cloudflare account.'
+            ? 'Anyone can view this project on Explore, read its code, and fork it.'
             : 'Only you and people you share this project with can view it.'}
         </p>
       </section>
+
+      <WorkerSecretsSection projectId={projectId} />
+
+      <CustomDomainsSection projectId={projectId} />
 
       <section className="showcase-card flex flex-wrap items-center justify-between gap-3 p-5">
         <div className="grid gap-0.5">
@@ -183,5 +198,292 @@ export function ProjectSettingsTab({
         </Suspense>
       ) : null}
     </div>
+  );
+}
+
+function WorkerSecretsSection({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<ProjectSecretsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [deletingName, setDeletingName] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      loadProjectSecrets(projectId, signal)
+        .then((loaded) => {
+          if (!signal?.aborted) {
+            setData(loaded);
+            setError(null);
+          }
+        })
+        .catch((cause) => {
+          if (!signal?.aborted) {
+            setError(messageOf(cause, 'Secrets could not be loaded.'));
+          }
+        }),
+    [projectId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = name.trim();
+    if (!cleaned || !value) {
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      await setProjectSecret(projectId, cleaned, value);
+      setName('');
+      setValue('');
+      lazyToast.success(`Saved secret ${cleaned}.`);
+      await load();
+    } catch (cause) {
+      setFormError(messageOf(cause, 'The secret could not be saved.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (secretName: string) => {
+    setDeletingName(secretName);
+    try {
+      await deleteProjectSecret(projectId, secretName);
+      lazyToast.success(`Deleted secret ${secretName}.`);
+      await load();
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'The secret could not be deleted.'));
+    } finally {
+      setDeletingName(null);
+    }
+  };
+
+  return (
+    <section className="showcase-card grid gap-3 p-5">
+      <div className="grid gap-0.5">
+        <h2 className="text-sm font-semibold text-content-primary">Worker secrets</h2>
+        <p className="text-xs text-content-secondary">Values are not shown again after saving.</p>
+      </div>
+      {error ? (
+        <p role="alert" className="text-xs text-bolt-elements-icon-error">
+          {error}
+        </p>
+      ) : !data ? (
+        <p className="flex items-center gap-2 text-xs text-content-secondary" role="status">
+          <Spinner /> Loading secrets…
+        </p>
+      ) : !data.workerName ? (
+        <p className="text-xs text-content-secondary">Publish this project once before adding Worker secrets.</p>
+      ) : (
+        <>
+          {data.secrets.length > 0 ? (
+            <ul className="divide-y divide-bolt-elements-borderColor rounded-md border border-bolt-elements-borderColor text-xs">
+              {data.secrets.map((secret) => (
+                <li key={secret.name} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <code className="font-mono text-content-primary">{secret.name}</code>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    loading={deletingName === secret.name}
+                    onClick={() => void remove(secret.name)}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-content-tertiary">No secrets yet.</p>
+          )}
+          <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={(e) => void submit(e)}>
+            <TextInput
+              aria-label="Secret name"
+              placeholder="API_KEY"
+              value={name}
+              disabled={saving}
+              spellCheck={false}
+              autoComplete="off"
+              className="font-mono text-xs"
+              onChange={(event) => setName(event.target.value)}
+            />
+            <TextInput
+              aria-label="Secret value"
+              type="password"
+              placeholder="Secret value"
+              value={value}
+              disabled={saving}
+              autoComplete="new-password"
+              className="font-mono text-xs"
+              onChange={(event) => setValue(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="xs"
+              variant="neutral"
+              disabled={saving || !name.trim() || !value}
+              loading={saving}
+            >
+              Save
+            </Button>
+          </form>
+          {formError ? (
+            <p role="alert" className="text-xs text-bolt-elements-icon-error">
+              {formError}
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function CustomDomainsSection({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<ProjectDomainsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [hostname, setHostname] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      loadProjectDomains(projectId, signal)
+        .then((loaded) => {
+          if (!signal?.aborted) {
+            setData(loaded);
+            setError(null);
+          }
+        })
+        .catch((cause) => {
+          if (!signal?.aborted) {
+            setError(messageOf(cause, 'Custom domains could not be loaded.'));
+          }
+        }),
+    [projectId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = hostname.trim();
+    if (!cleaned) {
+      return;
+    }
+    setAdding(true);
+    setFormError(null);
+    try {
+      await addProjectDomain(projectId, cleaned);
+      setHostname('');
+      lazyToast.success(`Attached ${cleaned}.`);
+      await load();
+    } catch (cause) {
+      setFormError(messageOf(cause, 'The custom domain could not be attached.'));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const remove = async (id: string, host: string) => {
+    setRemovingId(id);
+    try {
+      await deleteProjectDomain(projectId, id);
+      lazyToast.success(`Removed ${host}.`);
+      await load();
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'The custom domain could not be removed.'));
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
+  return (
+    <section className="showcase-card grid gap-3 p-5">
+      <div className="grid gap-0.5">
+        <h2 className="text-sm font-semibold text-content-primary">Custom domains</h2>
+        <p className="text-xs text-content-secondary">
+          Attach any hostname from an active zone in your Cloudflare account.
+        </p>
+      </div>
+      {error ? (
+        <p role="alert" className="text-xs text-bolt-elements-icon-error">
+          {error}
+        </p>
+      ) : !data ? (
+        <p className="flex items-center gap-2 text-xs text-content-secondary" role="status">
+          <Spinner /> Loading domains…
+        </p>
+      ) : !data.workerName ? (
+        <p className="text-xs text-content-secondary">Publish this project once before attaching a custom domain.</p>
+      ) : (
+        <>
+          {data.domains.length > 0 ? (
+            <ul className="divide-y divide-bolt-elements-borderColor rounded-md border border-bolt-elements-borderColor text-xs">
+              {data.domains.map((domain) => (
+                <li key={domain.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <a
+                    href={`https://${domain.hostname}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-content-link hover:underline"
+                  >
+                    {domain.hostname}
+                    <ExternalLinkIcon className="size-3" aria-hidden />
+                  </a>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    loading={removingId === domain.id}
+                    onClick={() => void remove(domain.id, domain.hostname)}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-content-tertiary">No custom domains yet.</p>
+          )}
+          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void submit(e)}>
+            <TextInput
+              aria-label="Custom domain hostname"
+              placeholder={data.zones[0] ? `app.${data.zones[0].name}` : 'app.example.com'}
+              value={hostname}
+              disabled={adding}
+              spellCheck={false}
+              autoComplete="off"
+              className="max-w-xs font-mono text-xs"
+              onChange={(event) => setHostname(event.target.value)}
+            />
+            <Button type="submit" size="xs" variant="neutral" disabled={adding || !hostname.trim()} loading={adding}>
+              Attach
+            </Button>
+          </form>
+          {data.zones.length > 0 ? (
+            <p className="text-xs text-content-tertiary">
+              Active zones: {data.zones.map((zone) => zone.name).join(', ')}
+            </p>
+          ) : null}
+          {formError ? (
+            <p role="alert" className="text-xs text-bolt-elements-icon-error">
+              {formError}
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }

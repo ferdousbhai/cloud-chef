@@ -307,7 +307,7 @@ function shareRefusal(error: ProjectShareError): Response {
   });
 }
 
-function invitationLink(request: Request, token: string): URL {
+export function invitationLink(request: Request, token: string): URL {
   const link = new URL(INVITATION_PATH, publicOrigin(request));
   link.searchParams.set('token', token);
   return link;
@@ -318,7 +318,7 @@ function invitationLink(request: Request, token: string): URL {
  * person named by username) where to find it. In everyday words: what they may do, and what working on it needs.
  * False when it couldn't be sent; the share stands.
  */
-async function sendSharedEmail(
+export async function sendSharedEmail(
   env: Env,
   details: {
     to: string;

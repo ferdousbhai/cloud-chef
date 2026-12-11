@@ -65,6 +65,27 @@ const deploymentsResponseSchema = z.object({
 });
 export type ProjectDeploymentsResponse = z.infer<typeof deploymentsResponseSchema>;
 
+const projectSecretsResponseSchema = z.object({
+  workerName: z.string().nullable(),
+  secrets: z.array(z.object({ name: z.string(), type: z.string() })),
+});
+export type ProjectSecretsResponse = z.infer<typeof projectSecretsResponseSchema>;
+
+const projectDomainsResponseSchema = z.object({
+  workerName: z.string().nullable(),
+  domains: z.array(
+    z.object({
+      id: z.string(),
+      hostname: z.string(),
+      zoneId: z.string(),
+      zoneName: z.string(),
+      environment: z.string(),
+    }),
+  ),
+  zones: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+export type ProjectDomainsResponse = z.infer<typeof projectDomainsResponseSchema>;
+
 const createdProjectSchema = z.object({
   projectId: z.string(),
   initialId: z.string().optional(),
@@ -127,6 +148,66 @@ export async function loadProjectDeployments(
     deploymentsResponseSchema,
     'Deployments could not be loaded.',
     signal,
+  );
+}
+
+/** Lists Worker secret names (never values) from the owner's Cloudflare account. */
+export async function loadProjectSecrets(projectId: string, signal?: AbortSignal): Promise<ProjectSecretsResponse> {
+  return getJson(
+    projectApi(projectId, 'secrets'),
+    projectSecretsResponseSchema,
+    'Secrets could not be loaded.',
+    signal,
+  );
+}
+
+/** Sets or updates one Worker secret directly in the owner's Cloudflare account. */
+export async function setProjectSecret(projectId: string, name: string, value: string): Promise<void> {
+  await postJson(
+    projectApi(projectId, 'secrets/set'),
+    { name, value },
+    z.object({ ok: z.literal(true) }),
+    'The secret could not be saved.',
+  );
+}
+
+/** Deletes one Worker secret directly in the owner's Cloudflare account. */
+export async function deleteProjectSecret(projectId: string, name: string): Promise<void> {
+  await postJson(
+    projectApi(projectId, 'secrets/delete'),
+    { name },
+    z.object({ ok: z.literal(true) }),
+    'The secret could not be deleted.',
+  );
+}
+
+/** Lists attached Workers Custom Domains and active account zones. */
+export async function loadProjectDomains(projectId: string, signal?: AbortSignal): Promise<ProjectDomainsResponse> {
+  return getJson(
+    projectApi(projectId, 'domains'),
+    projectDomainsResponseSchema,
+    'Custom domains could not be loaded.',
+    signal,
+  );
+}
+
+/** Attaches a custom domain hostname (from an active zone in the account) to the project's Worker. */
+export async function addProjectDomain(projectId: string, hostname: string): Promise<void> {
+  await postJson(
+    projectApi(projectId, 'domains/add'),
+    { hostname },
+    z.object({ domain: z.object({ id: z.string(), hostname: z.string() }) }),
+    'The custom domain could not be attached.',
+  );
+}
+
+/** Detaches a custom domain from the project's Worker. */
+export async function deleteProjectDomain(projectId: string, domainId: string): Promise<void> {
+  await postJson(
+    projectApi(projectId, 'domains/delete'),
+    { domainId },
+    z.object({ ok: z.literal(true) }),
+    'The custom domain could not be removed.',
   );
 }
 

@@ -324,6 +324,56 @@ class FakeCloudChef {
         },
       });
     }
+    if (route === 'GET /api/command-line/secrets') {
+      return url.searchParams.get('format') === 'tsv'
+        ? text(200, 'name\ttype\nAPI_KEY\tsecret_text\n')
+        : json(200, { workerName: 'beta', secrets: [{ name: 'API_KEY', type: 'secret_text' }] });
+    }
+    if (route === 'POST /api/command-line/secrets/set') {
+      return json(200, { ok: true, name: bodyField(body, 'name') });
+    }
+    if (route === 'POST /api/command-line/secrets/delete') {
+      return json(200, { ok: true, name: bodyField(body, 'name') });
+    }
+    if (route === 'GET /api/command-line/domains') {
+      return url.searchParams.get('format') === 'tsv'
+        ? text(200, 'hostname\tzone\tid\napp.example.com\texample.com\tdom-1\n')
+        : json(200, { workerName: 'beta', domains: [{ id: 'dom-1', hostname: 'app.example.com' }], zones: [] });
+    }
+    if (route === 'POST /api/command-line/domains/add') {
+      return json(200, { domain: { id: 'dom-2', hostname: bodyField(body, 'hostname') } });
+    }
+    if (route === 'POST /api/command-line/domains/delete') {
+      return json(200, { ok: true, hostname: bodyField(body, 'hostname') });
+    }
+    if (route === 'GET /api/command-line/logs') {
+      return url.searchParams.get('format') === 'tsv'
+        ? text(200, 'time\tlevel\toutcome\tstatus\tmessage\n2026-12-11T00:00:00Z\terror\texception\t500\tBoom\n')
+        : json(200, { workerName: 'beta', logs: [{ level: 'error', message: 'Boom' }] });
+    }
+    if (route === 'GET /api/command-line/threads') {
+      return url.searchParams.get('number')
+        ? text(200, 'kind\tauthor\tcreated_at\tstate\tbody\nthread\tsara\t2026-12-11T00:00:00Z\topen\tBug report\n')
+        : text(200, 'number\tstate\tauthor\treplies\tbody\n#1\topen\tsara\t0\tBug report\n');
+    }
+    if (route === 'POST /api/command-line/threads/create') {
+      return json(201, { thread: { id: 't-1', number: 2 } });
+    }
+    if (route === 'POST /api/command-line/threads/reply') {
+      return json(201, { comment: { id: 'c-1' } });
+    }
+    if (route === 'POST /api/command-line/threads/state') {
+      return json(200, { thread: { id: 't-1', number: 1, state: 'closed' } });
+    }
+    if (route === 'GET /api/command-line/shares') {
+      return text(200, 'kind\twho\trole\tname\nmember\tben\tedit\tBen\n');
+    }
+    if (route === 'POST /api/command-line/shares/add') {
+      return json(200, { shared: 'Ben', role: 'edit' });
+    }
+    if (route === 'POST /api/command-line/shares/remove') {
+      return json(200, { removed: 'ben', kind: 'member' });
+    }
     return json(404, { error: `No route ${route}.` });
   }
 
@@ -1275,6 +1325,11 @@ describe('cloudchef install and skill', () => {
       ['repo', 'edit', '--help'],
       ['help', 'repo', 'fork'],
       ['repo', 'list', '--help'],
+      ['help', 'secret'],
+      ['help', 'domain'],
+      ['help', 'logs'],
+      ['help', 'thread'],
+      ['help', 'share'],
       ['help', 'skill'],
     ]) {
       const result = await cli(home, args);
@@ -1282,5 +1337,45 @@ describe('cloudchef install and skill', () => {
       expect(result.stdout).toContain('Usage:');
     }
     expect((await cli(home, ['--version'])).stdout).toMatch(/^cloudchef \d+\.\d+\.\d+\n$/);
+  });
+
+  it('manages secrets, custom domains, runtime logs, threads, and shares from the CLI', async () => {
+    const home = makeHome();
+    const project = 'ferdous/alberta-plan-glossary';
+
+    expect((await cli(home, ['secret', 'list', '-R', project])).stdout).toContain('API_KEY');
+    expect((await cli(home, ['secret', 'set', 'NEW_SECRET', 'val123', '-R', project])).stdout).toContain(
+      'Saved secret NEW_SECRET',
+    );
+    expect((await cli(home, ['secret', 'delete', 'NEW_SECRET', '-R', project])).stdout).toContain(
+      'Deleted secret NEW_SECRET',
+    );
+
+    expect((await cli(home, ['domain', 'list', '-R', project])).stdout).toContain('app.example.com');
+    expect((await cli(home, ['domain', 'add', 'docs.example.com', '-R', project])).stdout).toContain(
+      'Attached docs.example.com',
+    );
+    expect((await cli(home, ['domain', 'remove', 'docs.example.com', '-R', project])).stdout).toContain(
+      'Removed docs.example.com',
+    );
+
+    expect((await cli(home, ['logs', '-R', project, '--since', '1h', '--errors'])).stdout).toContain('Boom');
+
+    expect((await cli(home, ['thread', 'list', '-R', project])).stdout).toContain('Bug report');
+    expect((await cli(home, ['thread', 'view', '1', '-R', project])).stdout).toContain('Bug report');
+    expect((await cli(home, ['thread', 'create', 'New', 'issue', '-R', project])).stdout).toContain('Opened thread #2');
+    expect((await cli(home, ['thread', 'reply', '1', 'On it', '-R', project])).stdout).toContain(
+      'Replied to thread #1',
+    );
+    expect((await cli(home, ['thread', 'close', '1', '--reason', 'done', '-R', project])).stdout).toContain(
+      'Closed thread #1',
+    );
+    expect((await cli(home, ['thread', 'reopen', '1', '-R', project])).stdout).toContain('Reopened thread #1');
+
+    expect((await cli(home, ['share', 'list', '-R', project])).stdout).toContain('ben');
+    expect((await cli(home, ['share', 'add', 'ben', '--role', 'edit', '-R', project])).stdout).toContain(
+      'Shared ferdous/alberta-plan-glossary with Ben',
+    );
+    expect((await cli(home, ['share', 'remove', 'ben', '-R', project])).stdout).toContain('Removed ben');
   });
 });

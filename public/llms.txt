@@ -20,7 +20,8 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 ## Projects are git repositories
 
 - A project is named `OWNER/NAME`, and its git address is `https://cloudchef.build/OWNER/NAME.git`. Plain `git clone`, `git pull` and `git push` work once `cloudchef auth login` has set up git.
-- `cloudchef repo list` lists the projects the person can use (`--public`: everyone's public projects); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones one into `~/cloudflare/OWNER/NAME`.
+- Every deployable project has a `package.json` with a `build` script (running `cf build` or `vite build` with `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at its root.
+- `cloudchef repo list` lists the projects the person can use (`--public`: everyone's public projects); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones one into `~/cloudchef.build/OWNER/NAME`.
 - `cloudchef repo create NAME --push`, inside a git repository, makes a new project from it with its whole history and publishes it.
 - `cloudchef repo fork OWNER/NAME` copies a project, with its history, into a new project of the person's own.
 - `cloudchef repo edit OWNER/NAME --visibility public|private` makes a project public (anyone signed in to CloudChef can read and copy it) or private. Ask the person first.
@@ -28,28 +29,32 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 - `cloudchef repo rewrite-main BRANCH` replaces `main` with a branch's history: the owner only, and only when they ask for it.
 - People have the view role (clone and pull) or the edit role (push too) on each project.
 
-## Publishing and previews
+## Publishing, operations, and collaboration
 
-- Pushing to `main` publishes the project to its live site in the owner's Cloudflare account. A push that would rewrite `main`'s history is refused.
+- Pushing to `main` publishes the project to its live site in the owner's Cloudflare account. On owner/admin pushes, `cf deploy --prebuilt --provision=true` provisions missing Cloudflare bindings (D1, KV, R2, Queues, Workflows) and applies `migrations/*.sql` to a single D1 database. A push that would rewrite `main`'s history is refused.
 - Pushing any other branch builds a preview of that branch and leaves the live site alone.
 - `cloudchef run watch` waits for the publish of what was pushed: it exits 0 when it succeeded, printing `Live at` the site (for `main`) or `Preview at` the preview's address, and 1 when it failed.
 - `cloudchef run list` lists a project's publishes and previews; `cloudchef run view --log` prints a publish's log, to find what failed; `cloudchef run rerun` publishes the same commit again, for a failure the code didn't cause.
+- `cloudchef secret` (`list`, `set`, `delete`) manages Worker secrets directly in the owner's Cloudflare account; values are never stored in CloudChef. `.env` and `.dev.vars` aren't pushed.
+- `cloudchef domain` (`list`, `add`, `remove`) manages Workers Custom Domains on active zones in the owner's Cloudflare account.
+- `cloudchef logs` reads recent Workers Observability runtime logs (`--since`, `--limit`, `--errors`).
+- `cloudchef thread` (`list`, `view`, `create`, `reply`, `close`, `reopen`) manages comment threads and issues on a project.
+- `cloudchef share` (`list`, `add`, `remove`) manages collaborator access and email invitations.
 - `cloudchef browse` opens the live site, or the current branch's preview.
-- Secrets belong in Cloudflare (the project's Worker secrets), never in the repository; `.env` and `.dev.vars` aren't pushed.
 - `cloudchef api PATH` makes an authenticated request to CloudChef's API; `cloudchef config set clone-dir PATH` changes where projects are cloned.
 
 ## In the browser
 
 - [Home](https://cloudchef.build/): your projects and local CLI setup.
-- [Explore](https://cloudchef.build/explore): everyone's public projects, to try, inspect, or copy.
+- [Explore](https://cloudchef.build/explore): everyone's public projects, to try, inspect, or copy. Each project page (`/<owner>/<slug>`) has Overview, Code, Deploys, Threads, and Settings tabs.
 - [Move your site](https://cloudchef.build/move): for someone with a Shopify shop, a WordPress site or another hosted site who wants it rebuilt as their own web app in their own Cloudflare account. Done with them by CloudChef's maintainer, not self-serve: signed in, they ask with the form there. For a shop, Shopify stays as the backend.
 - [Settings](https://cloudchef.build/settings): the connected Cloudflare account, spaces, and command-line tokens.
 - [Sign in](https://cloudchef.build/sign-in): with Cloudflare, Google, or a link sent by email.
 
 ## How it works
 
-- Sign in, then connect a Cloudflare account. CloudChef provisions a single thin account runtime in that Cloudflare account to handle git storage and container builds.
-- A project's code and history are kept in the account's Cloudflare Artifacts. Anyone with access can clone it, browse its history, copy it, or download a ZIP.
+- Sign in, then connect a Cloudflare account. CloudChef provisions a single thin account runtime in that Cloudflare account (`cloudchef-account-<hash>`) to handle Cloudflare Artifacts git storage and `ProjectBuilder` container builds.
+- A project's code and history are kept in the account's Cloudflare Artifacts. Anyone with access can clone it, browse its code and history, copy it, or download a ZIP.
 - A new project starts with `cloudchef repo create NAME --push`, an upload of a ZIP, a one-time import of a GitHub repository, or a 1-click copy from Explore.
 - Spaces share projects: an owner brings the Cloudflare account and grants view or edit access to each project.
 

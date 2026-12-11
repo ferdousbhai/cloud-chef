@@ -1,8 +1,9 @@
 # CloudChef
 
-CloudChef is for making your own software and sharing it. Describe what you want in a chat, from a computer or a
-phone; CloudChef builds it and puts it online in your own Cloudflare account. Use it yourself, share it with people to build
-it with you, or post it on your public page for anyone to try and copy.
+CloudChef is a place to ship and share software you build locally (with coding agents like Antigravity / Agy) directly
+into your own Cloudflare account. Each project is a git repository in your account's Cloudflare Artifacts, every push
+builds and deploys with `cf` inside your account (`main` live, branches as previews), and public projects are shared on
+Explore with Overview, Code, Deploys, Threads, and 1-click Forks.
 
 Try it at [cloudchef.build](https://cloudchef.build).
 
@@ -26,13 +27,13 @@ Production provisioning and the Cloudflare Workers Builds deployment path are do
 
 ## Commands
 
-| Command                       | Purpose                                      |
-| ----------------------------- | -------------------------------------------- |
-| `pnpm run validate`           | Run the complete repository validation       |
-| `pnpm run build`              | Build the root Worker application            |
-| `pnpm run generate:artifacts` | Rebuild ignored template and runtime bundles |
-| `pnpm run sbom:production`    | Print a reproducible production SPDX SBOM    |
-| `pnpm run ops`                | Report the operational state of production   |
+| Command                       | Purpose                                        |
+| ----------------------------- | ---------------------------------------------- |
+| `pnpm run validate`           | Run the complete repository validation         |
+| `pnpm run build`              | Build the root Worker application              |
+| `pnpm run generate:artifacts` | Rebuild the bundled `account-runtime` artifact |
+| `pnpm run sbom:production`    | Print a reproducible production SPDX SBOM      |
+| `pnpm run ops`                | Report the operational state of production     |
 
 Use [AGENTS.md](AGENTS.md) as the source index, [ARCHITECTURE.md](ARCHITECTURE.md) for runtime boundaries, and
 [DEVELOPMENT.md](DEVELOPMENT.md) for contributor workflows.
@@ -42,8 +43,7 @@ Use [AGENTS.md](AGENTS.md) as the source index, [ARCHITECTURE.md](ARCHITECTURE.m
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Report suspected vulnerabilities privately as
 described in [SECURITY.md](SECURITY.md).
 
-CloudChef began as a substantially modified derivative of
-[Chef](https://github.com/get-convex/chef), which itself was based on
-[bolt.diy](https://github.com/stackblitz-labs/bolt.diy). CloudChef is licensed under the
-[Apache License 2.0](LICENSE); retained third-party notices are in [NOTICE](NOTICE) and
+CloudChef began as a derivative of [Chef](https://github.com/get-convex/chef) and [bolt.diy](https://github.com/stackblitz-labs/bolt.diy),
+and was re-architected around local AI coding agents and thin per-account Cloudflare runtimes. CloudChef is licensed
+under the [Apache License 2.0](LICENSE); retained third-party notices are in [NOTICE](NOTICE) and
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

@@ -152,6 +152,81 @@ const aiGatewayProviderKeySchema = z.looseObject({
   modified_at: z.string().max(64).nullable().optional().catch(null),
 });
 
+const workerSecretSchema = z.looseObject({
+  name: z.string().min(1),
+  type: z.string().default('secret_text'),
+});
+
+const workerDomainSchema = z.looseObject({
+  id: z.string().min(1),
+  hostname: z.string().min(1),
+  zone_id: z.string().min(1),
+  zone_name: z.string().default(''),
+  service: z.string().default(''),
+  environment: z.string().default('production'),
+});
+
+const accountZoneSchema = z.looseObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  status: z.string().default('active'),
+});
+
+const telemetryEventSchema = z.looseObject({
+  timestamp: z.number().optional(),
+  source: z
+    .looseObject({
+      level: z.string().optional(),
+      message: z.unknown().optional(),
+    })
+    .optional(),
+  $metadata: z
+    .looseObject({
+      level: z.string().optional(),
+      message: z.string().optional(),
+      statusCode: z.number().optional(),
+      requestId: z.string().optional(),
+    })
+    .optional(),
+  $workers: z
+    .looseObject({
+      outcome: z.string().optional(),
+      event: z
+        .looseObject({
+          request: z.looseObject({ method: z.string().optional(), url: z.string().optional() }).optional(),
+          response: z.looseObject({ status: z.number().optional() }).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+const telemetryQueryResultSchema = z.looseObject({
+  events: z
+    .looseObject({
+      events: z.array(telemetryEventSchema).optional(),
+    })
+    .optional(),
+});
+
+export type WorkerSecretInfo = { name: string; type: string };
+export type WorkerCustomDomain = {
+  id: string;
+  hostname: string;
+  zoneId: string;
+  zoneName: string;
+  environment: string;
+};
+export type AccountZone = { id: string; name: string; status: string };
+export type WorkerLogEntry = {
+  timestamp: number;
+  level: string;
+  outcome: string | null;
+  statusCode: number | null;
+  message: string;
+  requestId: string | null;
+};
+
 const secretsStoreSecretSchema = z.looseObject({
   id: z.string().min(1).max(128),
   name: z.string().min(1).max(255),
@@ -1166,6 +1241,173 @@ export class UserCloudflareAccountApi {
     return result.subdomain;
   }
 
+  /** Lists the secret names (never values) bound to a Worker in the user's Cloudflare account. */
+  async listWorkerSecrets(scriptName: string): Promise<WorkerSecretInfo[]> {
+    requireWorkerName(scriptName);
+    const listed = await this.callOptional<unknown>(`/workers/scripts/${encodeURIComponent(scriptName)}/secrets`, {
+      method: 'GET',
+    });
+    if (listed === null) {
+      return [];
+    }
+    const parsed = z.array(workerSecretSchema).safeParse(listed);
+    if (!parsed.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned an invalid Worker secrets list.');
+    }
+    return parsed.data.map((item) => ({ name: item.name, type: item.type }));
+  }
+
+  /** Creates or updates a single Worker secret directly in the user's Cloudflare account. */
+  async putWorkerSecret(scriptName: string, name: string, value: string): Promise<void> {
+    requireWorkerName(scriptName);
+    await this.call<unknown>(`/workers/scripts/${encodeURIComponent(scriptName)}/secrets`, {
+      method: 'PUT',
+      body: JSON.stringify({ name, text: value, type: 'secret_text' }),
+    });
+  }
+
+  /** Removes a single Worker secret directly in the user's Cloudflare account. */
+  async deleteWorkerSecret(scriptName: string, secretName: string): Promise<void> {
+    requireWorkerName(scriptName);
+    await this.deleteOptional(
+      `/workers/scripts/${encodeURIComponent(scriptName)}/secrets/${encodeURIComponent(secretName)}?url_encoded=true`,
+    );
+  }
+
+  /** Lists Workers Custom Domains attached to a single Worker in the user's Cloudflare account. */
+  async listWorkerDomains(scriptName: string): Promise<WorkerCustomDomain[]> {
+    requireWorkerName(scriptName);
+    const listed = await this.callOptional<unknown>(
+      `/workers/domains/records?service=${encodeURIComponent(scriptName)}`,
+      { method: 'GET' },
+    );
+    if (listed === null) {
+      return [];
+    }
+    const parsed = z.array(workerDomainSchema).safeParse(listed);
+    if (!parsed.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned an invalid Workers domains list.');
+    }
+    return parsed.data
+      .filter((record) => record.service === scriptName)
+      .map((record) => ({
+        id: record.id,
+        hostname: record.hostname,
+        zoneId: record.zone_id,
+        zoneName: record.zone_name,
+        environment: record.environment,
+      }));
+  }
+
+  /** Lists active zones in the user's Cloudflare account so a custom domain can be matched to its zone. */
+  async listAccountZones(): Promise<AccountZone[]> {
+    const query = new URLSearchParams({
+      'account.id': this.accountId,
+      status: 'active',
+      per_page: '50',
+    });
+    const response = await this.callRootRaw(`/zones?${query}`, {
+      method: 'GET',
+      headers: { 'content-type': 'application/json' },
+    });
+    const result = requireEnvelopeResult(await readBoundedJson<CloudflareEnvelope<unknown>>(response), response).result;
+    const parsed = z.array(accountZoneSchema).safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned an invalid zones list.');
+    }
+    return parsed.data.map((zone) => ({ id: zone.id, name: zone.name, status: zone.status }));
+  }
+
+  /** Attaches a Workers Custom Domain hostname to a Worker inside the matched zone. */
+  async attachWorkerDomain(args: {
+    scriptName: string;
+    hostname: string;
+    zoneId: string;
+    environment?: string;
+  }): Promise<WorkerCustomDomain> {
+    requireWorkerName(args.scriptName);
+    const result = await this.call<unknown>('/workers/domains/records', {
+      method: 'PUT',
+      body: JSON.stringify({
+        hostname: args.hostname,
+        service: args.scriptName,
+        environment: args.environment ?? 'production',
+        zone_id: args.zoneId,
+      }),
+    });
+    const parsed = workerDomainSchema.safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned an invalid custom domain response.');
+    }
+    return {
+      id: parsed.data.id,
+      hostname: parsed.data.hostname,
+      zoneId: parsed.data.zone_id,
+      zoneName: parsed.data.zone_name,
+      environment: parsed.data.environment,
+    };
+  }
+
+  /** Detaches one Workers Custom Domain by its record id. */
+  async detachWorkerDomain(domainId: string): Promise<void> {
+    await this.deleteOptional(`/workers/domains/records/${encodeURIComponent(domainId)}`);
+  }
+
+  /** Queries recent Workers Observability log events for one Worker (dry-run, saves nothing). */
+  async queryWorkerLogs(args: {
+    scriptName: string;
+    sinceMs: number;
+    limit?: number;
+    level?: 'error' | 'all';
+    now?: number;
+  }): Promise<WorkerLogEntry[]> {
+    requireWorkerName(args.scriptName);
+    const now = args.now ?? Date.now();
+    const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
+    const filters: Array<{ key: string; operation: string; type: string; value: string }> = [
+      { key: '$workers.scriptName', operation: 'eq', type: 'string', value: args.scriptName },
+    ];
+    if (args.level === 'error') {
+      filters.push({ key: '$metadata.level', operation: 'eq', type: 'string', value: 'error' });
+    }
+    const result = await this.call<unknown>('/workers/observability/telemetry/query', {
+      method: 'POST',
+      body: JSON.stringify({
+        queryId: 'cloudchef-worker-logs',
+        dry: true,
+        view: 'events',
+        limit,
+        timeframe: { from: now - args.sinceMs, to: now },
+        parameters: {
+          datasets: ['cloudflare-workers'],
+          filters,
+        },
+      }),
+    });
+    const parsed = telemetryQueryResultSchema.safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned an invalid Worker logs response.');
+    }
+    return (parsed.data.events?.events ?? []).map((event) => {
+      const sourceMessage = z.string().safeParse(event.source?.message);
+      const request = event.$workers?.event?.request;
+      const fallbackMessage =
+        request?.method && request?.url
+          ? `${request.method} ${request.url}`
+          : event.source?.message !== undefined
+            ? JSON.stringify(event.source.message)
+            : '';
+      return {
+        timestamp: event.timestamp ?? 0,
+        level: event.$metadata?.level ?? event.source?.level ?? 'info',
+        outcome: event.$workers?.outcome ?? null,
+        statusCode: event.$metadata?.statusCode ?? event.$workers?.event?.response?.status ?? null,
+        message: event.$metadata?.message ?? (sourceMessage.success ? sourceMessage.data : fallbackMessage),
+        requestId: event.$metadata?.requestId ?? null,
+      };
+    });
+  }
+
   /**
    * Deploy the thin per-account runtime Worker (`cloudchef-account-<hash>`): Artifacts + ProjectBuilder
    * container DO + singleton AccountCoordinator SQLite DO, with zero D1 databases or AI bindings.
@@ -1558,6 +1800,40 @@ export class UserCloudflareAccountApi {
       }
       this.accessToken = refreshed;
       response = await this.executeRaw(path, init, refreshed);
+    }
+    return response;
+  }
+
+  private async callRootRaw(path: string, init: RequestInit): Promise<Response> {
+    let response = await this.executeRootRaw(path, init, this.accessToken);
+    if (response.status === 401 && this.refreshAccessToken) {
+      await response.body?.cancel().catch(() => undefined);
+      const refreshed = await this.refreshAccessToken();
+      if (!refreshed || refreshed.length > 4_096) {
+        throw new CloudflareAccountApiError('Cloudflare connection is unavailable.');
+      }
+      this.accessToken = refreshed;
+      response = await this.executeRootRaw(path, init, refreshed);
+    }
+    return response;
+  }
+
+  private async executeRootRaw(path: string, init: RequestInit, bearer: string): Promise<Response> {
+    if (!path.startsWith('/') || path.startsWith('//')) {
+      throw new CloudflareAccountApiError('Cloudflare API path is invalid.');
+    }
+    const response = await fetch(`${API_ROOT}${path}`, {
+      ...init,
+      redirect: 'manual',
+      signal: init.signal ?? AbortSignal.timeout(CLOUDFLARE_API_TIMEOUT_MS),
+      headers: {
+        ...init.headers,
+        authorization: `Bearer ${bearer}`,
+      },
+    });
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new CloudflareAccountApiError('Cloudflare API request redirected unexpectedly.');
     }
     return response;
   }
