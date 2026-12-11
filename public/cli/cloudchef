@@ -1916,6 +1916,11 @@ CloudChef keeps each project as a git repository in Cloudflare Artifacts and bui
 owner's own Cloudflare account (`cloudflare.config.ts` + `cf`). The `cloudchef` command works with CloudChef the way
 `gh` works with GitHub. Run `cloudchef help` for every command.
 
+## Setup
+
+- If `cloudchef` is not installed yet: `curl -fsSL https://cloudchef.build/install.sh | bash`
+- If not signed in (`cloudchef auth status` fails): `cloudchef auth login` (opens the browser to approve this computer).
+
 ## Projects are git repositories
 
 - A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, and its git address is

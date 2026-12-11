@@ -224,7 +224,7 @@ describe('ProjectsHome', () => {
       '/ada/booking-site',
     );
     expect(card('Booking site').querySelector('a[href="https://booking.example.workers.dev"]')).not.toBeNull();
-    expect(card('Draft').querySelector('button[aria-label="Clone Draft"]')).not.toBeNull();
+    expect(card('Draft').querySelector('button[aria-label="Open Draft in Antigravity"]')).not.toBeNull();
     expect(card('Draft').textContent).toContain('Not published yet');
     expect(card('Draft').textContent).not.toContain('Open site');
     // Adding code made elsewhere is one control beside the projects' heading, with no count or divider.
@@ -249,13 +249,16 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).not.toMatch(/Owner|Can edit/);
   });
 
-  it('says in one line that a person has no projects yet', async () => {
+  it('guides a person with no projects yet through Antigravity setup', async () => {
     context = personal;
     await render('user-empty');
     await vi.waitFor(() => expect(document.body.textContent).toContain('No projects yet.'));
 
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector(ADD)).not.toBeNull();
+    expect(document.body.textContent).toContain('Download Antigravity');
+    expect(document.body.textContent).toContain('Gemini 4 Neon');
+    expect(document.body.textContent).toContain('Extra (XHigh)');
   });
 
   it("shows a team admin the team's projects, with no section of their own", async () => {

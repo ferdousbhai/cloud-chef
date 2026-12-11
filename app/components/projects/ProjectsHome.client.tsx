@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadOpenThreads } from '~/lib/showcase-api';
 import { toast } from 'sonner';
 import {
-  CodeIcon,
   CopyIcon,
   CounterClockwiseClockIcon,
+  DesktopIcon,
   DownloadIcon,
   EyeOpenIcon,
   GitHubLogoIcon,
@@ -36,7 +36,9 @@ import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/l
 import { useCloudflareReauthorizationRequired } from '~/lib/cloudflare/reauthorization';
 import { CloudflareReauthorizePrompt, noteCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
+import { shipAppPrompt } from '~/lib/ai-prompts';
 import { messageOf } from '~/lib/json-request';
+import { AntigravityWalkthrough } from './AntigravityWalkthrough';
 import { CloneDialog } from './CloneDialog.client';
 import { CopyProjectDialog } from './CopyProjectDialog.client';
 import { DeleteProjectDialog } from './DeleteProjectDialog.client';
@@ -50,7 +52,7 @@ import { UploadZipDialog } from './UploadZipDialog.client';
 
 type OpenDialog =
   | { kind: 'history'; projectId: string; name: string }
-  | { kind: 'clone'; projectId: string; name: string; fullName: string | null }
+  | { kind: 'clone'; projectId: string; name: string; fullName: string | null; canEdit: boolean }
   | { kind: 'share'; project: { id: string; name: string } }
   | { kind: 'import' }
   | { kind: 'upload' }
@@ -122,6 +124,7 @@ export function ProjectsHome() {
           projectId={dialog.projectId}
           name={dialog.name}
           fullName={dialog.fullName}
+          canEdit={dialog.canEdit}
           onClose={() => setDialog(null)}
         />
       ) : null}
@@ -270,10 +273,18 @@ function OwnProjects({
           <ProjectCardSkeletons />
         </>
       ) : projects.length === 0 ? (
-        <p className="text-sm text-content-secondary">
-          No projects yet. Push one with <code className="font-mono text-xs">cloudchef repo create --push</code>, or
-          import an existing repository above.
-        </p>
+        <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
+          <div className="grid gap-1">
+            <p className="font-semibold text-content-primary">No projects yet.</p>
+            <p className="text-xs text-content-secondary">
+              Ship your first app from Antigravity, or import an existing repository above.
+            </p>
+          </div>
+          <AntigravityWalkthrough
+            prompt={shipAppPrompt(window.location.origin)}
+            promptStepTitle="Open your app folder and paste this prompt"
+          />
+        </div>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
@@ -575,11 +586,11 @@ function ConnectionProjectCard({
   ) : (
     <Button
       size="xs"
-      icon={<CodeIcon />}
-      aria-label={`Clone ${project.name}`}
-      onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null })}
+      icon={<DesktopIcon />}
+      aria-label={`Open ${project.name} in Antigravity`}
+      onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null, canEdit })}
     >
-      Clone
+      Antigravity
     </Button>
   );
 
@@ -615,11 +626,17 @@ function ConnectionProjectCard({
           </MenuItem>
           <MenuItem
             action={() =>
-              onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: project.fullName ?? null })
+              onDialog({
+                kind: 'clone',
+                projectId: project.id,
+                name: project.name,
+                fullName: project.fullName ?? null,
+                canEdit,
+              })
             }
           >
-            <CodeIcon />
-            Clone
+            <DesktopIcon />
+            Open in Antigravity
           </MenuItem>
           <MenuItem action={() => download(project.id, project.name)}>
             <DownloadIcon />
@@ -779,11 +796,13 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
           ) : (
             <Button
               size="xs"
-              icon={<CodeIcon />}
-              aria-label={`Clone ${project.name}`}
-              onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null })}
+              icon={<DesktopIcon />}
+              aria-label={`Open ${project.name} in Antigravity`}
+              onClick={() =>
+                onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null, canEdit })
+              }
             >
-              Clone
+              Antigravity
             </Button>
           );
           return (
@@ -819,11 +838,12 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
                         projectId: project.id,
                         name: project.name,
                         fullName: project.fullName ?? null,
+                        canEdit,
                       })
                     }
                   >
-                    <CodeIcon />
-                    Clone
+                    <DesktopIcon />
+                    Open in Antigravity
                   </MenuItem>
                   <MenuItem action={() => download(project.id, project.name)}>
                     <DownloadIcon />

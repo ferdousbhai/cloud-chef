@@ -1,12 +1,13 @@
 import { lazy, Suspense, useState } from 'react';
-import { CheckIcon, CopyIcon, GitHubLogoIcon, RocketIcon, UploadIcon } from '@radix-ui/react-icons';
+import { CheckIcon, CopyIcon, DesktopIcon, GitHubLogoIcon, UploadIcon } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { authClient } from '~/lib/auth-client';
-import { shipAppPrompt } from '~/lib/ai-prompts';
+import { shipAppPrompt, workOnAnyProjectPrompt } from '~/lib/ai-prompts';
 import { openProjectPage } from '~/lib/cloudflare/projects.client';
 import { classNames } from '~/utils/classNames';
+import { AntigravityWalkthrough } from './AntigravityWalkthrough';
 
 const UploadZipDialog = lazy(() =>
   import('./UploadZipDialog.client').then((module) => ({ default: module.UploadZipDialog })),
@@ -16,21 +17,22 @@ const ImportFromGitHubDialog = lazy(() =>
 );
 
 type ShipMethod = 'ai' | 'zip' | 'github';
+type PromptTask = 'ship' | 'existing';
 
 const TERMINAL_COMMANDS = (origin: string) =>
   [`curl -fsSL ${origin}/install.sh | bash`, 'cloudchef auth login', 'cloudchef repo create my-app --push'].join('\n');
 
 /**
- * Creator-first "Ship an app" sheet: leads with a 1-click prompt for Agy / Claude Code / Codex / Cursor, with direct
- * ZIP upload and GitHub import one click away and terminal commands tucked cleanly underneath.
+ * Creator-first "Ship an app" sheet: leads with the Antigravity desktop walkthrough (download, Gemini 4 Neon + XHigh,
+ * example prompt), with direct ZIP upload and GitHub import one click away and terminal commands tucked underneath.
  */
 export function ShipAppDialog({ onClose }: { onClose: () => void }) {
   const { data: session } = authClient.useSession();
   const [method, setMethod] = useState<ShipMethod>('ai');
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [task, setTask] = useState<PromptTask>('ship');
   const [copiedTerminal, setCopiedTerminal] = useState(false);
   const origin = window.location.origin;
-  const prompt = shipAppPrompt(origin);
+  const prompt = task === 'ship' ? shipAppPrompt(origin) : workOnAnyProjectPrompt(origin);
   const terminal = TERMINAL_COMMANDS(origin);
   const canUpload = Boolean(session?.context && session.context.role === 'admin');
 
@@ -53,11 +55,11 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const copyText = async (text: string, onDone: (value: boolean) => void) => {
+  const copyTerminal = async () => {
     try {
-      await navigator.clipboard.writeText(text);
-      onDone(true);
-      window.setTimeout(() => onDone(false), 2_000);
+      await navigator.clipboard.writeText(terminal);
+      setCopiedTerminal(true);
+      window.setTimeout(() => setCopiedTerminal(false), 2_000);
     } catch {
       // Clipboard unavailable; box stays selectable.
     }
@@ -73,8 +75,8 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
         >
           <MethodTab
             active={method === 'ai'}
-            icon={<RocketIcon className="size-3.5" />}
-            label="Coding agent"
+            icon={<DesktopIcon className="size-3.5" />}
+            label="Antigravity"
             onClick={() => setMethod('ai')}
           />
           <MethodTab
@@ -92,32 +94,35 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         {method === 'ai' ? (
-          <div className="grid gap-3">
-            <p className="text-content-secondary">
-              Paste this into Agy, Claude Code, Codex, or Cursor inside your app’s folder.
-            </p>
-            <div className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3">
-              <p className="select-all text-xs leading-relaxed text-content-primary">{prompt}</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                icon={copiedPrompt ? <CheckIcon /> : <CopyIcon />}
-                onClick={() => void copyText(prompt, setCopiedPrompt)}
-              >
-                {copiedPrompt ? 'Copied' : 'Copy prompt'}
-              </Button>
-              {!session ? (
-                <LinkButton to="/sign-in" variant="subtle" size="xs" onClick={onClose}>
-                  Sign in first
-                </LinkButton>
-              ) : !session.context ? (
-                <LinkButton to="/sign-in" variant="subtle" size="xs" onClick={onClose}>
-                  Connect Cloudflare
-                </LinkButton>
-              ) : null}
-            </div>
+          <div className="grid gap-4">
+            <AntigravityWalkthrough
+              prompt={prompt}
+              promptLabel="AI prompt"
+              promptStepTitle={
+                task === 'ship' ? 'Open your app folder and paste this prompt' : 'Paste this example prompt'
+              }
+              beforePrompt={
+                <div role="group" aria-label="Example prompt type" className="flex flex-wrap gap-1.5">
+                  <TaskPill active={task === 'ship'} onClick={() => setTask('ship')}>
+                    Ship a new app
+                  </TaskPill>
+                  <TaskPill active={task === 'existing'} onClick={() => setTask('existing')}>
+                    Work on a CloudChef project
+                  </TaskPill>
+                </div>
+              }
+              promptActions={
+                !session ? (
+                  <LinkButton to="/sign-in" variant="subtle" size="xs" onClick={onClose}>
+                    Sign in first
+                  </LinkButton>
+                ) : !session.context ? (
+                  <LinkButton to="/sign-in" variant="subtle" size="xs" onClick={onClose}>
+                    Connect Cloudflare
+                  </LinkButton>
+                ) : null
+              }
+            />
             <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs">
               <summary className="cursor-pointer font-medium text-content-secondary">Terminal</summary>
               <div className="mt-2 grid gap-2">
@@ -129,7 +134,7 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
                     size="xs"
                     variant="subtle"
                     icon={copiedTerminal ? <CheckIcon /> : <CopyIcon />}
-                    onClick={() => void copyText(terminal, setCopiedTerminal)}
+                    onClick={() => void copyTerminal()}
                   >
                     {copiedTerminal ? 'Copied' : 'Copy commands'}
                   </Button>
@@ -156,6 +161,24 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </Modal>
+  );
+}
+
+function TaskPill({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={classNames(
+        'rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
+        active
+          ? 'border-content-primary bg-content-primary text-bolt-elements-background-depth-1'
+          : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 text-content-secondary hover:text-content-primary',
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

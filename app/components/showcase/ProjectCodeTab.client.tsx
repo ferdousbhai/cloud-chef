@@ -6,6 +6,7 @@ import {
   CodeIcon,
   CopyIcon,
   CounterClockwiseClockIcon,
+  DesktopIcon,
   DownloadIcon,
   FileTextIcon,
 } from '@radix-ui/react-icons';
@@ -197,8 +198,8 @@ export function ProjectCodeTab({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <Button size="xs" variant="neutral" icon={<CodeIcon />} onClick={onClone}>
-            Clone locally
+          <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
+            Open in Antigravity
           </Button>
           {tree?.commit ? (
             <Button
@@ -225,12 +226,18 @@ export function ProjectCodeTab({
           <Spinner /> Loading files…
         </div>
       ) : tree.files.length === 0 ? (
-        <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
+        <div className="showcase-card grid gap-3 p-6 text-sm text-content-secondary">
           <p className="font-medium text-content-primary">No files yet.</p>
           <p>
-            Clone with <code className="font-mono text-xs">cloudchef repo clone {fullName ?? projectId}</code>, add your
-            code, and push to <code className="font-mono text-xs">main</code>.
+            Open this project in Antigravity or clone with{' '}
+            <code className="font-mono text-xs">cloudchef repo clone {fullName ?? projectId}</code>, add your code, and
+            push to <code className="font-mono text-xs">main</code>.
           </p>
+          <div>
+            <Button size="xs" variant="primary" icon={<DesktopIcon />} onClick={onClone}>
+              Open in Antigravity
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="showcase-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">

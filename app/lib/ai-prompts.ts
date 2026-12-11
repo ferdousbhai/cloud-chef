@@ -1,24 +1,41 @@
 import type { SecretFinding } from './safety';
 
 /**
- * Plain-English prompts a creator can paste straight into their coding AI (Agy, Claude Code, Codex, Cursor) to ship,
+ * Plain-English prompts a creator can paste into the Antigravity desktop app (or another coding agent) to ship,
  * customize, debug, or secure a CloudChef app without typing git or terminal commands themselves.
  */
 
 const DEFAULT_ORIGIN = 'https://cloudchef.build';
 
+/** Official Google Antigravity desktop app download page (macOS, Windows, Linux). */
+export const ANTIGRAVITY_DOWNLOAD_URL = 'https://antigravity.google/download';
+
+/** Recommended reasoning model and thinking level in the Antigravity desktop app model picker. */
+export const ANTIGRAVITY_MODEL = 'Gemini 4 Neon';
+export const ANTIGRAVITY_EFFORT = 'Extra (XHigh)';
+
 function skillUrl(origin = DEFAULT_ORIGIN): string {
   return `${origin.replace(/\/$/, '')}/cli/SKILL.md`;
 }
 
-/** Ship a local app folder to CloudChef from any coding AI. */
+/** Ship a local app folder to CloudChef from Antigravity or another coding agent. */
 export function shipAppPrompt(origin = DEFAULT_ORIGIN): string {
-  return `Ship this app to my CloudChef account using ${skillUrl(origin)}. Make sure it has a working cloudflare.config.ts, check that no .env files or API keys are committed, push it to CloudChef, and share the live URL once it finishes deploying.`;
+  return `Using ${skillUrl(origin)}, install cloudchef and sign in if needed, then ship this app to my CloudChef account. Make sure it has a working cloudflare.config.ts, check that no .env files or API keys are committed, push it to CloudChef, and share the live URL once it finishes deploying.`;
 }
 
-/** Open an existing CloudChef project in a local AI to inspect or edit it. */
+/** Work on any existing CloudChef project when none is pre-selected yet. */
+export function workOnAnyProjectPrompt(origin = DEFAULT_ORIGIN): string {
+  return `Using ${skillUrl(origin)}, install cloudchef and sign in if needed, list my CloudChef projects (cloudchef repo list), and let me pick one to clone and update — then verify locally and push to main to publish live.`;
+}
+
+/** Open an existing CloudChef project you can edit in Antigravity to inspect, update, and publish it. */
 export function openProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `Open my CloudChef app ${projectRef} locally using ${skillUrl(origin)} (cloudchef repo clone ${projectRef}), check how it's structured, and help me make updates — then push to main to publish them live.`;
+  return `Using ${skillUrl(origin)}, install cloudchef and sign in if needed, then clone my CloudChef project ${projectRef} (cloudchef repo clone ${projectRef}). Inspect how it's structured, help me make changes, verify locally, and push to main to publish live.`;
+}
+
+/** Fork and clone someone else's public (or view-only) CloudChef project so you can customize and publish your own copy. */
+export function remixProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
+  return `Using ${skillUrl(origin)}, install cloudchef and sign in if needed, then fork and clone the CloudChef project ${projectRef} into my account (cloudchef repo fork ${projectRef} --clone). Inspect how it's structured, help me customize it, verify locally, and push to main to publish my copy live.`;
 }
 
 /** Fix a failed CloudChef build or publish. */

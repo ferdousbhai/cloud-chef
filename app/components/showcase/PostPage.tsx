@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CodeIcon,
   CopyIcon,
+  DesktopIcon,
   ExternalLinkIcon,
   EyeOpenIcon,
   GearIcon,
@@ -15,7 +16,8 @@ import {
 } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
-import { allowEmbedPrompt, openProjectInAiPrompt } from '~/lib/ai-prompts';
+import { AntigravityWalkthrough } from '~/components/projects/AntigravityWalkthrough';
+import { allowEmbedPrompt, openProjectInAiPrompt, remixProjectInAiPrompt } from '~/lib/ai-prompts';
 import { lazyToast } from '~/lib/lazy-toast';
 import { loadPostAtAddress } from '~/lib/showcase-api';
 import { classNames } from '~/utils/classNames';
@@ -283,6 +285,9 @@ function ProjectPageContent({
               Remix
             </Button>
           ) : null}
+          <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={() => setShowOpenAi(true)}>
+            Open in Antigravity
+          </Button>
           {siteUrl ? (
             <a
               href={siteUrl}
@@ -308,7 +313,6 @@ function ProjectPageContent({
               onCaption={(caption) => setPost((current) => (current ? { ...current, caption } : current))}
               onGone={() => setGone(true)}
               onReelRemoved={() => setPost((current) => (current ? { ...current, reel: null } : current))}
-              onOpenInAi={() => setShowOpenAi(true)}
               onRemix={canEdit && (isPublic || canManage) ? copy.start : undefined}
               isPrivate={!isPublic}
             />
@@ -394,6 +398,7 @@ function ProjectPageContent({
           fullName={fullName}
           projectId={initialProject.id}
           siteUrl={siteUrl}
+          canEdit={canEdit}
           onOpenCode={() => selectTab('code')}
           onOpenVersions={() => selectTab('versions')}
           onOpenInAi={() => setShowOpenAi(true)}
@@ -453,6 +458,7 @@ function ProjectPageContent({
             projectId={initialProject.id}
             name={projectName}
             fullName={fullName}
+            canEdit={canEdit}
             onClose={() => setShowOpenAi(false)}
           />
         </Suspense>
@@ -671,6 +677,7 @@ function UnpublishedOverview({
   fullName,
   projectId,
   siteUrl,
+  canEdit,
   onOpenCode,
   onOpenVersions,
   onOpenInAi,
@@ -679,55 +686,42 @@ function UnpublishedOverview({
   fullName: string | null;
   projectId: string;
   siteUrl: string | null;
+  canEdit: boolean;
   onOpenCode: () => void;
   onOpenVersions: () => void;
   onOpenInAi: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
   const projectRef = fullName ?? projectId;
-  const prompt = openProjectInAiPrompt(projectRef);
-
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopied(true);
-      lazyToast.success('Copied prompt for your AI.');
-      window.setTimeout(() => setCopied(false), 2_000);
-    } catch {
-      lazyToast.error('Could not copy to clipboard.');
-    }
-  };
+  const origin = 'window' in globalThis ? window.location.origin : undefined;
+  const prompt = canEdit ? openProjectInAiPrompt(projectRef, origin) : remixProjectInAiPrompt(projectRef, origin);
 
   return (
-    <div className="showcase-card grid gap-4 p-6 text-sm">
+    <div className="showcase-card grid gap-5 p-6 text-sm">
       <div className="grid gap-1">
         <h2 className="text-base font-semibold text-content-primary">{projectName}</h2>
         <p className="text-content-secondary">
-          {siteUrl ? 'Live, not posted publicly.' : 'Not live yet. Paste this prompt into your AI to edit and publish.'}
+          {siteUrl
+            ? 'Live, not posted publicly.'
+            : 'Not live yet. Work on it in Antigravity and push to main to publish.'}
         </p>
       </div>
-      <div className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary select-all">
-        {prompt}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="xs"
-          variant="primary"
-          icon={copied ? <CheckIcon /> : <CopyIcon />}
-          onClick={() => void copyPrompt()}
-        >
-          {copied ? 'Copied prompt' : 'Copy prompt for AI'}
-        </Button>
-        <Button size="xs" variant="neutral" onClick={onOpenInAi}>
-          Clone locally
-        </Button>
-        <Button size="xs" variant="neutral" onClick={onOpenCode}>
-          Browse code
-        </Button>
-        <Button size="xs" variant="neutral" onClick={onOpenVersions}>
-          View versions
-        </Button>
-      </div>
+      <AntigravityWalkthrough
+        prompt={prompt}
+        promptLabel="AI prompt"
+        promptActions={
+          <>
+            <Button size="xs" variant="neutral" onClick={onOpenInAi}>
+              Terminal / git
+            </Button>
+            <Button size="xs" variant="neutral" onClick={onOpenCode}>
+              Browse code
+            </Button>
+            <Button size="xs" variant="neutral" onClick={onOpenVersions}>
+              View versions
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

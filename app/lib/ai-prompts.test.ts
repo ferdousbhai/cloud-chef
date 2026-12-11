@@ -2,17 +2,31 @@ import { describe, expect, it } from 'vitest';
 import {
   addressCommentPrompt,
   allowEmbedPrompt,
+  ANTIGRAVITY_DOWNLOAD_URL,
+  ANTIGRAVITY_EFFORT,
+  ANTIGRAVITY_MODEL,
   fixDeployPrompt,
   fixRuntimeErrorPrompt,
   fixSecretLeakPrompt,
   openProjectInAiPrompt,
+  remixProjectInAiPrompt,
   shipAppPrompt,
+  workOnAnyProjectPrompt,
 } from './ai-prompts';
 
 describe('AI prompt builders', () => {
-  it('reference SKILL.md and avoid leaking secret values', () => {
+  it('defines the Antigravity desktop download URL and Neon + XHigh selection labels', () => {
+    expect(ANTIGRAVITY_DOWNLOAD_URL).toBe('https://antigravity.google/download');
+    expect(ANTIGRAVITY_MODEL).toBe('Gemini 4 Neon');
+    expect(ANTIGRAVITY_EFFORT).toContain('XHigh');
+  });
+
+  it('reference SKILL.md, cover first-time setup, and avoid leaking secret values', () => {
     expect(shipAppPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
+    expect(shipAppPrompt()).toContain('install cloudchef');
+    expect(workOnAnyProjectPrompt()).toContain('cloudchef repo list');
     expect(openProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo clone ferdous/demo');
+    expect(remixProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo fork ferdous/demo --clone');
     expect(
       fixDeployPrompt({
         projectRef: 'ferdous/demo',

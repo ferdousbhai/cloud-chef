@@ -54,6 +54,7 @@ describe('unified creator-first project page', () => {
     expect(markup).not.toContain('>Settings<');
     expect(markup.match(/Open site/g)).toHaveLength(1);
     expect(markup).toContain('Remix');
+    expect(markup).toContain('Open in Antigravity');
     expect(markup).toContain('Share');
     expect(markup).toContain('Remixed from');
     expect(markup).not.toContain('/explore');
@@ -82,8 +83,12 @@ describe('unified creator-first project page', () => {
     expect(markup).toContain('Code');
     expect(markup).toContain('Settings');
     expect(markup).toContain('Ask Gemini');
+    expect(markup).toContain('Open in Antigravity');
     expect(markup).not.toContain('>Comments<');
-    expect(markup).toContain('Copy prompt for AI');
+    expect(markup).toContain('Download Antigravity');
+    expect(markup).toContain('Gemini 4 Neon');
+    expect(markup).toContain('Extra (XHigh)');
+    expect(markup).toContain('Copy prompt');
     expect(markup).toContain('ferdous/draft-app');
   });
 
@@ -105,6 +110,7 @@ describe('unified creator-first project page', () => {
       />,
     );
     expect(markup).toContain('Ask Gemini');
+    expect(markup).toContain('Open in Antigravity');
     expect(markup).not.toContain('Open in AI');
     expect(markup).not.toContain('>Settings<');
   });
