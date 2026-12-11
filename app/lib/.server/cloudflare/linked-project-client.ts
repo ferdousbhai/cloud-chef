@@ -21,7 +21,7 @@ const STATUS_TIMEOUT_MS = 30_000;
 const MAX_JSON_RESPONSE_BYTES = 64 * 1024;
 
 type RuntimeEnv = Pick<Env, 'CLOUDCHEF_CONTROL_PLANE_ENDPOINT' | 'CONTROL_PLANE_SECRET'>;
-type Identity = Pick<RuntimeConnectionIdentity, 'userId' | 'connectionId' | 'connectionGeneration'>;
+type Identity = Pick<RuntimeConnectionIdentity, 'userId' | 'connectionId' | 'connectionGeneration' | 'runtimeKind'>;
 
 const importSourceSchema = z.object({
   url: z.string().url(),
@@ -109,8 +109,14 @@ export class ProjectAccessError extends Error {
  * The project as this person may use it: its name, repository, and their role. While it isn't imported
  * yet, the source to import it from comes with it.
  */
-export async function openProject(env: RuntimeEnv, identity: Identity, orgProjectId: string): Promise<OpenedProject> {
-  const response = await postRuntimeRoute(env, identity, 'runtime-projects/open', { orgProjectId }, OPEN_TIMEOUT_MS);
+export async function openProject(
+  env: RuntimeEnv,
+  identity: Identity,
+  orgProjectId: string,
+  options: { readOnly?: true } = {},
+): Promise<OpenedProject> {
+  const payload = options.readOnly ? { orgProjectId, readOnly: true as const } : { orgProjectId };
+  const response = await postRuntimeRoute(env, identity, 'runtime-projects/open', payload, OPEN_TIMEOUT_MS);
   // 401: the person was removed from the team or paused, which stops their runtime's every call.
   if (response.status === 401 || response.status === 403 || response.status === 404) {
     throw new ProjectAccessError(
@@ -236,11 +242,19 @@ async function readMemberIdentity(
   }
 }
 
+/** Who commits made in a runtime are by for `identity`: the person as the control plane names them, else by user id. */
+export async function commitAuthorFor(env: RuntimeEnv, identity: Identity): Promise<RepositoryAuthor> {
+  const member = await readMemberIdentity(env, identity);
+  return member ?? { name: 'CloudChef member', email: `${identity.userId}@users.noreply.cloudchef.build` };
+}
+
 /** Who commits made in this runtime are by: the person as the control plane names them, else by user id. */
 export async function commitAuthor(env: RuntimeEnv & RuntimeConnectionEnv): Promise<RepositoryAuthor> {
   const identity = runtimeConnectionIdentity(env);
-  const member = identity ? await readMemberIdentity(env, identity) : null;
-  return member ?? { name: 'CloudChef member', email: `${env.CLOUDCHEF_USER_ID}@users.noreply.cloudchef.build` };
+  if (!identity) {
+    return { name: 'CloudChef member', email: `${env.CLOUDCHEF_USER_ID}@users.noreply.cloudchef.build` };
+  }
+  return commitAuthorFor(env, identity);
 }
 
 /** Records that the project's repository now exists (idempotent); refused if another one is recorded. */

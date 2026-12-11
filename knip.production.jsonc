@@ -10,6 +10,7 @@
         "cloudflare.config.ts",
         "make-bootstrap-snapshot.js",
         "scripts/build-user-workspace-runtime.mjs",
+        "scripts/build-account-runtime.mjs",
         "scripts/verify-template.mjs",
       ],
       "project": [
@@ -26,6 +27,10 @@
     "cloudchef-agent": {
       "project": ["**/*.{ts,mts}!", "!**/*.test.ts"],
       "includeEntryExports": true,
+    },
+    "account-runtime": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts"],
     },
     "user-workspace-runtime": {
       "entry": ["src/index.ts"],

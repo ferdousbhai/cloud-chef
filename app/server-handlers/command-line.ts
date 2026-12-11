@@ -1,10 +1,14 @@
 import { z } from 'zod';
+import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
+import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
+import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
 import {
   findActiveCloudflareConnection,
   workspaceBindingConnectionId,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findUserWorkspaceRuntime } from '~/lib/.server/cloudflare/user-workspace-runtime-repository';
 import { deriveUserWorkspaceRuntimeSecret } from '~/lib/.server/cloudflare/user-workspace-runtime-secret';
+import { isCurrentAccountRuntime } from '~/workflows/account-runtime-provisioning';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import {
@@ -38,7 +42,7 @@ import {
   SHARED_WORKSPACE_HEADER,
   type SharedOp,
 } from '~/lib/.server/cloudflare/shared-project';
-import { usableWorkspaceRuntime } from './cloudflare-integration';
+import { prepareAccountRuntimeInBackground, usableWorkspaceRuntime } from './cloudflare-integration';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
 import { usernameProblem } from '~/lib/usernames';
@@ -120,6 +124,59 @@ function requestToken(request: Request): string | null {
 export async function tokenUser(request: Request, env: Env): Promise<string | null> {
   const token = requestToken(request);
   return token ? commandLineTokenUser(env.DB, token) : null;
+}
+
+/**
+ * The connected account's single thin runtime (`account_runtimes`) and a signed capability for it.
+ * During Phase 1 rollout, if the account runtime is not ready yet, triggers background provisioning
+ * and falls back to the legacy per-user workspace runtime so live traffic never drops.
+ */
+export async function accountRuntimeFor(
+  request: Request,
+  env: Env,
+  userId: string,
+  connectionId: string,
+  options: { subject?: string; requireMember?: boolean } = {},
+): Promise<{ endpoint: string; token: string } | { refusal: string; status: number }> {
+  const connection = await findActiveCloudflareConnection(env.DB, connectionId);
+  if (!connection) {
+    return { refusal: 'You no longer have access to this project’s account.', status: 403 };
+  }
+  const requireMember = options.requireMember !== false;
+  if (requireMember && !(await canUseConnection(env.DB, userId, connection))) {
+    return { refusal: 'You no longer have access to this project’s account.', status: 403 };
+  }
+  const accountRuntime = await findAccountRuntime(env.DB, connection.id).catch(() => null);
+  if (
+    accountRuntime &&
+    accountRuntime.connectionGeneration === connection.generation &&
+    accountRuntime.protocolVersion === ACCOUNT_RUNTIME_PROTOCOL_VERSION &&
+    env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY
+  ) {
+    if (!isCurrentAccountRuntime(accountRuntime)) {
+      void prepareAccountRuntimeInBackground(env, connection);
+    }
+    const secret = await deriveAccountRuntimeSecret({
+      encryptionKeyBase64: env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY,
+      accountId: connection.accountId,
+      connectionId: connection.id,
+      connectionGeneration: connection.generation,
+    });
+    const capability = await mintRuntimeCapability({
+      secret,
+      subject: options.subject ?? userId,
+      origin: publicOrigin(request),
+    });
+    return { endpoint: accountRuntime.endpoint, token: capability.token };
+  }
+  void prepareAccountRuntimeInBackground(env, connection);
+  if (requireMember) {
+    return runtimeFor(request, env, userId, connectionId, options.subject ?? userId);
+  }
+  return {
+    refusal: 'This project’s account runtime is being prepared. Try again in a moment.',
+    status: 503,
+  };
 }
 
 /**
@@ -271,7 +328,7 @@ export async function commandLineLogAction({ request, env }: { request: Request;
   if (!project || !z.string().uuid().safeParse(deploymentId).success) {
     return Response.json({ error: 'Not found.' }, { status: 404 });
   }
-  const runtime = await runtimeFor(request, env, userId, project.connectionId);
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
@@ -511,7 +568,7 @@ export async function commandLineRerunAction({ request, env }: { request: Reques
       { status: 409 },
     );
   }
-  const runtime = await runtimeFor(request, env, userId, project.connectionId);
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
@@ -560,7 +617,7 @@ export async function commandLineCreateProjectAction({
     const names = contexts.map((option) => workspaceName(option));
     return Response.json({ error: `No account named ${wanted}. Yours: ${names.join(', ')}.` }, { status: 404 });
   }
-  const runtime = await runtimeFor(request, env, userId, context.connectionId);
+  const runtime = await accountRuntimeFor(request, env, userId, context.connectionId);
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
@@ -665,7 +722,15 @@ async function findReadable(
  */
 async function readerRuntime(request: Request, env: Env, userId: string, target: Readable) {
   if (!target.readsAsPublic) {
-    return runtimeFor(request, env, userId, target.connectionId);
+    return accountRuntimeFor(request, env, userId, target.connectionId);
+  }
+  const publicSubject = sharedCapabilitySubject({ projectId: target.id, role: 'view', userId });
+  const account = await accountRuntimeFor(request, env, userId, target.connectionId, {
+    subject: publicSubject,
+    requireMember: false,
+  });
+  if (!('refusal' in account)) {
+    return account;
   }
   const readers = await projectReaders(env.DB, target);
   for (const reader of readers) {
@@ -698,22 +763,30 @@ export async function forwardToProjectAccount(
   },
 ): Promise<Response> {
   const subject = sharedCapabilitySubject({ projectId: args.project.id, role: args.role, userId: args.userId });
-  const readers = await projectReaders(env.DB, args.project);
   let runtime: { endpoint: string; token: string } | null = null;
-  for (const reader of readers) {
-    const found = await runtimeFor(request, env, reader, args.project.connectionId, subject);
-    if (!('refusal' in found)) {
-      runtime = found;
-      break;
+  const account = await accountRuntimeFor(request, env, args.userId, args.project.connectionId, {
+    subject,
+    requireMember: false,
+  });
+  if (!('refusal' in account)) {
+    runtime = account;
+  } else {
+    const readers = await projectReaders(env.DB, args.project);
+    for (const reader of readers) {
+      const found = await runtimeFor(request, env, reader, args.project.connectionId, subject);
+      if (!('refusal' in found)) {
+        runtime = found;
+        break;
+      }
     }
-  }
-  if (!runtime) {
-    return new Response(
-      readers.length === 0
-        ? 'This project can’t be reached now: nobody who runs it is here any more.\n'
-        : 'This project can’t be reached until its owner opens CloudChef again.\n',
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
-    );
+    if (!runtime) {
+      return new Response(
+        readers.length === 0
+          ? 'This project can’t be reached now: nobody who runs it is here any more.\n'
+          : 'This project can’t be reached until its owner opens CloudChef again.\n',
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
   }
   const headers = new Headers({
     authorization: `Bearer ${runtime.token}`,
@@ -823,7 +896,7 @@ async function copyFrom(
     from: { url: string; authorization: string; branch: string };
   },
 ): Promise<{ projectId: string; initialId: string; fullName: string | null } | { refusal: string; status: number }> {
-  const target = await runtimeFor(request, env, args.userId, args.connectionId);
+  const target = await accountRuntimeFor(request, env, args.userId, args.connectionId);
   if ('refusal' in target) {
     return target;
   }

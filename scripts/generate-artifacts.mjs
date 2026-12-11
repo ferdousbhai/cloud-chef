@@ -6,6 +6,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 await run(process.execPath, ['make-bootstrap-snapshot.js']);
 await run(process.execPath, ['scripts/build-user-workspace-runtime.mjs']);
+await run(process.execPath, ['scripts/build-account-runtime.mjs']);
 
 function run(command, args) {
   return new Promise((resolveRun, reject) => {

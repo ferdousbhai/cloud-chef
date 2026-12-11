@@ -48,6 +48,7 @@ import { healthAction } from './server-handlers/health';
 import { versionAction } from './server-handlers/version';
 
 export { UserWorkspaceRuntimeProvisioningWorkflow } from './workflows/user-workspace-runtime-provisioning';
+export { AccountRuntimeProvisioningWorkflow } from './workflows/account-runtime-provisioning';
 import {
   cloudflareConnectionStatusAction,
   cloudflareRuntimeSessionAction,
@@ -141,6 +142,7 @@ import { pruneProjectVisitsBestEffort } from './lib/cloudflare/data/project-pres
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
 import { sweepUserWorkspaceRuntimeUpgradesBestEffort } from './lib/.server/cloudflare/user-workspace-runtime-upgrade-sweep';
+import { sweepAccountRuntimesBestEffort } from './lib/.server/cloudflare/account-runtime-sweep';
 import { CSP_NONCE_REQUEST_HEADER } from './lib/csp-nonce';
 import { sha256Hex } from './lib/hex-digest';
 
@@ -364,6 +366,7 @@ export default {
       Promise.all([
         pruneCloudflareAuthDataBestEffort(env.DB),
         sweepUserWorkspaceRuntimeUpgradesBestEffort(env, controller.scheduledTime),
+        sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
         deleteGoneMediaBestEffort(env),
         pruneProjectVisitsBestEffort(env.DB, controller.scheduledTime),
         retireEmptySpacesBestEffort(env),

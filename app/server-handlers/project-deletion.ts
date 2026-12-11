@@ -15,7 +15,7 @@ import { deleteProjectRecord, requireManagedProject, type Project } from '~/lib/
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { projectWorkerNames } from '~/lib/cloudflare/data/project-deployments.server';
 import { cloudflareReauthorizationRequired } from './cloudflare-integration';
-import { runtimeFor } from './command-line';
+import { accountRuntimeFor, runtimeFor } from './command-line';
 import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
 import { json } from './runtime-projects';
 import { signedIn } from './signed-in';
@@ -159,7 +159,7 @@ export function deleteProjectAction({
 
 /** Asks the deleting person's runtime in the project's account to delete its repository. */
 const deleteRepositoryThroughRuntime: DeleteProjectRepository = async ({ request, env, userId, project }) => {
-  const runtime = await runtimeFor(request, env, userId, project.connectionId);
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
   if ('refusal' in runtime) {
     throw new Error(runtime.refusal);
   }

@@ -214,6 +214,9 @@ importers:
 
   .:
     dependencies:
+      '@cloudchef/account-runtime':
+        specifier: workspace:*
+        version: link:account-runtime
       '@cloudchef/user-workspace-runtime':
         specifier: workspace:*
         version: link:user-workspace-runtime
@@ -431,6 +434,8 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1(@noble/hashes@2.5.0))(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  account-runtime: {}
 
   cloudchef-agent:
     dependencies:

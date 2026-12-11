@@ -58,6 +58,11 @@ export default defineConfig({
         worker: 'cloudchef',
         exportName: 'UserWorkspaceRuntimeProvisioningWorkflow',
       }),
+      ACCOUNT_RUNTIME_PROVISIONING: bindings.workflow({
+        name: 'cloudchef-account-runtime-provisioning',
+        worker: 'cloudchef',
+        exportName: 'AccountRuntimeProvisioningWorkflow',
+      }),
       CF_VERSION_METADATA: bindings.versionMetadata(),
       CLOUDFLARE_OAUTH_START_RATE_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 10, period: 60 } }),
       CLIENT_TELEMETRY_RATE_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 120, period: 60 } }),
@@ -91,6 +96,9 @@ export default defineConfig({
     exports: {
       UserWorkspaceRuntimeProvisioningWorkflow: exports.workflow({
         name: 'cloudchef-user-workspace-runtime-provisioning',
+      }),
+      AccountRuntimeProvisioningWorkflow: exports.workflow({
+        name: 'cloudchef-account-runtime-provisioning',
       }),
     },
   },

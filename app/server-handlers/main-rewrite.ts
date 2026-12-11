@@ -9,7 +9,7 @@ import {
   type Project,
 } from '~/lib/cloudflare/data/org-projects.server';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
-import { runtimeFor, tokenUser } from './command-line';
+import { accountRuntimeFor, tokenUser } from './command-line';
 import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
 import { json } from './runtime-projects';
 
@@ -71,7 +71,7 @@ export async function commandLineRewriteMainAction({
       ? Response.json({ error: MAIN_REWRITE_OWNER_ONLY }, { status: 403 })
       : Response.json({ error: 'Not found.' }, { status: 404 });
   }
-  const runtime = await runtimeFor(request, env, userId, project.connectionId);
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }

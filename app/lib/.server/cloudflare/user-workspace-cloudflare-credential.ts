@@ -21,7 +21,10 @@ const RUNTIME_ROUTE_TIMEOUT_MS = 30_000;
 const MAX_RUNTIME_CREDENTIAL_RESPONSE_BYTES = 8 * 1024;
 const runtimeCredentialResponseSchema = z.object({ accessToken: z.string().min(1).max(4_096) }).strict();
 
-type CloudflareConnectionIdentity = Pick<RuntimeConnectionIdentity, 'userId' | 'connectionId' | 'connectionGeneration'>;
+type CloudflareConnectionIdentity = Pick<
+  RuntimeConnectionIdentity,
+  'userId' | 'connectionId' | 'connectionGeneration' | 'runtimeKind'
+>;
 
 const tokenWithheldSchema = z.object({ code: z.literal('cloudflare_token_withheld'), error: z.string() });
 

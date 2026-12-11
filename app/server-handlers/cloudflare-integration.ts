@@ -45,6 +45,8 @@ import {
   startUserWorkspaceRuntimeProvisioning,
   type UserWorkspaceRuntimeProvisioningErrorCode,
 } from '~/workflows/user-workspace-runtime-provisioning';
+import { isCurrentAccountRuntime, startAccountRuntimeProvisioning } from '~/workflows/account-runtime-provisioning';
+import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
 import {
   findUserWorkspaceRuntime,
   recordUserWorkspaceRuntimeSession,
@@ -626,12 +628,49 @@ async function prepareWorkspacesAfterConnecting(
     if (!connection) {
       return;
     }
+    await prepareAccountRuntimeInBackground(env, connection);
     for (const userId of await listOrganizationMemberIds(env.DB, orgId)) {
       await prepareWorkspaceInBackground(env, userId, connection, provision);
     }
   } catch (error) {
     console.warn({
       event: 'workspace_preparation_after_connect_failed',
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+}
+
+/** Starts preparing the connected account's single thin runtime in the background if missing or outdated. */
+export async function prepareAccountRuntimeInBackground(env: Env, connection: CloudflareConnection): Promise<void> {
+  try {
+    if (
+      connection.status !== 'active' ||
+      missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0 ||
+      !env.ACCOUNT_RUNTIME_PROVISIONING
+    ) {
+      return;
+    }
+    const existing = await findAccountRuntime(env.DB, connection.id);
+    if (existing && existing.connectionGeneration === connection.generation && isCurrentAccountRuntime(existing)) {
+      return;
+    }
+    const started = await startAccountRuntimeProvisioning({
+      env,
+      connectionId: connection.id,
+      connectionGeneration: connection.generation,
+      isReady: async () => {
+        const current = await findAccountRuntime(env.DB, connection.id);
+        return (
+          current !== null && current.connectionGeneration === connection.generation && isCurrentAccountRuntime(current)
+        );
+      },
+    });
+    if (started.status === 'error') {
+      console.warn({ event: 'account_runtime_preparation_unavailable', errorCode: started.errorCode });
+    }
+  } catch (error) {
+    console.warn({
+      event: 'account_runtime_preparation_failed',
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }

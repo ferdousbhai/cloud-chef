@@ -558,6 +558,16 @@ export class UserCloudflareAccountApi {
     await this.deleteD1Database(names.databaseName);
   }
 
+  /** Delete a connected account's thin account-runtime Worker and its single ProjectBuilder container application. */
+  async deleteAccountRuntime(workerName: string): Promise<void> {
+    const applications = await this.callContainer<unknown>('/applications', { method: 'GET' });
+    const application = existingContainerApplication(applications, `${workerName}-builder`);
+    if (application) {
+      await this.deleteOptional(`/containers/applications/${encodeURIComponent(application.id)}`);
+    }
+    await this.deleteManagedWorker(workerName);
+  }
+
   /** The id Cloudflare holds for a database name, or null when the account has no such database. */
   private async findD1DatabaseId(resourceName: string): Promise<string | null> {
     requireCloudflareResourceName(resourceName);
@@ -1244,6 +1254,84 @@ export class UserCloudflareAccountApi {
       throw new CloudflareAccountApiError('Cloudflare did not provision the workspace runtime’s namespaces.');
     }
     return { namespaceId, builderNamespaceId };
+  }
+
+  /**
+   * Deploy the thin per-account runtime Worker (`cloudchef-account-<hash>`): Artifacts + ProjectBuilder
+   * container DO + singleton AccountCoordinator SQLite DO, with zero D1 databases or AI bindings.
+   */
+  async deployAccountRuntimeWorker(args: {
+    workerName: string;
+    source: string;
+    controlPlaneSecret: string;
+    runtimeVersion: string;
+    connectionId: string;
+    connectionGeneration: number;
+  }): Promise<{ builderNamespaceId: string }> {
+    requireWorkerName(args.workerName);
+    if (!/^[a-f0-9]{64}$/.test(args.runtimeVersion) || args.controlPlaneSecret.length < 32) {
+      throw new CloudflareAccountApiError('The account runtime identity is invalid.');
+    }
+    const metadata = {
+      main_module: 'account-runtime.mjs',
+      compatibility_date: '2026-07-27',
+      compatibility_flags: ['nodejs_compat'],
+      containers: [{ class_name: 'ProjectBuilder' }],
+      bindings: [
+        { type: 'durable_object_namespace', name: 'ACCOUNT_COORDINATOR', class_name: 'AccountCoordinator' },
+        { type: 'durable_object_namespace', name: 'PROJECT_BUILDER', class_name: 'ProjectBuilder' },
+        { type: 'artifacts', name: 'ARTIFACTS', namespace: 'cloudchef' },
+        { type: 'secret_text', name: 'CONTROL_PLANE_SECRET', text: args.controlPlaneSecret },
+        { type: 'plain_text', name: 'CLOUDFLARE_ACCOUNT_ID', text: this.accountId },
+        { type: 'plain_text', name: 'CLOUDCHEF_CONNECTION_ID', text: args.connectionId },
+        {
+          type: 'plain_text',
+          name: 'CLOUDCHEF_CONNECTION_GENERATION',
+          text: String(args.connectionGeneration),
+        },
+        { type: 'plain_text', name: 'CLOUDCHEF_CONTROL_PLANE_ENDPOINT', text: CLOUDCHEF_CONTROL_PLANE_ENDPOINT },
+        { type: 'plain_text', name: 'CLOUDCHEF_ACCOUNT_RUNTIME', text: '1' },
+        { type: 'plain_text', name: 'CLOUDCHEF_RUNTIME_VERSION', text: args.runtimeVersion },
+      ],
+      exports: {
+        AccountCoordinator: {
+          type: 'durable-object',
+          storage: 'sqlite',
+        },
+        ProjectBuilder: {
+          type: 'durable-object',
+          storage: 'sqlite',
+        },
+      },
+      observability: { enabled: true, logs: { enabled: true, head_sampling_rate: 0.6 } },
+      annotations: {
+        'workers/message': `CloudChef account runtime ${args.runtimeVersion.slice(0, 12)}`,
+        'workers/tag': args.runtimeVersion.slice(0, 64),
+      },
+    };
+    const form = new FormData();
+    form.set('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+    form.set(
+      'account-runtime.mjs',
+      new Blob([args.source], { type: 'application/javascript+module' }),
+      'account-runtime.mjs',
+    );
+    await this.uploadWorkerDirectly(args.workerName, form);
+    const namespaces = await this.call<DurableObjectNamespaceReadback[]>(
+      '/workers/durable_objects/namespaces?per_page=1000',
+      { method: 'GET' },
+    );
+    const builderNamespaceId = namespaces.find(
+      (candidate) =>
+        candidate.script === args.workerName &&
+        candidate.class === 'ProjectBuilder' &&
+        candidate.use_sqlite === true &&
+        candidate.id,
+    )?.id;
+    if (!builderNamespaceId) {
+      throw new CloudflareAccountApiError('Cloudflare did not provision the account runtime’s builder namespace.');
+    }
+    return { builderNamespaceId };
   }
 
   /** Upload and deploy in one request; the only path that creates a Worker or applies DO lifecycle. */

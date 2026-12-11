@@ -8,7 +8,7 @@ This automated artifact supports diligence but does not replace legal review.
 
 Policy reviewed: 2026-08-09
 Production packages: 500
-Inventory SHA-256: e2cc10d0d1347d0f2a253b201b9c48fe1d4bd41c79f77c67e48a6694f343f633
+Inventory SHA-256: 08c251108d5c6e6a8c6404590daf8bfeb5c6335c553923b64473bb9c03e6896c
 
 PACKAGE INVENTORY
 =================

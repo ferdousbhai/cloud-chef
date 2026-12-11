@@ -18,6 +18,7 @@ import {
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { deleteTeamWorkspace } from '~/lib/.server/cloudflare/team-workspace';
 import { deleteOrganization } from '~/lib/.server/cloudflare/account-deletion';
+import { deleteOrganizationAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-cleanup';
 
 /**
  * Spaces: each is one connected Cloudflare account and the people who work in it. Other people come into one by
@@ -176,6 +177,9 @@ export function deleteOrganizationAction({
     if (workspacesLeft > 0) {
       console.error('Unable to delete every workspace of a deleted team');
     }
+    await deleteOrganizationAccountRuntime(env, orgId).catch(() => {
+      console.warn('Unable to delete the account runtime of a deleted space');
+    });
     const grant = await deleteOrganization(env.DB, orgId, (credentialHandle) => revokeGrant(env, credentialHandle));
     return Response.json({
       deleted: true,

@@ -22,6 +22,7 @@
         // Child processes invoked by the canonical generated-artifact command.
         "make-bootstrap-snapshot.js",
         "scripts/build-user-workspace-runtime.mjs",
+        "scripts/build-account-runtime.mjs",
         // Child process spawned by `pnpm run validate` (scripts/validate.mjs) for each template profile.
         "scripts/verify-template.mjs",
       ],
@@ -38,6 +39,10 @@
     "cloudchef-agent": {
       "entry": ["**/*.test.ts"],
       "project": ["**/*.{ts,mts}"],
+    },
+    "account-runtime": {
+      "entry": ["src/index.ts", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts"],
     },
     "user-workspace-runtime": {
       "entry": ["src/index.ts", "src/**/*.test.ts"],

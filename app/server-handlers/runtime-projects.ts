@@ -20,7 +20,7 @@ import {
   type Project,
   type AccessibleProject,
 } from '~/lib/cloudflare/data/org-projects.server';
-import { findMembership } from '~/lib/cloudflare/data/organization-access.server';
+import { canUseConnection, findMembership } from '~/lib/cloudflare/data/organization-access.server';
 import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repo-name';
 import { registerGitHubImport } from './projects';
 import { deploymentOfCommit, latestDeployments } from '~/lib/cloudflare/data/project-deployments.server';
@@ -40,6 +40,11 @@ const REPO = z.string().regex(/^t-[A-Za-z0-9_-]{1,120}$/);
 
 const projectFields = { orgProjectId: z.string().uuid() };
 const projectSchema = z.strictObject(projectFields);
+const openProjectSchema = z.strictObject({
+  ...projectFields,
+  /** A per-account runtime opening a public or readable project for a read-only operation. */
+  readOnly: z.literal(true).optional(),
+});
 const importedSchema = z.strictObject({ ...projectFields, repo: REPO, commit: COMMIT });
 const statusSchema = z.strictObject({ ...projectFields, commit: COMMIT });
 const abandonSchema = z.strictObject(projectFields);
@@ -68,11 +73,45 @@ export async function runtimeOpenProjectAction(args: {
   env: Env;
   app?: GitHubApp | null;
 }): Promise<Response> {
-  const opened = await openProject(args, projectSchema);
-  if (opened instanceof Response) {
-    return opened;
+  const authenticated = await readAuthenticatedRuntimeRequest(args.env, args.request, openProjectSchema, {
+    maxBytes: MAX_REQUEST_BYTES,
+    label: 'Workspace runtime project request',
+    invalid: INVALID_REQUEST,
+    allowAccountPublicReader: true,
+  });
+  if (authenticated instanceof Response) {
+    return authenticated;
   }
-  const { project, identity, connection } = opened;
+  const { body, identity, connection } = authenticated;
+  if (body.readOnly === true && identity.runtimeKind === 'account') {
+    const readable = await findReadableProject(args.env.DB, { id: body.orgProjectId }, identity.userId);
+    if (!readable || readable.connectionId !== connection.id) {
+      return json({ error: 'This project is not available to you.' }, 403);
+    }
+    return json(
+      {
+        orgProjectId: readable.id,
+        name: readable.name,
+        repo: readable.repo,
+        defaultBranch: readable.defaultBranch,
+        role: 'view' as const,
+        member: null,
+        createdFrom: readable.createdFrom,
+        addedTo: null,
+      },
+      200,
+    );
+  }
+  if (identity.runtimeKind === 'account' && !(await canUseConnection(args.env.DB, identity.userId, connection))) {
+    return json({ error: 'Unauthorized.' }, 401);
+  }
+  const project = await findAccessibleProject(args.env.DB, body.orgProjectId, identity.userId);
+  if (!project && (await deletedProjectIds(args.env.DB, [body.orgProjectId])).length > 0) {
+    return json({ code: 'project_deleted', error: PROJECT_DELETED_MESSAGE }, 404);
+  }
+  if (!project || project.connectionId !== connection.id) {
+    return json({ error: 'This project is not available to you.' }, 403);
+  }
   const [member, collaborator] = await Promise.all([
     memberIdentity(args.env.DB, identity.userId),
     publishesAsCollaborator(args.env.DB, project, connection.orgId, [identity.userId]),

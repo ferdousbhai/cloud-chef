@@ -290,7 +290,11 @@ export function verifyStackAlignment() {
     'template/src',
     'vite.config.ts',
     'template/vite.config.ts',
-  ]).filter((path) => !path.endsWith('/app/generated/user-workspace-runtime.generated.ts'));
+  ]).filter(
+    (path) =>
+      !path.endsWith('/app/generated/user-workspace-runtime.generated.ts') &&
+      !path.endsWith('/app/generated/account-runtime.generated.ts'),
+  );
   errors.push(...findBuildTimeEnvAccess(sourceFiles));
   errors.push(
     ...findDynamicScriptLoading(

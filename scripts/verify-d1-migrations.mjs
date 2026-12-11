@@ -102,6 +102,7 @@ const migrationPolicies = [
       '0083_followed_posts_and_whole_replies.sql': '9251a1ccd2d8085b9f18754faec1121a6f92ee3ec86581bc180b8273605a02ac',
       '0084_every_project_published_by_cloudchef.sql':
         '96d0279ad239e64875a32429c907b6b050d820b34569e3de17c3a504a8c1838f',
+      '0085_account_runtimes.sql': 'cf202167a0e6cce38d104a9055e41124490dccf5decbf843ee8aa80c5c132c02',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this

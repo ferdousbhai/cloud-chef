@@ -338,6 +338,10 @@ describe('server Agent routing boundary', () => {
     // No RPC entrypoint is exported, so nothing outside this Worker can reach its credentials.
     const exported = await import('./server');
 
-    expect(Object.keys(exported).sort()).toEqual(['UserWorkspaceRuntimeProvisioningWorkflow', 'default']);
+    expect(Object.keys(exported).sort()).toEqual([
+      'AccountRuntimeProvisioningWorkflow',
+      'UserWorkspaceRuntimeProvisioningWorkflow',
+      'default',
+    ]);
   });
 });
