@@ -319,12 +319,11 @@ export async function setPersonRole(
     }
     return;
   }
-  // Each later write happens only once they have no project left there, so someone
+  // The membership row is removed only once they have no project left there, so someone
   // still on another project keeps their place, and a role given back meanwhile keeps it too.
   const left = `NOT EXISTS (
       SELECT 1 FROM org_project_access AS access JOIN org_projects AS projects ON projects.id = access.project_id
       WHERE projects.org_id = ?1 AND access.user_id = ?2)`;
-  const gone = 'NOT EXISTS (SELECT 1 FROM organization_members WHERE org_id = ?1 AND user_id = ?2)';
   await db.batch([
     db
       .prepare('DELETE FROM org_project_access WHERE project_id = ? AND user_id = ?')
@@ -333,12 +332,6 @@ export async function setPersonRole(
       .prepare(
         `DELETE FROM organization_members
          WHERE org_id = ?1 AND user_id = ?2 AND role = 'member' AND ${left}`,
-      )
-      .bind(args.project.orgId, args.userId),
-    db
-      .prepare(
-        `DELETE FROM user_computer_runtimes
-         WHERE user_id = ?2 AND connection_id IN (SELECT id FROM cloudflare_connections WHERE org_id = ?1) AND ${gone}`,
       )
       .bind(args.project.orgId, args.userId),
   ]);

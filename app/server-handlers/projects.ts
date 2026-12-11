@@ -313,7 +313,14 @@ export async function projectDeploymentsAction({ request, env }: { request: Requ
     createdAt: new Date(run.createdAt).toISOString(),
     updatedAt: new Date(run.updatedAt).toISOString(),
   }));
-  return Response.json({ deployments, canRetry: project.role === 'edit' }, { headers: NO_STORE });
+  return Response.json(
+    {
+      deployments,
+      canRetry: project.role === 'edit',
+      canViewLogs: project.role === 'view' || project.role === 'edit',
+    },
+    { headers: NO_STORE },
+  );
 }
 
 /** `GET /api/projects/<id>/deploy-log?deployment=<id>`: plain-text build log from the project's account runtime. */

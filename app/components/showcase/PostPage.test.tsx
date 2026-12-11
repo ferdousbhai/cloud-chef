@@ -1,0 +1,83 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+import type { PostView } from '~/lib/showcase';
+import { PostPage } from './PostPage';
+
+const SAMPLE_POST: PostView = {
+  id: 'post-1',
+  projectId: '11111111-1111-4111-8111-111111111111',
+  title: 'Glossary',
+  caption: 'A searchable glossary.',
+  siteUrl: 'https://glossary.example.workers.dev',
+  siteFrameable: true,
+  path: '/ferdous/glossary',
+  author: { username: 'ferdous', name: 'Ferdous', image: null },
+  screenshot: null,
+  reel: null,
+  likeCount: 3,
+  commentCount: 2,
+  copyCount: 1,
+  shownAt: Date.now() - 60_000,
+  updated: false,
+};
+
+async function renderInRouter(element: ReactNode): Promise<string> {
+  const rootRoute = createRootRoute({ component: () => element });
+  const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ['/'] }) });
+  await router.load();
+  return renderToStaticMarkup(<RouterProvider router={router} />);
+}
+
+describe('unified tabbed project page', () => {
+  it('renders Overview, Code, Deploys, and Threads tabs for a published public project', async () => {
+    const markup = await renderInRouter(
+      <PostPage
+        post={SAMPLE_POST}
+        project={{
+          id: SAMPLE_POST.projectId,
+          name: 'Glossary',
+          slug: 'glossary',
+          owner: 'ferdous',
+          isPublic: true,
+          siteUrl: SAMPLE_POST.siteUrl,
+        }}
+      />,
+    );
+    expect(markup).toContain('role="tablist"');
+    expect(markup).toContain('Overview');
+    expect(markup).toContain('Code');
+    expect(markup).toContain('Deploys');
+    expect(markup).toContain('Threads');
+    expect(markup).not.toContain('>Settings<');
+    expect(markup).toContain('Open site');
+    expect(markup).toContain('Clone');
+    expect(markup).toContain('A searchable glossary.');
+  });
+
+  it('renders the Settings tab when the viewer manages the project, including unpublished private projects', async () => {
+    const markup = await renderInRouter(
+      <PostPage
+        post={null}
+        project={{
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Draft App',
+          slug: 'draft-app',
+          owner: 'ferdous',
+          isPublic: false,
+          siteUrl: null,
+          canManage: true,
+        }}
+        isPrivate
+      />,
+    );
+    expect(markup).toContain('Private');
+    expect(markup).toContain('Overview');
+    expect(markup).toContain('Code');
+    expect(markup).toContain('Deploys');
+    expect(markup).toContain('Settings');
+    expect(markup).not.toContain('>Threads<');
+    expect(markup).toContain('cloudchef repo clone ferdous/draft-app');
+  });
+});

@@ -1,5 +1,5 @@
 {
-  "total": 234,
+  "total": 213,
   "counts": {
     "app/components/settings/AccountDataCard.client.test.tsx": {
       "anti-slop/no-module-mocking": 2,
@@ -26,9 +26,6 @@
     "app/lib/.server/cloudflare/cloudflare-credential-vault.test.ts": {
       "anti-slop/no-chained-type-assertions": 2,
       "anti-slop/require-safety-comment-for-type-assertion": 16
-    },
-    "app/lib/.server/cloudflare/deployment-project-profile.ts": {
-      "anti-slop/no-unsafe-dictionary-type": 1
     },
     "app/lib/.server/cloudflare/user-account-api.test.ts": {
       "anti-slop/no-unsafe-dictionary-type": 1,
@@ -125,21 +122,6 @@
     "scripts/record-d1-time-travel-bookmark.mjs": {
       "anti-slop/no-runtime-typeof": 2
     },
-    "scripts/template-agent-routing.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/no-module-mocking": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "scripts/template-agent-security.test.ts": {
-      "anti-slop/no-chained-type-assertions": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 2
-    },
-    "scripts/template-runtime-module-security.test.ts": {
-      "anti-slop/no-runtime-typeof": 3,
-      "anti-slop/no-unknown-parameters": 2,
-      "anti-slop/no-unknown-returns": 1,
-      "anti-slop/require-safety-comment-for-type-assertion": 5
-    },
     "scripts/verify-built-ssr.mjs": {
       "anti-slop/no-runtime-typeof": 1
     },
@@ -158,14 +140,8 @@
     "scripts/verify-static-assets.mjs": {
       "anti-slop/no-runtime-typeof": 1
     },
-    "scripts/verify-template.spec.ts": {
-      "anti-slop/require-safety-comment-for-type-assertion": 1
-    },
     "scripts/workers-builds-config.mjs": {
       "anti-slop/no-runtime-typeof": 2
-    },
-    "template/scripts/lib/project-policy/workspace-policy.mjs": {
-      "eslint/no-control-regex": 1
     },
     "tests/workerd/server.integration.ts": {
       "anti-slop/no-chained-type-assertions": 2,

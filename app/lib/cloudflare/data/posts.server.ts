@@ -274,7 +274,7 @@ export async function findPostByAddress(
   viewerId: string | null = null,
 ): Promise<{
   post: PostView | null;
-  project: { id: string; name: string; slug: string; isPublic: boolean } | null;
+  project: { id: string; name: string; slug: string; isPublic: boolean; siteUrl: string | null } | null;
 }> {
   // The project at the address, else the one that had it before a rename: `slug` says which address is current.
   const project = await db
@@ -299,7 +299,7 @@ export async function findPostByAddress(
   if (!project || !(await maySee(db, { id: project.id, isPublic }, viewerId))) {
     return { post: null, project: null };
   }
-  const found = { id: project.id, name: project.name, slug: project.slug, isPublic };
+  const found = { id: project.id, name: project.name, slug: project.slug, isPublic, siteUrl: project.site_url };
   const read = () =>
     db
       .prepare(`SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE posts.project_id = ?1 AND ${isPublic ? PUBLIC : SHOWN}`)

@@ -1,18 +1,20 @@
 import { z } from 'zod';
-import { CF_BUILD_OUTPUT_VERSIONS, cfBuildOutput } from '../../template/scripts/lib/cloudflare-project.mjs';
-import { builtVersionLines, SEVERAL_VERSIONS_REASON, type BuildOutputVersion } from './cf-project-build';
+import {
+  builtVersionLines,
+  CF_BUILD_OUTPUT_VERSIONS,
+  cfBuildOutput,
+  SEVERAL_VERSIONS_REASON,
+  type BuildOutputVersion,
+} from './cf-project-build';
 import { WORK_DIR } from './project-builder-scripts';
 import { shellQuote } from './shell-quote';
 
 /**
- * Publishing with the `cf` CLI, for the projects whose build leaves Build Output (a CloudChef app and a `cf`
- * project); one with a Wrangler config of its own is published by Wrangler (`project-builder.ts`). Once the build's
- * processes are stopped, the built Worker is moved out of the project into a folder of its own as Build Output `v1`,
- * with settings CloudChef wrote or checked, and CloudChef's own `cf` publishes it from there:
- * `cf d1 migrations apply <database id>`, `cf deploy --prebuilt --provision=false`, and
- * `cf workers versions create --prebuilt --preview-alias <alias>` for a branch. `cf` run inside the project would hand
- * over to the project's own copy of `cf` (it does for any `node_modules/cf` it finds from where it runs), so nothing
- * of the project is in that folder but what its build left to publish.
+ * Publishing with the `cf` CLI: every project's build leaves Build Output in `.cloudflare/output/{v1,v0}`. Once the
+ * build's processes are stopped, the built Worker is moved out of the project into a folder of its own as Build
+ * Output `v1`, with settings CloudChef checked, and CloudChef's own `cf` publishes it from there:
+ * `cf d1 migrations apply <database id>`, `cf deploy --prebuilt --provision=true` (or `--provision=false` for
+ * collaborator publishes), and `cf workers versions create --prebuilt --preview-alias <alias>` for a branch.
  */
 
 /** CloudChef's own `cf`, which publishes; the project's own copy only ever builds. */
@@ -106,8 +108,8 @@ type BuiltWorkerConfig = z.infer<typeof builtWorkerSchema>;
 /** A Worker's settings as `cf` reads them from Build Output: the build's own, or the ones CloudChef writes an app. */
 export type SealedWorkerConfig = BuiltWorkerConfig;
 
-/** A D1 database whose migrations apply before a deploy of main, by the id `cf` applies them to. */
-type CfMigration = { binding: string; databaseName: string; databaseId: string };
+/** A D1 database whose migrations apply on a deploy of main; databaseId may be omitted for auto-provisioned D1. */
+type CfMigration = { binding: string; databaseName: string; databaseId?: string };
 
 /** What a `cf` project's build comes to: the settings `cf` publishes it with, or why it can't be published. */
 type CfBuiltWorker =
@@ -177,19 +179,28 @@ export function cfBuiltWorker(output: string): CfBuiltWorker {
   if ((domains ?? []).length > 0 || kept.length !== (triggers ?? []).length) {
     notes.push(
       'The domains and routes in cloudflare.config.ts are not changed by publishing: the ones attached to the ' +
-        'Worker stay as they are. Attach or remove one with cf.',
+        'Worker stay as they are. Manage custom domains in Settings or with the cloudchef CLI.',
     );
   }
   const databases = Object.entries(settings.env ?? {}).filter(([, binding]) => binding.type === 'd1');
   let migrations: CfMigration[] = [];
   if (facts.includes('migrations=yes')) {
     const [only] = databases;
-    if (databases.length === 1 && only && only[1].id !== undefined && D1_ID.test(only[1].id)) {
-      migrations = [{ binding: only[0], databaseName: only[1].name ?? only[1].id, databaseId: only[1].id }];
+    if (databases.length === 1 && only) {
+      if (only[1].id !== undefined && D1_ID.test(only[1].id)) {
+        migrations = [{ binding: only[0], databaseName: only[1].name ?? only[1].id, databaseId: only[1].id }];
+      } else if (only[1].id === undefined) {
+        // Auto-provisioned D1: the builder resolves the database id from the Worker's live settings
+        // (before deploy if already provisioned, or right after `cf deploy --provision=true` creates it).
+        migrations = [{ binding: only[0], databaseName: only[1].name ?? '' }];
+      } else {
+        notes.push(
+          'The migrations folder was not applied: the D1 binding’s id in cloudflare.config.ts is not a valid UUID.',
+        );
+      }
     } else {
       notes.push(
-        'The migrations folder was not applied: publishing applies it only when the project has exactly one D1 ' +
-          'database, with its id in cloudflare.config.ts.',
+        'The migrations folder was not applied: publishing applies it only when the project has exactly one D1 database.',
       );
     }
   }
@@ -236,9 +247,9 @@ export function cfMigrationsArgs(databaseId: string, directory = `${WORK_DIR}/mi
 }
 
 /** `cf`'s arguments for publishing the sealed Worker: live for main, a version with an alias for another branch. */
-export function cfPublishArgs(kind: 'production' | 'preview', alias: string): string {
+export function cfPublishArgs(kind: 'production' | 'preview', alias: string, provision = false): string {
   return kind === 'production'
-    ? 'deploy --prebuilt --provision=false'
+    ? `deploy --prebuilt --provision=${provision ? 'true' : 'false'}`
     : `workers versions create --prebuilt --preview-alias ${shellQuote(alias)}`;
 }
 

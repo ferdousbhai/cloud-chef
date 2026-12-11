@@ -6,98 +6,61 @@ import {
   deployApiDecision,
   deployBindingsCheck,
 } from './deploy-api-policy';
-import { buildPlan, deployWorkerName, unpublishedPreviewRefusal, withoutJsonComments } from './project-build-plan';
+import { buildPlan, deployWorkerName, unpublishedPreviewRefusal } from './project-build-plan';
 
-const PACKAGE = JSON.stringify({ scripts: { build: 'vite build' } });
+const PACKAGE = JSON.stringify({ scripts: { build: 'cf build' } });
 
-describe("an uploaded project's build plan", () => {
-  it('reads a Wrangler config with comments, the lockfile, and the D1 migrations to apply', () => {
+describe("a project's build plan", () => {
+  it('builds a cf project with its lockfile package manager and build script', () => {
     const plan = buildPlan({
       'package.json': PACKAGE,
       'package-lock.json': '{}',
-      'wrangler.jsonc': `{
-        // The site.
-        "name": "glossary",
-        "main": "@tanstack/react-start/server-entry", /* the entry */
-        "d1_databases": [{ "binding": "DB", "database_name": "glossary-db", "migrations_dir": "migrations" },],
-      }`,
+      'cloudflare.config.ts': '',
     });
     expect(plan).toEqual({
       deployable: true,
       packageManager: 'npm',
       install: 'npm ci',
       build: 'npm run build',
-      configBuild: null,
-      configFile: 'wrangler.jsonc',
-      workerName: 'glossary',
-      migrations: [{ binding: 'DB', databaseName: 'glossary-db' }],
+      workerName: '',
+      migrations: [],
     });
   });
 
-  it('reads wrangler.toml and its build command, and installs with the package manager the project names', () => {
-    const plan = buildPlan({
-      'package.json': JSON.stringify({ packageManager: 'pnpm@10.27.0' }),
-      'pnpm-lock.yaml': 'lockfileVersion: 9',
-      'wrangler.toml': 'name = "shop"\n[build]\ncommand = "node build.mjs"\n',
-    });
-    expect(plan).toMatchObject({
+  it('installs with the package manager declared in package.json or inferred from its lockfile', () => {
+    expect(
+      buildPlan({
+        'package.json': JSON.stringify({ packageManager: 'pnpm@10.27.0', scripts: { build: 'vite build' } }),
+        'pnpm-lock.yaml': 'lockfileVersion: 9',
+        'cloudflare.config.ts': '',
+      }),
+    ).toEqual({
+      deployable: true,
       packageManager: 'pnpm',
       install: 'pnpm install --frozen-lockfile',
-      build: null,
-      configBuild: 'node build.mjs',
+      build: 'pnpm run build',
+      workerName: '',
+      migrations: [],
     });
-    expect(buildPlan({ 'package.json': '{}', 'wrangler.json': '{"name":"x"}' })).toMatchObject({
+    expect(buildPlan({ 'package.json': PACKAGE, 'cloudflare.config.mjs': '' })).toMatchObject({
       install: 'npm install',
     });
     expect(
-      buildPlan({ 'package.json': '{}', 'yarn.lock': '', '.yarnrc.yml': '', 'wrangler.json': '{"name":"x"}' }),
+      buildPlan({ 'package.json': PACKAGE, 'yarn.lock': '', '.yarnrc.yml': '', 'cloudflare.config.ts': '' }),
     ).toMatchObject({
       install: 'yarn install --immutable',
     });
   });
 
-  it('keeps a project without package.json, a Wrangler config or a Worker name as code only, saying why', () => {
+  it('keeps a project without package.json, cloudflare.config.ts, or a build script as code only, saying why', () => {
     expect(buildPlan({ 'package.json': PACKAGE })).toMatchObject({ deployable: false });
-    expect(buildPlan({ 'wrangler.json': '{"name":"x"}' })).toMatchObject({ deployable: false });
-    expect(buildPlan({ 'package.json': PACKAGE, 'wrangler.json': '{"main":"src/index.ts"}' })).toMatchObject({
-      deployable: false,
-      reason: expect.stringContaining('needs a name for the Worker'),
-    });
-    expect(buildPlan({ 'package.json': PACKAGE, 'wrangler.json': '{ not json' })).toMatchObject({ deployable: false });
-  });
-
-  it('builds a cf project with its build script, and reads the rest from what the build leaves', () => {
-    const files = {
-      'package.json': JSON.stringify({ packageManager: 'pnpm@10.27.0', scripts: { build: 'cf build' } }),
-      'pnpm-lock.yaml': '',
-      'cloudflare.config.ts': '',
-    };
-    expect(buildPlan(files)).toEqual({
-      deployable: true,
-      packageManager: 'pnpm',
-      install: 'pnpm install --frozen-lockfile',
-      build: 'pnpm run build',
-      configBuild: null,
-      configFile: null,
-      workerName: '',
-      migrations: [],
-      cfProject: true,
-    });
-    expect(buildPlan({ ...files, 'package.json': '{}' })).toMatchObject({
+    expect(buildPlan({ 'cloudflare.config.ts': '' })).toMatchObject({ deployable: false });
+    expect(buildPlan({ 'package.json': '{}', 'cloudflare.config.ts': '' })).toMatchObject({
       deployable: false,
       reason: expect.stringContaining('no build script'),
     });
-    // A Wrangler config beside it decides, as it did before cf projects were built.
-    expect(buildPlan({ ...files, 'wrangler.jsonc': '{ "name": "site" }' })).toMatchObject({
-      deployable: true,
-      configFile: 'wrangler.jsonc',
-      workerName: 'site',
-    });
-  });
-
-  it('leaves comment marks inside strings alone', () => {
-    expect(JSON.parse(withoutJsonComments('{"url": "https://example.com/*x*/" // c\n}'))).toEqual({
-      url: 'https://example.com/*x*/',
+    expect(buildPlan({ 'package.json': '{ not json', 'cloudflare.config.ts': '' })).toMatchObject({
+      deployable: false,
     });
   });
 });
@@ -153,6 +116,16 @@ describe("what a deploy may ask of Cloudflare's API", () => {
     expect(decide('POST', '/accounts/acc/workers/scripts/glossary/assets-upload-session')).toBe('check_bindings');
     expect(decide('POST', '/accounts/acc/workers/scripts/glossary/versions')).toBe('check_bindings');
     expect(decide('POST', '/accounts/acc/d1/database')).toBe('check_new_resource');
+    expect(decide('POST', '/accounts/acc/queues')).toBe('check_new_resource');
+    expect(decide('POST', '/accounts/acc/queues/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/consumers')).toBe(
+      'check_queue_consumer',
+    );
+    expect(decide('PUT', '/accounts/acc/workflows/glossary-orders')).toBe('check_workflow');
+    expect(decide('PUT', '/accounts/acc/workflows/cloudchef-project-deletion')).toBe('refused');
+    expect(decide('GET', '/accounts/acc/d1/database/glossary-db')).toBe('with_token');
+    expect(decide('GET', '/accounts/acc/queues')).toBe('with_token');
+    expect(decide('GET', '/accounts/acc/workflows/glossary-orders')).toBe('with_token');
+    expect(decide('GET', '/accounts/acc/workflows/cloudchef-project-deletion')).toBe('refused');
     expect(decide('POST', '/accounts/acc/d1/database/11111111-1111-4111-8111-111111111111/query')).toBe(
       'check_database',
     );

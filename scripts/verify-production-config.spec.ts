@@ -9,10 +9,7 @@ import {
   findWorkerVariableSourceErrors,
   verifyProductionConfig,
 } from './verify-production-config.mjs';
-import {
-  findBuildApprovalErrors,
-  findMissingProvisionScriptPatternErrors,
-} from '../template/scripts/lib/project-policy.mjs';
+import { findBuildApprovalErrors, findMissingProvisionScriptPatternErrors } from './lib/project-policy.mjs';
 
 describe('findWorkerRoutingErrors', () => {
   it('accepts the production custom domain with workers.dev disabled', () => {
@@ -188,8 +185,6 @@ overrides:
   'qs@<6.16.1': '6.16.1'
   'postcss-selector-parser@<7.1.6': '7.1.6'
   'proxy-addr@>=1.1.0 <2.0.8': '2.0.8'
-  '@modelcontextprotocol/client@>=2.0.0 <2.2.0': '2.2.0'
-  '@modelcontextprotocol/sdk@>=1.12.0 <1.32.1': '1.32.1'
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
   'smol-toml@<1.8.1': '1.9.1'
   'sharp@<0.35.5': '0.35.5'

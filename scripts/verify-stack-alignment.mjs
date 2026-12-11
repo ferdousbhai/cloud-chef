@@ -2,10 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  APP_REQUIRED_PACKAGES,
   SHARED_APP_PACKAGES,
   CONTROL_PLANE_TOOLCHAIN,
-  GENERATED_APP_TOOLCHAIN,
   collectSourceEntries,
   dependencyNames,
   findBuildTimeEnvAccess,
@@ -18,19 +16,12 @@ import {
   findRemoteScriptLoads,
   findRuntimePinErrors,
   packageDependencyVersion,
-} from '../template/scripts/lib/project-policy.mjs';
+} from './lib/project-policy.mjs';
 import { runVerifierIfMain } from './run-verifier.mjs';
-import {
-  CF_COMPATIBILITY_DATE,
-  CF_LOGS_HEAD_SAMPLING_RATE,
-  CF_TRACES_HEAD_SAMPLING_RATE,
-  WEB_APP_RUN_WORKER_FIRST,
-} from '../template/scripts/lib/cloudflare-project.mjs';
 import { verifyD1MigrationSafety } from './verify-d1-migrations.mjs';
 
 export {
   CONTROL_PLANE_TOOLCHAIN,
-  GENERATED_APP_TOOLCHAIN,
   dependencyNames,
   findBuildTimeEnvAccess,
   findMissingCommandSteps,
@@ -120,33 +111,6 @@ export function findAccountBasePinErrors({ baseSource, nvmrc, rootPackage }) {
   return errors;
 }
 
-/** The generated template's deployment policy must match what the control plane publishes. */
-export function findDeploymentRuntimePolicyErrors(templatePolicy, runtimePolicySource) {
-  const runtimePolicy = {
-    compatibilityDate: /export const DEPLOYMENT_COMPATIBILITY_DATE = '([^']+)'/.exec(runtimePolicySource)?.[1],
-    logsHeadSamplingRate: Number(/logs: \{[^}]*head_sampling_rate: ([0-9.]+)/.exec(runtimePolicySource)?.[1]),
-    tracesHeadSamplingRate: Number(/traces: \{[^}]*head_sampling_rate: ([0-9.]+)/.exec(runtimePolicySource)?.[1]),
-    assetsRunWorkerFirst: normalizedStringList(
-      /export const DEPLOYMENT_ASSETS_RUN_WORKER_FIRST = (\[[^\]]*\])/.exec(runtimePolicySource)?.[1],
-    ),
-  };
-  return Object.entries(templatePolicy).flatMap(([name, value]) =>
-    runtimePolicy[name] === value
-      ? []
-      : [
-          `deployment ${name} ${JSON.stringify(runtimePolicy[name])} must match the generated template's ${JSON.stringify(value)}.`,
-        ],
-  );
-}
-
-function normalizedStringList(source) {
-  try {
-    return JSON.stringify(JSON.parse(source.replaceAll("'", '"')));
-  } catch {
-    return undefined;
-  }
-}
-
 function verifyPackage(errors, pkg, label, requiredPackages, toolchain) {
   errors.push(...findMissingDependencies(pkg, label, requiredPackages), ...findRuntimePinErrors(pkg, label, toolchain));
 }
@@ -157,7 +121,7 @@ export function findInternalPackageMetadataErrors(pkg, label) {
 
 export function findRootWorkspacePolicyErrors(workspace) {
   const errors = [];
-  for (const packagePath of ['account-runtime', 'template']) {
+  for (const packagePath of ['account-runtime']) {
     if (!new RegExp(`- ['"]?${packagePath}['"]?`).test(workspace)) {
       errors.push(`pnpm-workspace.yaml must include ${packagePath}.`);
     }
@@ -178,20 +142,11 @@ export function verifyStackAlignment() {
   const errors = [];
   const rootPackage = readJson('package.json');
   const accountRuntimePackage = readJson('account-runtime/package.json');
-  const templatePackage = readJson('template/package.json');
 
   verifyPackage(errors, rootPackage, 'package.json', rootRequiredPackages, CONTROL_PLANE_TOOLCHAIN);
-  verifyPackage(errors, templatePackage, 'template/package.json', APP_REQUIRED_PACKAGES, GENERATED_APP_TOOLCHAIN);
   errors.push(
     ...findInternalPackageMetadataErrors(rootPackage, 'package.json'),
     ...findInternalPackageMetadataErrors(accountRuntimePackage, 'account-runtime/package.json'),
-    ...findInternalPackageMetadataErrors(templatePackage, 'template/package.json'),
-    ...findPackageVersionAlignmentErrors(
-      compilerView(rootPackage),
-      compilerView(templatePackage),
-      'template/package.json',
-      SHARED_APP_PACKAGES,
-    ),
     ...findForbiddenFiles(forbiddenLockfiles),
     ...findMissingPaths(rootDir, requiredPaths),
     ...findAccountBasePinErrors({
@@ -207,25 +162,10 @@ export function verifyStackAlignment() {
 
   verifyWorkspace(errors);
   errors.push(...verifyD1MigrationSafety(rootDir));
-  errors.push(
-    ...findDeploymentRuntimePolicyErrors(
-      {
-        compatibilityDate: CF_COMPATIBILITY_DATE,
-        logsHeadSamplingRate: CF_LOGS_HEAD_SAMPLING_RATE,
-        tracesHeadSamplingRate: CF_TRACES_HEAD_SAMPLING_RATE,
-        assetsRunWorkerFirst: JSON.stringify(WEB_APP_RUN_WORKER_FIRST),
-      },
-      readFileSync(resolve(rootDir, 'app/lib/.server/cloudflare/deployment-runtime-policy.ts'), 'utf8'),
-    ),
-  );
 
-  const sourceFiles = collectSourceEntries(rootDir, [
-    'app',
-    'account-runtime/src',
-    'template/src',
-    'vite.config.ts',
-    'template/vite.config.ts',
-  ]).filter((path) => !path.endsWith('/app/generated/account-runtime.generated.ts'));
+  const sourceFiles = collectSourceEntries(rootDir, ['app', 'account-runtime/src', 'vite.config.ts']).filter(
+    (path) => !path.endsWith('/app/generated/account-runtime.generated.ts'),
+  );
   errors.push(...findBuildTimeEnvAccess(sourceFiles));
   errors.push(
     ...findDynamicScriptLoading(
@@ -243,14 +183,3 @@ export function verifyStackAlignment() {
 }
 
 runVerifierIfMain(import.meta.url, verifyStackAlignment);
-
-function compilerView(pkg) {
-  const compiler = pkg.devDependencies?.['@typescript/native'];
-  if (!compiler) {
-    return pkg;
-  }
-  return {
-    ...pkg,
-    devDependencies: { ...pkg.devDependencies, typescript: compiler.replace(/^npm:typescript@/, '') },
-  };
-}

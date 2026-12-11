@@ -1,32 +1,31 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
-import generatedProjectDependencyPolicy from "./generated-project-dependency-policy.json" with { type: "json" };
+import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { z } from 'zod';
+import generatedProjectDependencyPolicy from './generated-project-dependency-policy.json' with { type: 'json' };
 
-export const APPROVED_BUILD_DEPENDENCIES =
-  generatedProjectDependencyPolicy.approvedBuildDependencies;
+const stringSchema = z.string();
 
-const APPROVED_PNPM_OVERRIDES = new Map(
-  Object.entries(generatedProjectDependencyPolicy.approvedOverrides),
-);
-const MAX_PNPM_WORKSPACE_POLICY_BYTES =
-  generatedProjectDependencyPolicy.maximumWorkspacePolicyBytes;
-const ALLOWED_PNPM_WORKSPACE_KEYS = new Set(
-  generatedProjectDependencyPolicy.allowedWorkspaceKeys,
-);
+function scalarString(node) {
+  if (!isScalar(node)) {
+    return undefined;
+  }
+  const parsed = stringSchema.safeParse(node.value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+const APPROVED_BUILD_DEPENDENCIES = generatedProjectDependencyPolicy.approvedBuildDependencies;
+
+const APPROVED_PNPM_OVERRIDES = new Map(Object.entries(generatedProjectDependencyPolicy.approvedOverrides));
+const MAX_PNPM_WORKSPACE_POLICY_BYTES = generatedProjectDependencyPolicy.maximumWorkspacePolicyBytes;
+const ALLOWED_PNPM_WORKSPACE_KEYS = new Set(generatedProjectDependencyPolicy.allowedWorkspaceKeys);
 /** The cf CLI toolchain ships betas faster than the release-age window; only it may skip it. */
-const FORBIDDEN_PNPM_WORKSPACE_KEYS = new Set(
-  generatedProjectDependencyPolicy.forbiddenWorkspaceKeys,
-);
+const FORBIDDEN_PNPM_WORKSPACE_KEYS = new Set(generatedProjectDependencyPolicy.forbiddenWorkspaceKeys);
 
 export function findBuildApprovalErrors(workspace, label) {
   if (exceedsPolicySizeLimit(workspace)) {
-    return [
-      `${label} must not exceed ${MAX_PNPM_WORKSPACE_POLICY_BYTES} UTF-8 bytes.`,
-    ];
+    return [`${label} must not exceed ${MAX_PNPM_WORKSPACE_POLICY_BYTES} UTF-8 bytes.`];
   }
   const document = parseDocument(workspace, { uniqueKeys: true });
-  const errors = document.errors.map(
-    (error) => `${label} must be unambiguous YAML: ${error.message}`,
-  );
+  const errors = document.errors.map((error) => `${label} must be unambiguous YAML: ${error.message}`);
   if (errors.length > 0) {
     return errors;
   }
@@ -40,9 +39,7 @@ export function findBuildApprovalErrors(workspace, label) {
     return undefined;
   });
   if (containsUnsafeNode) {
-    errors.push(
-      `${label} must not use YAML anchors, aliases, or explicit tags.`,
-    );
+    errors.push(`${label} must not use YAML anchors, aliases, or explicit tags.`);
   }
 
   const root = document.contents;
@@ -53,11 +50,8 @@ export function findBuildApprovalErrors(workspace, label) {
     errors.push(`${label} must use a top-level block mapping.`);
   }
   for (const pair of root.items) {
-    const key =
-      isScalar(pair.key) && typeof pair.key.value === "string"
-        ? pair.key.value
-        : undefined;
-    if (!key || pair.key.type !== "PLAIN") {
+    const key = scalarString(pair.key);
+    if (!key || pair.key.type !== 'PLAIN') {
       errors.push(`${label} top-level keys must be canonical plain strings.`);
     }
     if (key && FORBIDDEN_PNPM_WORKSPACE_KEYS.has(key)) {
@@ -68,39 +62,15 @@ export function findBuildApprovalErrors(workspace, label) {
   }
 
   findWorkspacePackageErrors(root, label, errors);
-  requirePlainScalar(
-    root,
-    "ignoreWorkspaceRootCheck",
-    true,
-    `${label} must enable ignoreWorkspaceRootCheck.`,
-    errors,
-  );
+  requirePlainScalar(root, 'ignoreWorkspaceRootCheck', true, `${label} must enable ignoreWorkspaceRootCheck.`, errors);
 
-  requirePlainScalar(
-    root,
-    "strictDepBuilds",
-    true,
-    `${label} must enable strictDepBuilds.`,
-    errors,
-  );
-  requirePlainScalar(
-    root,
-    "blockExoticSubdeps",
-    true,
-    `${label} must enable blockExoticSubdeps.`,
-    errors,
-  );
+  requirePlainScalar(root, 'strictDepBuilds', true, `${label} must enable strictDepBuilds.`, errors);
+  requirePlainScalar(root, 'blockExoticSubdeps', true, `${label} must enable blockExoticSubdeps.`, errors);
 
   findOverrideErrors(root, label, errors);
 
-  const allowBuildsPair = root.items.find(
-    (pair) => isScalar(pair.key) && pair.key.value === "allowBuilds",
-  );
-  if (
-    !allowBuildsPair ||
-    !isScalar(allowBuildsPair.key) ||
-    allowBuildsPair.key.type !== "PLAIN"
-  ) {
+  const allowBuildsPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'allowBuilds');
+  if (!allowBuildsPair || !isScalar(allowBuildsPair.key) || allowBuildsPair.key.type !== 'PLAIN') {
     errors.push(`${label} must define allowBuilds with a canonical plain key.`);
   }
   const allowBuilds = allowBuildsPair?.value;
@@ -114,27 +84,17 @@ export function findBuildApprovalErrors(workspace, label) {
   const configured = new Set();
   const approved = new Set(APPROVED_BUILD_DEPENDENCIES);
   for (const pair of allowBuilds.items) {
-    if (
-      !isScalar(pair.key) ||
-      typeof pair.key.value !== "string" ||
-      pair.key.type !== "PLAIN"
-    ) {
+    const dependency = scalarString(pair.key);
+    if (dependency === undefined || pair.key.type !== 'PLAIN') {
       errors.push(`${label} allowBuilds keys must be plain package names.`);
       continue;
     }
-    const dependency = pair.key.value;
     configured.add(dependency);
-    if (
-      !isScalar(pair.value) ||
-      pair.value.value !== true ||
-      pair.value.type !== "PLAIN"
-    ) {
+    if (!isScalar(pair.value) || pair.value.value !== true || pair.value.type !== 'PLAIN') {
       errors.push(`${label} allowBuilds.${dependency} must be boolean true.`);
     }
     if (!approved.has(dependency)) {
-      errors.push(
-        `${label} allowBuilds must not approve unexpected package ${dependency}.`,
-      );
+      errors.push(`${label} allowBuilds must not approve unexpected package ${dependency}.`);
     }
   }
   for (const dependency of APPROVED_BUILD_DEPENDENCIES) {
@@ -146,15 +106,13 @@ export function findBuildApprovalErrors(workspace, label) {
 }
 
 function findOverrideErrors(root, label, errors) {
-  const overridesPair = root.items.find(
-    (pair) => isScalar(pair.key) && pair.key.value === "overrides",
-  );
+  const overridesPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'overrides');
   if (!overridesPair) {
     return;
   }
   if (
     !isScalar(overridesPair.key) ||
-    overridesPair.key.type !== "PLAIN" ||
+    overridesPair.key.type !== 'PLAIN' ||
     !isMap(overridesPair.value) ||
     overridesPair.value.flow
   ) {
@@ -164,19 +122,15 @@ function findOverrideErrors(root, label, errors) {
 
   const configured = new Map();
   for (const pair of overridesPair.value.items) {
-    const selector = isScalar(pair.key) ? pair.key.value : undefined;
-    const version = isScalar(pair.value) ? pair.value.value : undefined;
-    if (typeof selector !== "string" || typeof version !== "string") {
-      errors.push(
-        `${label} overrides must map package selectors to version strings.`,
-      );
+    const selector = scalarString(pair.key);
+    const version = scalarString(pair.value);
+    if (selector === undefined || version === undefined) {
+      errors.push(`${label} overrides must map package selectors to version strings.`);
       continue;
     }
     configured.set(selector, version);
     if (APPROVED_PNPM_OVERRIDES.get(selector) !== version) {
-      errors.push(
-        `${label} overrides must not change unreviewed dependency ${selector}.`,
-      );
+      errors.push(`${label} overrides must not change unreviewed dependency ${selector}.`);
     }
   }
   for (const [selector, version] of APPROVED_PNPM_OVERRIDES) {
@@ -187,14 +141,8 @@ function findOverrideErrors(root, label, errors) {
 }
 
 function findWorkspacePackageErrors(root, label, errors) {
-  const packagesPair = root.items.find(
-    (pair) => isScalar(pair.key) && pair.key.value === "packages",
-  );
-  if (
-    !packagesPair ||
-    !isScalar(packagesPair.key) ||
-    packagesPair.key.type !== "PLAIN"
-  ) {
+  const packagesPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'packages');
+  if (!packagesPair || !isScalar(packagesPair.key) || packagesPair.key.type !== 'PLAIN') {
     errors.push(`${label} must define packages with a canonical plain key.`);
   }
 
@@ -205,10 +153,10 @@ function findWorkspacePackageErrors(root, label, errors) {
   }
 
   for (const item of packages.items) {
-    const pattern = isScalar(item) ? item.value : undefined;
-    if (typeof pattern !== "string" || !isSafeWorkspacePattern(pattern)) {
+    const pattern = scalarString(item);
+    if (pattern === undefined || !isSafeWorkspacePattern(pattern)) {
       errors.push(
-        `${label} packages must contain only safe in-tree relative paths or globs; found ${JSON.stringify(pattern)}.`,
+        `${label} packages must contain only safe in-tree relative paths or globs; found ${JSON.stringify(isScalar(item) ? item.value : undefined)}.`,
       );
     }
   }
@@ -218,18 +166,18 @@ function isSafeWorkspacePattern(value) {
   if (
     value.length === 0 ||
     value.trim() !== value ||
-    /[\0-\x1f\x7f]/u.test(value)
+    Array.from(value).some((char) => char.charCodeAt(0) <= 0x1f || char.charCodeAt(0) === 0x7f)
   ) {
     return false;
   }
 
-  const pattern = value.startsWith("!") ? value.slice(1) : value;
+  const pattern = value.startsWith('!') ? value.slice(1) : value;
   if (
     pattern.length === 0 ||
-    pattern.startsWith("/") ||
-    pattern.startsWith("\\") ||
-    pattern.startsWith("~") ||
-    pattern.includes("\\") ||
+    pattern.startsWith('/') ||
+    pattern.startsWith('\\') ||
+    pattern.startsWith('~') ||
+    pattern.includes('\\') ||
     /^[a-z]:/iu.test(pattern) ||
     /^[a-z][a-z\d+.-]*:/iu.test(pattern) ||
     !/^[a-z\d@._*?/-]+$/iu.test(pattern)
@@ -237,29 +185,24 @@ function isSafeWorkspacePattern(value) {
     return false;
   }
 
-  return pattern
-    .split("/")
-    .every((segment) => segment.length > 0 && !segment.includes(".."));
+  return pattern.split('/').every((segment) => segment.length > 0 && !segment.includes('..'));
 }
 
 function exceedsPolicySizeLimit(content) {
   return (
     content.length > MAX_PNPM_WORKSPACE_POLICY_BYTES ||
-    new TextEncoder().encode(content).byteLength >
-      MAX_PNPM_WORKSPACE_POLICY_BYTES
+    new TextEncoder().encode(content).byteLength > MAX_PNPM_WORKSPACE_POLICY_BYTES
   );
 }
 
 function requirePlainScalar(root, key, expected, error, errors) {
-  const pair = root.items.find(
-    (candidate) => isScalar(candidate.key) && candidate.key.value === key,
-  );
+  const pair = root.items.find((candidate) => isScalar(candidate.key) && candidate.key.value === key);
   if (
     !pair ||
     !isScalar(pair.key) ||
-    pair.key.type !== "PLAIN" ||
+    pair.key.type !== 'PLAIN' ||
     !isScalar(pair.value) ||
-    pair.value.type !== "PLAIN" ||
+    pair.value.type !== 'PLAIN' ||
     pair.value.value !== expected
   ) {
     errors.push(error);

@@ -17,6 +17,54 @@ const commitSchema = z.object({
 });
 export type ProjectCommit = z.infer<typeof commitSchema>;
 
+const treeEntrySchema = z.object({
+  path: z.string(),
+  mode: z.string(),
+  oid: z.string(),
+});
+export type ProjectTreeEntry = z.infer<typeof treeEntrySchema>;
+
+const treeResponseSchema = z.object({
+  commit: commitSchema.nullable(),
+  files: z.array(treeEntrySchema),
+});
+export type ProjectTree = z.infer<typeof treeResponseSchema>;
+
+const blobResponseSchema = z.object({
+  path: z.string(),
+  oid: z.string(),
+  size: z.number(),
+  binary: z.boolean(),
+  truncated: z.boolean(),
+  content: z.string().nullable(),
+});
+export type ProjectBlob = z.infer<typeof blobResponseSchema>;
+
+const deploymentRunSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['production', 'preview']),
+  branch: z.string(),
+  commit: z.string(),
+  state: z.enum(['queued', 'building', 'deploying', 'succeeded', 'failed', 'superseded', 'not_deployable']),
+  step: z.enum(['preparing', 'installing', 'building', 'migrating', 'publishing']).nullish(),
+  stepStartedAt: z.number().nullish(),
+  failureStage: z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted']).nullish(),
+  reason: z.string().nullish(),
+  url: z.string().nullish(),
+  workerName: z.string().nullish(),
+  wantedWorkerName: z.string().nullish(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ProjectDeploymentRun = z.infer<typeof deploymentRunSchema>;
+
+const deploymentsResponseSchema = z.object({
+  deployments: z.array(deploymentRunSchema),
+  canRetry: z.boolean(),
+  canViewLogs: z.boolean().optional(),
+});
+export type ProjectDeploymentsResponse = z.infer<typeof deploymentsResponseSchema>;
+
 const createdProjectSchema = z.object({
   projectId: z.string(),
   initialId: z.string().optional(),
@@ -45,6 +93,41 @@ export async function loadProjectHistory(
       signal,
     )
   ).commits;
+}
+
+/** Reads the project's file tree at `ref` (defaults to `main`) from its account runtime. */
+export async function loadProjectTree(projectId: string, ref = 'main', signal?: AbortSignal): Promise<ProjectTree> {
+  const query = new URLSearchParams({ ref });
+  return getJson(`${projectApi(projectId, 'tree')}?${query}`, treeResponseSchema, 'Files could not be loaded.', signal);
+}
+
+/** Reads one file's contents at `ref` (defaults to `main`) from its account runtime. */
+export async function loadProjectBlob(
+  projectId: string,
+  path: string,
+  ref = 'main',
+  signal?: AbortSignal,
+): Promise<ProjectBlob> {
+  const query = new URLSearchParams({ ref, path });
+  return getJson(
+    `${projectApi(projectId, 'blob')}?${query}`,
+    blobResponseSchema,
+    'That file could not be loaded.',
+    signal,
+  );
+}
+
+/** Lists recent production and branch preview deployments for the project. */
+export async function loadProjectDeployments(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectDeploymentsResponse> {
+  return getJson(
+    projectApi(projectId, 'deployments'),
+    deploymentsResponseSchema,
+    'Deployments could not be loaded.',
+    signal,
+  );
 }
 
 export async function importProject(args: { url: string; name?: string }): Promise<ProjectCreatedResult> {

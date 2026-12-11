@@ -4,7 +4,6 @@ import { describe, expect, test } from 'vitest';
 
 const controlPlaneTables = [
   'account_runtimes',
-  'approval_requests',
   'cloudflare_auth_sessions',
   'cloudflare_authorizations',
   'cloudflare_connections',
@@ -17,13 +16,11 @@ const controlPlaneTables = [
   'github_install_states',
   'github_installations',
   'google_sign_in_states',
-  'mention_requests',
   'move_requests',
   'notifications',
   'org_project_access',
   'org_projects',
   'organization_members',
-  'organization_usage_daily',
   'organizations',
   'pending_copies',
   'post_comments',
@@ -37,11 +34,8 @@ const controlPlaneTables = [
   'project_main_pushes',
   'project_main_rewrites',
   'project_slug_redirects',
-  'project_visits',
   'thread_followers',
-  'thread_runs',
   'user',
-  'user_computer_runtimes',
 ];
 
 function applyControlPlaneMigrations(db: DatabaseSync): void {
@@ -382,7 +376,7 @@ describe('CloudChef control-plane D1 schema', () => {
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
-  test('keeps one personal connection per user, one per organization, and one runtime per user and connection', () => {
+  test('keeps one personal connection per user, one per organization, and one account runtime per connection', () => {
     const db = new DatabaseSync(':memory:');
     db.exec('PRAGMA foreign_keys = ON');
     applyControlPlaneMigrations(db);
@@ -413,16 +407,14 @@ describe('CloudChef control-plane D1 schema', () => {
     ).toThrow(/constraint failed/i);
 
     const insertRuntime = db.prepare(
-      `INSERT INTO user_computer_runtimes (
-         user_id, connection_id, connection_generation, worker_name, endpoint, runtime_version, status,
-         created_at, updated_at
-       ) VALUES (?, ?, 1, 'worker', 'https://worker.example', 'version', 'ready', 1, 1)`,
+      `INSERT INTO account_runtimes (
+         connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest,
+         protocol_version, status, created_at, updated_at
+       ) VALUES (?, 1, 'worker', 'https://worker.example', 'version', 'digest', 1, 'ready', 1, 1)`,
     );
-    // Two members of one organization, and one of them in their personal account too.
-    insertRuntime.run('user-1', 'org-connection');
-    insertRuntime.run('user-2', 'org-connection');
-    insertRuntime.run('user-1', 'personal-1');
-    expect(() => insertRuntime.run('user-1', 'org-connection')).toThrow(/unique constraint failed/i);
+    insertRuntime.run('org-connection');
+    insertRuntime.run('personal-1');
+    expect(() => insertRuntime.run('org-connection')).toThrow(/unique constraint failed/i);
   });
 
   test('keeps one CloudChef user per Google account', () => {

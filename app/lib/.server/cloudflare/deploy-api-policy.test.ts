@@ -127,8 +127,9 @@ describe('the requests a recorded publish sends, replayed against what a deploy 
       ['GET', '/accounts/acc/secrets_store/stores'],
       ['POST', '/accounts/acc/d1/database/not-an-id/query'],
       ['DELETE', `/accounts/acc/d1/database/${DATABASE}`],
-      ['POST', '/accounts/acc/queues'],
+      ['DELETE', '/accounts/acc/queues/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
       ['PUT', '/accounts/acc/workflows/cloudchef-project-deletion'],
+      ['GET', '/accounts/acc/workflows/cloudchef-project-deletion'],
       ['PUT', '/accounts/acc/workers/scripts/glossary/..%2fcloudchef'],
       ['PUT', '/accounts/acc/workers/scripts/glossary/../cloudchef'],
     ];

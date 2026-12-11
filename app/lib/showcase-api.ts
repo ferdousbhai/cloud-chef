@@ -313,7 +313,14 @@ export async function loadOpenThreads(projectIds: readonly string[], signal?: Ab
 
 const postAtAddressSchema = z.object({
   post: z.nullable(z.custom<PostView>((value) => recordWith('id').safeParse(value).success)),
-  project: z.object({ id: z.string(), name: z.string(), slug: z.string(), isPublic: z.boolean() }),
+  project: z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+    isPublic: z.boolean(),
+    siteUrl: z.optional(z.nullable(z.string())),
+    canManage: z.optional(z.boolean()),
+  }),
 });
 
 /** The post at `/<owner>/<slug>` as the signed-in person sees it (a private project's when they may view it), or null. */

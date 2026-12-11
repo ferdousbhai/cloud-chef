@@ -3,9 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-// The generated-application verifier owns the license-artifact implementation; the root inventory
-// is the same walk over the same published files, so it reads that library rather than forking it.
-import { createLicenseArtifact, readProductionPackages } from '../template/scripts/lib/production-license-artifact.mjs';
+import { createLicenseArtifact, readProductionPackages } from './lib/production-license-artifact.mjs';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const policyPath = resolve(rootDir, 'scripts/production-license-policy.json');

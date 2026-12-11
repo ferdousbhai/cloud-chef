@@ -9,7 +9,9 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
 const MAX_MESSAGE_CHARACTERS = 200;
 
 const answerSchema = z.looseObject({
-  result: z.looseObject({ name: z.string().optional(), title: z.string().optional() }).nullish(),
+  result: z
+    .looseObject({ name: z.string().optional(), title: z.string().optional(), queue_name: z.string().optional() })
+    .nullish(),
   errors: z.array(z.looseObject({ code: z.number().optional(), message: z.string().optional() })).nullish(),
 });
 
@@ -43,7 +45,7 @@ function describedAnswer(response: Response, answer: z.infer<typeof answerSchema
  * then: nothing here may let an unchecked resource through.
  */
 export async function lookedUpField(
-  field: 'name' | 'title',
+  field: 'name' | 'title' | 'queue_name',
   send: () => Promise<Response>,
   note: (line: string) => void,
   wait: (ms: number) => Promise<void> = (ms) => scheduler.wait(ms),

@@ -1,5 +1,4 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
-import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
 import { accountRuntimeConnectionIdentity } from '../../app/lib/.server/cloudflare/cloudflare-api-runtime-identity';
 import {
@@ -21,30 +20,14 @@ import {
   type DeploymentReportOutcome,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
 import {
-  appBuildPlan,
-  appWorkerName,
   BUILD_PLAN_FILES,
   buildPlan,
   deployWorkerName,
-  isAppCommit,
   isCloudChefWorkerName,
   unpublishedPreviewRefusal,
-  withoutJsonComments,
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
 import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
-import { D1MigrationChangedError, UserCloudflareAccountApi } from '../../app/lib/.server/cloudflare/user-account-api';
-import {
-  agentRemovalRefusal,
-  appBuiltVersion,
-  appBuiltVersionCommand,
-  appMigrationFiles,
-  appProfile,
-  appResourceNames,
-  migrationChangedMessage,
-  trustedAppWorkerConfig,
-  type AppResources,
-} from './app-build';
 import {
   ACCOUNT_COORDINATOR_SINGLETON_NAME,
   coordinatorSnapshotStore,
@@ -91,32 +74,19 @@ import { type ScheduledCallbackPayload, ScheduledCallbacks } from './scheduled-c
 const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * Builds and deploys a project CloudChef deploys itself (an app made in a chat, or one uploaded as a ZIP or pushed
- * from a computer), one commit at a time, in a container of its own: one ProjectBuilder per project, in the runtime of
- * the person whose push or upload it is. It runs the same steps every time, with no agent:
+ * Builds and deploys a CloudChef project, one commit at a time, in a container of its own: one ProjectBuilder per
+ * project in the connected Cloudflare account's runtime. It runs the same steps every time:
  *
  *   1. read how the commit builds from its own files (`buildPlan`), in the Worker;
  *   2. fetch that commit through a read-only git proxy, install its packages and build it, as an unprivileged user
  *      that holds no credential;
- *   3. stop every process of that user, take the files from it, and set aside what the deploy uses without any build
- *      command, so nothing of the project runs from then on;
- *   4. apply its D1 migrations and publish with CloudChef's own `cf` or Wrangler, whose every request to Cloudflare
- *      this builder sends on itself, with the account's authorization, only while the control plane says this deploy
- *      is running and only if it is one a deploy of this one Worker may make (`deployApiDecision`): the token never
- *      leaves this object;
- *   5. report how it went, keeping the log here, in the person's own account.
- *
- * A project whose build leaves Build Output (a CloudChef app, a `cf` project) is published by CloudChef's own `cf`
- * (`cf-deploy.ts`): in step 3 the built Worker is moved out of the project into a folder of its own, and in step 4
- * `cf` applies the migrations and publishes it. A project with a Wrangler config of its own is published by
- * CloudChef's Wrangler, with the config its build left: Wrangler bundles its Worker when it deploys, which `cf` does
- * not do.
- *
- * A CloudChef app (a commit with CloudChef's `cloudflare.project.json` and no Wrangler config, `app-build.ts`) is
- * deployed in app mode: in step 4 this builder itself, in the Worker, makes the resources its project file asks for,
- * applies its databases' migrations (each recorded in the database, so an applied one never runs again and a
- * changed one is refused), and writes the Worker's settings from CloudChef's own; `cf` then publishes the built
- * Worker with them.
+ *   3. stop every process of that user, take the files from it, and move its Cloudflare Build Output into a publish
+ *      folder of its own (`cf-deploy.ts`), so nothing of the project runs from then on;
+ *   4. apply its D1 migrations and publish with CloudChef's own `cf` (`--provision=true` for owners/admins,
+ *      `--provision=false` for collaborators), whose every request to Cloudflare this builder sends on itself, with
+ *      the account's authorization, only while the control plane says this deploy is running and only if it is one a
+ *      deploy of this one Worker may make (`deployApiDecision`): the token never leaves this object;
+ *   5. report how it went, keeping the log here, in the account's own runtime.
  *
  * Each step runs in a scheduled call of its own, so none outlasts the time one may run; between them the job's
  * step is kept here, and a job whose container was lost starts over, a few times at most. While a step runs, a
@@ -124,20 +94,9 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  * counts as busy, so an upgrade never cuts a deploy off.
  */
 
-/**
- * CloudChef's own Wrangler, which deploys a project with a Wrangler config of its own; the project's own copy only
- * ever builds.
- */
-const WRANGLER_VERSION = '4.172.1';
-const WRANGLER_ROOT = '/opt/cloudchef/wrangler';
-const WRANGLER = `${WRANGLER_ROOT}/node_modules/.bin/wrangler`;
 /** The deploy's own address for Cloudflare's API, which the deploy proxy answers. */
 const DEPLOY_API_HOST = 'cloudflare-api.internal';
 const CLOUDFLARE_API = 'https://api.cloudflare.com';
-const WRANGLER_OUTPUT = '/tmp/wrangler-output.ndjson';
-const WRANGLER_LOG_DIR = '/tmp/wrangler-logs';
-/** The config the deploy uses, written next to the one it comes from. */
-const DEPLOY_CONFIG_NAME = 'cloudchef.deploy.json';
 
 /** Each under the time one scheduled call may run, with room for the step around it. */
 const INSTALL_TIMEOUT_MS = 12 * 60_000;
@@ -175,7 +134,7 @@ type BuilderEnv = {
   CLOUDCHEF_ACCOUNT_RUNTIME: string;
 };
 
-type Step = 'prepare' | 'install' | 'build' | 'config-build' | 'seal' | 'migrate' | 'deploy';
+type Step = 'prepare' | 'install' | 'build' | 'seal' | 'migrate' | 'deploy';
 type DeployablePlan = Extract<BuildPlan, { deployable: true }>;
 type WorkerSettings = z.infer<typeof workerSettingsSchema>;
 type ReportFields = Omit<Parameters<typeof reportProjectDeployment>[2], 'orgProjectId' | 'deploymentId'>;
@@ -249,26 +208,9 @@ const planSchema = z.looseObject({
   deployable: z.literal(true),
   packageManager: z.enum(['npm', 'pnpm', 'yarn', 'bun']),
   install: z.string(),
-  build: z.string().nullable(),
-  configBuild: z.string().nullable(),
-  configFile: z.enum(['wrangler.json', 'wrangler.jsonc', 'wrangler.toml']).nullable(),
+  build: z.string(),
   workerName: z.string(),
   migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.string().optional() })),
-  cfProject: z.literal(true).optional(),
-  deployWith: z.literal('cf').optional(),
-  app: z
-    .object({
-      type: z.enum(['web_app', 'worker']),
-      bindings: z.object({
-        ai: z.boolean(),
-        d1: z.boolean(),
-        r2: z.boolean(),
-        kv: z.boolean(),
-        appAgent: z.boolean(),
-        assets: z.boolean().optional(),
-      }),
-    })
-    .optional(),
 });
 
 /** What a step leads to: the next step, a wait before this one is tried again, or the end of the job. */
@@ -673,14 +615,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         );
         return { next: 'build' };
       case 'build':
-      case 'config-build': {
-        const command = job.step === 'build' ? plan.build : plan.configBuild;
-        if (command) {
-          await this.expectRecorded(this.report(job, { state: 'building', step: 'building' }));
-          await this.whileReporting(job, 'building', () => this.asBuildUser(job, 'build', command, BUILD_TIMEOUT_MS));
-        }
-        return { next: job.step === 'build' ? 'config-build' : 'seal' };
-      }
+        await this.expectRecorded(this.report(job, { state: 'building', step: 'building' }));
+        await this.whileReporting(job, 'building', () => this.asBuildUser(job, 'build', plan.build, BUILD_TIMEOUT_MS));
+        return { next: 'seal' };
       case 'seal':
         await this.whileReporting(job, 'building', () => this.seal(job, plan));
         return { next: 'migrate' };
@@ -707,7 +644,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     );
     await this.whileReporting(job, 'building', async () => {
       const started = Date.now();
-      await this.prepareContainer(publishesWithCf(plan));
+      await this.prepareContainer();
       this.appendLog(job, `[build machine set up: ${seconds(Date.now() - started)}]\n`);
       await this.asBuildUser(job, 'install', fetchCommand(job), SHORT_TIMEOUT_MS);
       await this.command(`touch ${jobMarker(job)}`, SHORT_TIMEOUT_MS);
@@ -717,59 +654,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
 
   /**
    * Ends the build: every process of the build user is stopped, the files are taken from it, and the history and
-   * local secrets are removed. An app's or a `cf` project's built Worker then goes to the folder `cf` publishes it
-   * from; for a project with a Wrangler config of its own, the config the deploy uses is written from the one the
-   * build left (its own, or the one a build tool such as the Cloudflare Vite plugin points to), without any build
-   * command.
+   * local secrets are removed. The project's built Worker and settings (Build Output) are moved to the publish folder
+   * without the addresses a publish never changes (`cfBuiltWorker`), and the plan learns the Worker's name and any D1
+   * database whose migrations apply.
    */
   private async seal(job: Job, plan: DeployablePlan): Promise<void> {
     await this.root(job, 'build', endBuildPhase(), SHORT_TIMEOUT_MS);
-    if (plan.app) {
-      // An app's settings are CloudChef's, written once its resources are made; the build left only the Worker.
-      const built = appBuiltVersion((await this.command(appBuiltVersionCommand(), SHORT_TIMEOUT_MS)).stdout);
-      if ('reason' in built) {
-        throw new StepFailure('build', built.reason);
-      }
-      await this.command(publishFolderCommand(built.version), SHORT_TIMEOUT_MS);
-      const settled: DeployablePlan = { ...plan, deployWith: 'cf' };
-      this.ctx.storage.sql.exec(
-        'UPDATE builder_jobs SET plan = ? WHERE deployment_id = ?',
-        JSON.stringify(settled),
-        job.deploymentId,
-      );
-      return;
-    }
-    if (plan.cfProject) {
-      await this.sealCfProject(job, plan);
-      return;
-    }
-    const source = await this.effectiveConfigPath(plan);
-    const text = (await this.command(`cat ${shellQuote(source)}`, SHORT_TIMEOUT_MS)).stdout;
-    const config = readWranglerConfig(source, text);
-    if (!config) {
-      throw new StepFailure('config', `CloudChef couldn’t read the Wrangler config the build left (${source}).`);
-    }
-    delete config.build;
-    await this.confinePaths(source, config);
-    const target = `${source.slice(0, source.lastIndexOf('/'))}/${DEPLOY_CONFIG_NAME}`;
-    const encoded = base64(new TextEncoder().encode(JSON.stringify(config)));
-    await this.command(
-      `printf %s ${shellQuote(encoded)} | base64 -d > ${shellQuote(target)} && rm -rf ${WORK_DIR}/.wrangler/deploy`,
-      SHORT_TIMEOUT_MS,
-    );
-    this.ctx.storage.sql.exec(
-      'UPDATE builder_jobs SET deploy_config = ? WHERE deployment_id = ?',
-      target,
-      job.deploymentId,
-    );
-  }
-
-  /**
-   * A `cf` project's build left its Worker and settings as Build Output: they are moved to the publish folder without
-   * the addresses a publish never changes (`cfBuiltWorker`), and the plan learns the Worker's name and the database
-   * its migrations apply to.
-   */
-  private async sealCfProject(job: Job, plan: DeployablePlan): Promise<void> {
     const read = await this.command(cfBuiltCommand(), SHORT_TIMEOUT_MS).catch((error: Error) => {
       this.appendLog(job, failedCommandLog(error));
       throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for its Worker.');
@@ -786,7 +676,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       ...plan,
       workerName: built.workerName,
       migrations: built.migrations,
-      deployWith: 'cf',
     };
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
@@ -796,58 +685,15 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     );
   }
 
-  /** Refuses a config whose code, assets or migrations are read from outside the project. */
-  private async confinePaths(source: string, config: z.infer<typeof wranglerConfigSchema>): Promise<void> {
-    const directory = source.slice(0, source.lastIndexOf('/'));
-    const paths = [
-      config.main,
-      config.base_dir,
-      config.assets?.directory,
-      ...(config.d1_databases ?? []).map((database) => database.migrations_dir),
-    ].flatMap((path) => (path ? [path] : []));
-    if (paths.length === 0) {
-      return;
-    }
-    const resolved = (
-      await this.command(
-        `cd ${shellQuote(directory)} && realpath -m -- ${paths.map((path) => shellQuote(path)).join(' ')}`,
-        SHORT_TIMEOUT_MS,
-      )
-    ).stdout
-      .trim()
-      .split('\n');
-    if (resolved.length !== paths.length || resolved.some((path) => !path.startsWith(`${WORK_DIR}/`))) {
-      throw new StepFailure('config', 'The Wrangler config the build left reads files from outside the project.');
-    }
-  }
-
-  /** The config the build left: the redirect a build tool writes, kept inside the project, or the project's own. */
-  private async effectiveConfigPath(plan: DeployablePlan): Promise<string> {
-    const redirect = (
-      await this.command(`cat ${WORK_DIR}/.wrangler/deploy/config.json 2>/dev/null || true`, SHORT_TIMEOUT_MS)
-    ).stdout.trim();
-    let wanted = `${WORK_DIR}/${plan.configFile ?? 'wrangler.json'}`;
-    if (redirect) {
-      const configPath = parseJson(redirect, z.object({ configPath: z.string().min(1) }))?.configPath;
-      if (!configPath) {
-        throw new StepFailure('config', 'The build left a Wrangler config redirect CloudChef couldn’t read.');
-      }
-      wanted = configPath.startsWith('/') ? configPath : `${WORK_DIR}/.wrangler/deploy/${configPath}`;
-    }
-    const resolved = (await this.command(`realpath -e ${shellQuote(wanted)}`, SHORT_TIMEOUT_MS)).stdout.trim();
-    if (!resolved.startsWith(`${WORK_DIR}/`) || !/\.(json|jsonc|toml)$/.test(resolved)) {
-      throw new StepFailure('config', 'The build pointed to a Wrangler config outside the project.');
-    }
-    return resolved;
-  }
-
   /**
    * Moves the deployment to deploying (waiting while another deploy of the project runs) and holds its Worker; then,
-   * one database per call, applies the config's D1 migrations, before the new code goes live.
+   * one database per call, applies D1 migrations before the new code goes live when the database id is known (either
+   * in `cloudflare.config.ts` or already bound on the live Worker). Auto-provisioned D1 databases whose id does not
+   * exist yet are migrated right after `cf deploy --prebuilt --provision=true` creates them in `deployStep`.
    */
   private async migrate(job: Job, plan: DeployablePlan): Promise<StepOutcome> {
     const deployConfig = job.deployConfig;
-    if (!deployConfig && !plan.app) {
+    if (!deployConfig) {
       throw new StepFailure('interrupted', 'Publishing lost its place.');
     }
     if (!job.workerName) {
@@ -877,31 +723,25 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       );
       return { next: 'migrate' };
     }
-    if (plan.app) {
-      await this.provisionApp(job, plan.app, job.workerName);
+    const database = job.kind === 'production' ? plan.migrations[job.migrated] : undefined;
+    if (!database) {
       return { next: 'deploy' };
     }
-    const database = job.kind === 'production' ? plan.migrations[job.migrated] : undefined;
-    if (!database || !deployConfig) {
-      return { next: 'deploy' };
+    let databaseId = database.databaseId;
+    if (!databaseId) {
+      const live = await this.liveSettings(job, job.workerName);
+      databaseId = boundDatabaseIdForBinding(live ?? null, database.binding);
+      if (!databaseId) {
+        // First deploy of an auto-provisioned D1 database: let `cf deploy --provision=true` create it first,
+        // then apply its migrations immediately after in `deployStep`.
+        return { next: 'deploy' };
+      }
     }
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName: job.workerName, step: 'migrating' }));
     this.openGate(job, job.workerName);
     await this.whileReporting(job, 'deploying', async () => {
-      if (plan.deployWith === 'cf') {
-        if (!database.databaseId) {
-          throw new StepFailure('interrupted', 'Publishing lost its place.');
-        }
-        this.appendLog(job, `\n$ cf d1 migrations apply ${database.databaseId} --dir migrations\n`);
-        await this.runCf(job, 'migrations', cfMigrationsArgs(database.databaseId));
-        return;
-      }
-      this.appendLog(job, `\n$ wrangler d1 migrations apply ${database.databaseName} --remote\n`);
-      await this.runWrangler(
-        job,
-        'migrations',
-        `d1 migrations apply ${shellQuote(database.databaseName)} --remote --config ${shellQuote(deployConfig)}`,
-      );
+      this.appendLog(job, `\n$ cf d1 migrations apply ${databaseId} --dir migrations\n`);
+      await this.runCf(job, 'migrations', cfMigrationsArgs(databaseId));
     });
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET migrated = migrated + 1 WHERE deployment_id = ?',
@@ -910,136 +750,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return { next: 'migrate' };
   }
 
-  /**
-   * App mode: makes the resources the app's project file asks for (found again by name at later deploys), applies
-   * its databases' migrations for a deploy of main, and writes CloudChef's settings for the built Worker in the folder
-   * `cf` publishes it from. A deploy that would remove the Agent from a Worker holding its data is refused before
-   * anything changes.
-   */
-  private async provisionApp(job: Job, profile: NonNullable<DeployablePlan['app']>, workerName: string): Promise<void> {
-    await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'migrating' }));
-    await this.whileReporting(job, 'deploying', async () => {
-      const api = new UserCloudflareAccountApi(this.env.CLOUDFLARE_ACCOUNT_ID, await this.deployToken(job));
-      const step = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-        try {
-          return await run();
-        } catch (error) {
-          this.appendLog(job, `\n${what}: ${error instanceof Error ? error.message : String(error)}\n`);
-          throw error instanceof D1MigrationChangedError
-            ? new StepFailure('migrations', migrationChangedMessage(error))
-            : new StepFailure('deploy', `CloudChef couldn’t ${what}.`);
-        }
-      };
-      const refusal = agentRemovalRefusal(
-        profile,
-        await step('read the Worker’s Agent data', () => api.managedWorkerDurableObjectClasses(workerName)),
-      );
-      if (refusal) {
-        throw new StepFailure('deploy', refusal);
-      }
-      const names = await appResourceNames(workerName, job.orgProjectId);
-      const resources: AppResources = {};
-      // A collaborator's publish finds what the app already has and makes nothing: what is missing is named.
-      const missing: string[] = [];
-      const have = async (
-        what: string,
-        name: string,
-        find: () => Promise<{ id: string; name: string } | null>,
-        make: () => Promise<{ id: string; name: string }>,
-      ) => {
-        if (!job.restricted) {
-          return make();
-        }
-        const found = await find();
-        if (!found) {
-          missing.push(`a new ${what}, ${name},`);
-        }
-        return found;
-      };
-      await step('make the app’s database, storage and cache', async () => {
-        if (profile.bindings.d1) {
-          const database = await have(
-            'D1 database',
-            names.DB,
-            () => api.findD1Database(names.DB),
-            () => api.ensureD1Database(names.DB),
-          );
-          if (database) {
-            resources.DB = database;
-          }
-        }
-        if (profile.bindings.appAgent) {
-          const database = await have(
-            'D1 database',
-            names.AGENT_SECURITY_DB,
-            () => api.findD1Database(names.AGENT_SECURITY_DB),
-            () => api.ensureD1Database(names.AGENT_SECURITY_DB),
-          );
-          if (database) {
-            resources.AGENT_SECURITY_DB = database;
-          }
-        }
-        if (profile.bindings.r2) {
-          const bucket = await have(
-            'R2 bucket',
-            names.APP_STORAGE,
-            () => api.readR2Bucket(names.APP_STORAGE),
-            () => api.ensureR2Bucket(names.APP_STORAGE),
-          );
-          if (bucket) {
-            resources.APP_STORAGE = { name: bucket.name };
-          }
-        }
-        if (profile.bindings.kv) {
-          const namespace = await have(
-            'KV namespace',
-            names.APP_CACHE,
-            () => api.findKvNamespace(names.APP_CACHE),
-            () => api.ensureKvNamespace(names.APP_CACHE),
-          );
-          if (namespace) {
-            resources.APP_CACHE = { id: namespace.id };
-          }
-        }
-      });
-      if (missing.length > 0) {
-        throw new StepFailure('deploy', collaboratorRefusal(missing));
-      }
-      const made = Object.entries(resources).map(
-        ([binding, resource]) => `${binding} ${'name' in resource ? resource.name : resource.id}`,
-      );
-      this.appendLog(job, `\n[resources: ${made.join(', ') || 'none'}]\n`);
-      if (job.kind === 'production') {
-        const repositories = new ProjectRepositories(this.env.ARTIFACTS);
-        const { files } = await repositories.readTreeAt(job.repo, job.commit);
-        const migrations = appMigrationFiles(files, profile);
-        for (const binding of ['DB', 'AGENT_SECURITY_DB'] as const) {
-          const database = resources[binding];
-          const pending = migrations[binding];
-          if (!database || pending.length === 0) {
-            continue;
-          }
-          const read = await Promise.all(
-            pending.map(async (file) => ({
-              name: file.name,
-              sql: new TextDecoder().decode(await repositories.readBlob(job.repo, file.oid)),
-            })),
-          );
-          this.appendLog(job, `\n[${binding} migrations: ${read.map((file) => file.name).join(', ')}]\n`);
-          await step(`apply the migrations of ${database.name}`, () => api.applyD1Migrations(database.id, read));
-        }
-      }
-      const config = trustedAppWorkerConfig({ workerName, profile, resources });
-      await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
-      this.ctx.storage.sql.exec(
-        'UPDATE builder_jobs SET deploy_config = ? WHERE deployment_id = ?',
-        PUBLISH_WORKER_CONFIG,
-        job.deploymentId,
-      );
-    });
-  }
-
-  /** Deploys (main) or uploads a preview (another branch), then reports where it went. */
+  /** Deploys (main) or uploads a preview (another branch), applies any post-provision migrations, then reports. */
   private async deployStep(job: Job, plan: DeployablePlan): Promise<StepOutcome> {
     const workerName = job.workerName;
     if (!workerName || !job.deployConfig) {
@@ -1048,25 +759,28 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'publishing' }));
     this.openGate(job, workerName);
     const alias = previewAlias(job.branch);
-    const config = ` --config ${shellQuote(job.deployConfig)}`;
-    const command =
-      job.kind === 'production'
-        ? `deploy --name ${workerName}${config}`
-        : `versions upload --name ${workerName} --preview-alias ${alias}${config}`;
     const url = await this.whileReporting(job, 'deploying', async () => {
-      if (plan.deployWith === 'cf') {
-        if (!plan.app) {
-          await this.nameSealedWorker(workerName);
+      await this.nameSealedWorker(workerName);
+      const args = cfPublishArgs(job.kind, alias, !job.restricted);
+      this.appendLog(job, `\n$ cf ${args}\n`);
+      await this.runCf(job, 'deploy', args);
+      if (job.kind === 'production' && job.migrated < plan.migrations.length) {
+        const live = await this.liveSettings(job, workerName);
+        for (const pending of plan.migrations.slice(job.migrated)) {
+          const databaseId = pending.databaseId ?? boundDatabaseIdForBinding(live ?? null, pending.binding);
+          if (!databaseId) {
+            this.appendLog(
+              job,
+              `\nSkipped migrations for ${pending.binding}: couldn’t find its provisioned D1 database id.\n`,
+            );
+            continue;
+          }
+          await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'migrating' }));
+          this.appendLog(job, `\n$ cf d1 migrations apply ${databaseId} --dir migrations\n`);
+          await this.runCf(job, 'migrations', cfMigrationsArgs(databaseId));
         }
-        const args = cfPublishArgs(job.kind, alias);
-        this.appendLog(job, `\n$ cf ${args}\n`);
-        await this.runCf(job, 'deploy', args);
-        return this.readPublishedAddress(job, workerName, alias);
       }
-      this.appendLog(job, `\n$ wrangler ${command}\n`);
-      await this.runWrangler(job, 'deploy', command);
-      const output = await this.command(`cat ${WRANGLER_OUTPUT} 2>/dev/null || true`, SHORT_TIMEOUT_MS);
-      return deployedUrl(output.stdout, job.kind);
+      return this.readPublishedAddress(job, workerName, alias);
     });
     const succeeded: Parameters<typeof reportProjectDeployment>[2] = {
       orgProjectId: job.orgProjectId,
@@ -1077,10 +791,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (url) {
       succeeded.url = url;
     }
-    if (job.nameTaken && plan.app) {
-      // An app's Worker is named after the project, so the derived name is all that changed.
-      succeeded.reason = `A Worker named ${plan.workerName} was already in the account, so this went to ${workerName}.`;
-    } else if (job.nameTaken && isCloudChefWorkerName(plan.workerName)) {
+    if (job.nameTaken && isCloudChefWorkerName(plan.workerName)) {
       succeeded.reason = `${plan.workerName} is a name CloudChef uses itself, so this went to ${workerName}.`;
     } else if (job.nameTaken) {
       succeeded.reason = `A Worker named ${plan.workerName} was already in the account, so this went to ${workerName}.`;
@@ -1214,32 +925,22 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     for (const file of files) {
       const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
       if (name) {
-        // Lockfiles only need to be there; the rest are read.
+        // Lockfiles and cloudflare.config.* only need to be there; package.json is read.
         contents[name] = /lock|yarnrc|cloudflare\.config/.test(name)
           ? ''
           : new TextDecoder().decode(await repositories.readBlob(job.repo, file.oid));
       }
     }
-    if (isAppCommit(contents)) {
-      const read = appProfile({
-        projectFile: contents['cloudflare.project.json'] ?? '',
-        packageJson: contents['package.json'] ?? '',
-      });
-      return 'reason' in read
-        ? { deployable: false, reason: read.reason }
-        : appBuildPlan(contents, read.profile, appWorkerName(job.slug));
-    }
     return buildPlan(contents);
   }
 
   /**
-   * The container with the build user, CloudChef's `cf` or Wrangler (whichever publishes the project), and the two
-   * proxies it reaches the world through: the one the project's last publish left, if it is still running, else a
-   * fresh one. Only what tools and package managers downloaded carries over; nothing of the last publish's own is left
-   * running or in the work folder. Anyone who can publish a branch of the project can publish its main too, so this
-   * lets no one do anything new.
+   * The container with the build user, CloudChef's `cf`, and the two proxies it reaches the world through: the one
+   * the project's last publish left, if it is still running, else a fresh one. Only what tools and package managers
+   * downloaded carries over; nothing of the last publish's own is left running or in the work folder. Anyone who can
+   * publish a branch of the project can publish its main too, so this lets no one do anything new.
    */
-  private async prepareContainer(cf: boolean): Promise<void> {
+  private async prepareContainer(): Promise<void> {
     if (!this.ctx.container?.running) {
       await this.destroy().catch(() => undefined);
       await this.start();
@@ -1261,11 +962,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         'set -eu',
         `id -u ${BUILD_USER} >/dev/null 2>&1 || useradd --uid ${BUILD_UID} --create-home ${BUILD_USER}`,
         `pkill -KILL -u ${BUILD_USER} || true`,
-        `rm -rf ${WORK_DIR} ${PUBLISH_DIR} ${WRANGLER_OUTPUT} ${WRANGLER_LOG_DIR} /opt/cloudchef/job-*`,
+        `rm -rf ${WORK_DIR} ${PUBLISH_DIR} /opt/cloudchef/job-*`,
         `mkdir -p ${WORK_DIR} && chown ${BUILD_USER}:${BUILD_USER} ${WORK_DIR}`,
-        cf
-          ? cfInstallLine()
-          : `[ -x ${WRANGLER} ] || npm install --prefix ${WRANGLER_ROOT} wrangler@${WRANGLER_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
+        cfInstallLine(),
         `command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@${BASE_PNPM_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
         'corepack enable >/dev/null 2>&1 || true',
       ].join('\n'),
@@ -1359,55 +1058,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
   }
 
-  private async runWrangler(job: Job, stage: 'deploy' | 'migrations', args: string): Promise<void> {
-    const env = {
-      CLOUDFLARE_API_BASE_URL: `http://${DEPLOY_API_HOST}/client/v4`,
-      // Wrangler needs a token to run unattended; this builder puts the real one in place of this.
-      CLOUDFLARE_API_TOKEN: 'cloudchef-deploy-proxy',
-      CLOUDFLARE_ACCOUNT_ID: this.env.CLOUDFLARE_ACCOUNT_ID,
-      WRANGLER_SEND_METRICS: 'false',
-      WRANGLER_OUTPUT_FILE_PATH: WRANGLER_OUTPUT,
-      // Wrangler's own log, which has its debug lines too, read into the deploy's log when it fails without saying
-      // why on screen.
-      WRANGLER_LOG_PATH: WRANGLER_LOG_DIR,
-      // The project's history is gone; no git Wrangler runs finds any other.
-      GIT_DIR: '/nonexistent',
-      GIT_CEILING_DIRECTORIES: '/',
-      CI: '1',
-    };
-    this.#requests = emptyRequestTally();
-    this.#collaboratorRefusal = null;
-    try {
-      const output = await this.command(
-        `cd ${WORK_DIR} && ${WRANGLER} ${args}`,
-        DEPLOY_TIMEOUT_MS,
-        env,
-        LOGGED_OUTPUT_BYTES,
-      );
-      this.appendLog(job, `${output.stdout}${output.stderr}`);
-      this.appendLog(job, requestTallyLine(this.#requests));
-    } catch (error) {
-      this.appendLog(job, requestTallyLine(this.#requests));
-      this.appendLog(job, failedCommandLog(error instanceof Error ? error : new Error(String(error))));
-      const details = await this.command(
-        [
-          `grep -h '"type":"error"' ${WRANGLER_OUTPUT} 2>/dev/null | tail -n 5`,
-          `latest=$(ls -t ${WRANGLER_LOG_DIR}/*.log 2>/dev/null | head -n 1)`,
-          `[ -n "$latest" ] && grep -iE 'error|✘|fail|refus|status|code' "$latest" | tail -n 40`,
-          'true',
-        ].join('\n'),
-        SHORT_TIMEOUT_MS,
-      ).catch(() => null);
-      if (details?.stdout.trim()) {
-        this.appendLog(job, `\nWhat Wrangler recorded:\n${details.stdout.trim()}\n`);
-      }
-      throw new StepFailure(stage, this.#collaboratorRefusal ?? failureSentence(stage));
-    }
-  }
-
   /**
    * Runs CloudChef's `cf` from the publish folder, where nothing of the project is but its built Worker, with the
-   * deploy proxy as Cloudflare's API: `cf` holds no token, as Wrangler holds none.
+   * deploy proxy as Cloudflare's API: `cf` holds no token.
    */
   private async runCf(job: Job, stage: 'deploy' | 'migrations', args: string): Promise<void> {
     const env = {
@@ -1570,8 +1223,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       }
       case 'check_new_resource': {
         const text = await request.text();
-        const named = parseJson(text, z.looseObject({ name: z.string().optional(), title: z.string().optional() }));
-        if (!named || isCloudChefResourceName(named.name ?? named.title ?? '')) {
+        const named = parseJson(
+          text,
+          z.looseObject({
+            name: z.string().optional(),
+            title: z.string().optional(),
+            queue_name: z.string().optional(),
+          }),
+        );
+        const resourceName = named?.name ?? named?.title ?? named?.queue_name ?? '';
+        if (!named || isCloudChefResourceName(resourceName)) {
           return DEPLOY_REFUSED('A project can’t make resources with CloudChef’s names.');
         }
         if (job.restricted) {
@@ -1579,11 +1240,66 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
             ? 'D1 database'
             : url.pathname.endsWith('/r2/buckets')
               ? 'R2 bucket'
-              : 'KV namespace';
-          return this.refuseCollaborator(
-            job,
-            collaboratorRefusal([`a new ${kind}, ${named.name ?? named.title ?? 'unnamed'},`]),
+              : url.pathname.endsWith('/queues')
+                ? 'Queue'
+                : 'KV namespace';
+          return this.refuseCollaborator(job, collaboratorRefusal([`a new ${kind}, ${resourceName || 'unnamed'},`]));
+        }
+        return this.sendWithToken(job, upstream, request.method, headers, text);
+      }
+      case 'check_queue_consumer': {
+        const text = await request.text();
+        const consumer = parseJson(
+          text,
+          z.looseObject({ script: z.string().optional(), service: z.string().optional() }),
+        );
+        const targetWorker = consumer?.script ?? consumer?.service;
+        if (!consumer || targetWorker !== gate.workerName) {
+          return DEPLOY_REFUSED('A project can only attach queue consumers to its own Worker.');
+        }
+        if (job.restricted) {
+          return this.refuseCollaborator(job, collaboratorRefusal(['a queue consumer']));
+        }
+        const segments = url.pathname.split('/');
+        const queueIndex = segments.indexOf('queues');
+        const queueId = queueIndex >= 0 ? segments[queueIndex + 1] : undefined;
+        if (!queueId) {
+          return DEPLOY_REFUSED('CloudChef couldn’t identify the queue for this consumer.');
+        }
+        const queueName = await lookedUpField(
+          'queue_name',
+          () => this.cloudflare(job, `/queues/${queueId}`),
+          (line) => this.appendLog(job, `[looking up /queues/${queueId}: ${line}]\n`),
+        );
+        if (queueName === undefined) {
+          return DEPLOY_REFUSED('CloudChef couldn’t look up a queue the Worker consumes.');
+        }
+        if (isCloudChefResourceName(queueName)) {
+          return DEPLOY_REFUSED('The project’s Worker can’t consume CloudChef’s own queues.');
+        }
+        return this.sendWithToken(job, upstream, request.method, headers, text);
+      }
+      case 'check_workflow': {
+        const text = await request.text();
+        const workflow = parseJson(text, z.looseObject({ script_name: z.string().optional() }));
+        if (!workflow || workflow.script_name !== gate.workerName) {
+          return DEPLOY_REFUSED('A project can only register Workflows for its own Worker.');
+        }
+        const workflowName = url.pathname.split('/').at(-1) ?? '';
+        if (job.restricted) {
+          const live = await this.liveSettings(job, gate.workerName);
+          if (live === undefined) {
+            return DEPLOY_REFUSED(LIVE_SETTINGS_UNREAD);
+          }
+          const hasWorkflow = (live?.bindings ?? []).some(
+            (binding) =>
+              binding.type === 'workflow' &&
+              binding.workflow_name === workflowName &&
+              (binding.script_name === undefined || binding.script_name === gate.workerName),
           );
+          if (!hasWorkflow) {
+            return this.refuseCollaborator(job, collaboratorRefusal([`the Workflow ${workflowName}`]));
+          }
         }
         return this.sendWithToken(job, upstream, request.method, headers, text);
       }
@@ -1820,40 +1536,14 @@ function toJob(row: JobRow): Job {
   };
 }
 
-/**
- * Whether `cf` publishes this build: it leaves Build Output (a CloudChef app or a `cf` project). A project with a
- * Wrangler config of its own is bundled by Wrangler when it deploys, which `cf` doesn't do, so Wrangler publishes it.
- */
-function publishesWithCf(plan: DeployablePlan): boolean {
-  return plan.app !== undefined || plan.cfProject === true;
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+/** Reads the D1 database id bound under `bindingName` in a live Worker's settings, if present. */
+function boundDatabaseIdForBinding(settings: WorkerSettings | null, bindingName: string): string | undefined {
+  for (const binding of settings?.bindings ?? []) {
+    if (binding.type === 'd1' && binding.name === bindingName) {
+      return binding.id ?? binding.database_id;
+    }
   }
-  return btoa(binary);
-}
-
-const wranglerConfigSchema = z.looseObject({
-  build: z.unknown().optional(),
-  main: z.string().optional(),
-  base_dir: z.string().optional(),
-  assets: z.looseObject({ directory: z.string().optional() }).optional(),
-  d1_databases: z.array(z.looseObject({ migrations_dir: z.string().optional() })).optional(),
-});
-
-/** A Wrangler config's contents, from TOML or JSON with comments, or undefined when it can't be read. */
-function readWranglerConfig(path: string, text: string) {
-  try {
-    const parsed = wranglerConfigSchema.safeParse(
-      path.endsWith('.toml') ? parseToml(text) : JSON.parse(withoutJsonComments(text)),
-    );
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }
 
 /** `text` as JSON of `schema`'s shape, or undefined when it is neither. */
@@ -1925,31 +1615,6 @@ function builderExports(exports: Cloudflare.Exports): BuilderExports {
     BuilderSourceProxy: exports.BuilderSourceProxy as BuilderProxy,
     DeployApiProxy: exports.DeployApiProxy as BuilderProxy,
   };
-}
-
-const wranglerEventSchema = z.looseObject({
-  type: z.string().optional(),
-  targets: z.array(z.string()).optional(),
-  preview_alias_url: z.string().optional(),
-  preview_url: z.string().optional(),
-});
-
-/** The address a deploy reports in Wrangler's output: production's first target, or the preview's. */
-function deployedUrl(ndjson: string, kind: 'production' | 'preview'): string | null {
-  for (const line of ndjson.split('\n').reverse()) {
-    const event = parseJson(line, wranglerEventSchema);
-    if (!event) {
-      continue;
-    }
-    if (kind === 'production' && event.type === 'deploy' && event.targets?.[0]) {
-      const target = event.targets[0];
-      return target.startsWith('http') ? target : `https://${target}`;
-    }
-    if (kind === 'preview' && event.type === 'version-upload') {
-      return event.preview_alias_url ?? event.preview_url ?? null;
-    }
-  }
-  return null;
 }
 
 function failureSentence(stage: string): string {

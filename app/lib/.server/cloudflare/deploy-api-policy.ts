@@ -20,7 +20,14 @@ type DeployApiRequest = { method: string; pathname: string };
  * resource it makes, isn't CloudChef's; or not at all.
  */
 type DeployApiDecision =
-  'with_token' | 'as_sent' | 'check_bindings' | 'check_database' | 'check_new_resource' | 'refused';
+  | 'with_token'
+  | 'as_sent'
+  | 'check_bindings'
+  | 'check_database'
+  | 'check_new_resource'
+  | 'check_queue_consumer'
+  | 'check_workflow'
+  | 'refused';
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 const WRITE_METHODS = new Set(['PUT', 'POST', 'PATCH']);
@@ -28,7 +35,10 @@ const API_PREFIX = '/client/v4/';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 /** A resource name as Cloudflare allows them for buckets and Workers. */
 const NAME = '[a-z0-9][a-z0-9-]{0,62}';
+/** A resource name as Cloudflare allows them for D1 databases and Workflows. */
+const RESOURCE_NAME = '[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}';
 const KV_ID = '[0-9a-f]{32}';
+const QUEUE_ID = '[0-9a-f]{32}';
 
 /** CloudChef's own Workers, databases, buckets and Workflows in the account all start so. */
 export function isCloudChefResourceName(name: string): boolean {
@@ -58,15 +68,20 @@ export function deployApiDecision(
   }
   const rest = path.slice(account.length);
   const self = `/workers/(scripts|services|workers)/${context.workerName}(/[^]*)?`;
+  const workflowMatch = new RegExp(`^/workflows/(${RESOURCE_NAME})$`).exec(rest);
+  if (workflowMatch && isCloudChefResourceName(workflowMatch[1] ?? '')) {
+    return 'refused';
+  }
   if (READ_METHODS.has(method)) {
     return new RegExp(
-      `^(/workers/subdomain|${self}|/d1/database|/d1/database/${UUID}|/storage/kv/namespaces|` +
-        `/storage/kv/namespaces/${KV_ID}|/r2/buckets|/r2/buckets/${NAME})$`,
+      `^(/workers/subdomain|${self}|/d1/database|/d1/database/${RESOURCE_NAME}|/storage/kv/namespaces|` +
+        `/storage/kv/namespaces/${KV_ID}|/r2/buckets|/r2/buckets/${NAME}|/queues|/queues/${QUEUE_ID}|` +
+        `/workflows/${RESOURCE_NAME})$`,
     ).test(rest)
       ? 'with_token'
       : 'refused';
   }
-  // Static assets go up with the upload session's own JWT, which Wrangler sends itself.
+  // Static assets go up with the upload session's own JWT, which cf sends itself.
   if (method === 'POST' && rest === '/workers/assets/upload') {
     return 'as_sent';
   }
@@ -84,8 +99,20 @@ export function deployApiDecision(
   if (method === 'POST' && new RegExp(`^/d1/database/${UUID}/(query|raw)$`).test(rest)) {
     return 'check_database';
   }
-  if (method === 'POST' && (rest === '/d1/database' || rest === '/storage/kv/namespaces' || rest === '/r2/buckets')) {
+  if (
+    method === 'POST' &&
+    (rest === '/d1/database' || rest === '/storage/kv/namespaces' || rest === '/r2/buckets' || rest === '/queues')
+  ) {
     return 'check_new_resource';
+  }
+  if (
+    (method === 'POST' && new RegExp(`^/queues/${QUEUE_ID}/consumers$`).test(rest)) ||
+    (method === 'PUT' && new RegExp(`^/queues/${QUEUE_ID}/consumers/${UUID}$`).test(rest))
+  ) {
+    return 'check_queue_consumer';
+  }
+  if (method === 'PUT' && workflowMatch) {
+    return 'check_workflow';
   }
   return 'refused';
 }
@@ -129,6 +156,7 @@ const NAMED_FIELDS = ['script_name', 'service', 'bucket_name', 'workflow_name', 
 
 const bindingSchema = z.looseObject({
   type: z.string(),
+  name: z.string().optional(),
   script_name: z.string().optional(),
   service: z.string().optional(),
   bucket_name: z.string().optional(),

@@ -22,9 +22,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * @type {ReadonlyArray<{ name: string; args: readonly string[]; after?: readonly string[] }>}
  */
 export const VALIDATION_TASKS = Object.freeze([
-  { name: 'template (web)', args: ['exec', 'node', 'scripts/verify-template.mjs', '--web-only'] },
-  { name: 'template (agent)', args: ['exec', 'node', 'scripts/verify-template.mjs', '--agent-only'] },
-  { name: 'template (worker)', args: ['exec', 'node', 'scripts/verify-template.mjs', '--worker-only'] },
   { name: 'generate', args: ['run', 'generate'] },
   { name: 'typecheck:check', args: ['run', 'typecheck:check'], after: ['generate'] },
   { name: 'knip', args: ['run', 'knip'], after: ['generate'] },

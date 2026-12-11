@@ -2,13 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CONTROL_PLANE_TOOLCHAIN,
-  GENERATED_APP_TOOLCHAIN,
   dependencyNames,
   findBuildTimeEnvAccess,
   findDynamicScriptLoading,
   findForbiddenFiles,
   findInternalPackageMetadataErrors,
-  findDeploymentRuntimePolicyErrors,
   findMissingDependencies,
   findMissingCommandSteps,
   findPackageVersionAlignmentErrors,
@@ -119,46 +117,11 @@ describe('stack alignment verification helpers', () => {
     ]);
   });
 
-  it('pins generated apps to the generated-app Node 22 floor', () => {
-    const generatedApp = {
-      engines: { node: '>=22.23.0' },
-      packageManager: 'pnpm@12.28.0',
-      devDependencies: { '@types/node': '^22.20.0' },
-    };
-    expect(findRuntimePinErrors(generatedApp, 'template/package.json', GENERATED_APP_TOOLCHAIN)).toEqual([]);
-
-    expect(
-      findRuntimePinErrors(
-        { ...generatedApp, engines: { node: '>=26.0.0' }, devDependencies: { '@types/node': '^26.1.0' } },
-        'template/package.json',
-        GENERATED_APP_TOOLCHAIN,
-      ),
-    ).toEqual([
-      'template/package.json must set engines.node to >=22.23.0.',
-      'template/package.json must use @types/node ^22.x for the Node 22 toolchain.',
-    ]);
-  });
-
   it('prevents accidental publication of internal workspace packages', () => {
-    expect(findInternalPackageMetadataErrors({ private: true }, 'cloudchef-agent/package.json')).toEqual([]);
-    expect(findInternalPackageMetadataErrors({}, 'cloudchef-agent/package.json')).toEqual([
-      'cloudchef-agent/package.json must set private to true so it cannot be published accidentally.',
+    expect(findInternalPackageMetadataErrors({ private: true }, 'account-runtime/package.json')).toEqual([]);
+    expect(findInternalPackageMetadataErrors({}, 'account-runtime/package.json')).toEqual([
+      'account-runtime/package.json must set private to true so it cannot be published accidentally.',
     ]);
-  });
-
-  it('keeps deployment admission aligned with the generated template policy', () => {
-    const runtimePolicy = [
-      "export const DEPLOYMENT_COMPATIBILITY_DATE = '2026-07-21';",
-      'logs: { enabled: true, head_sampling_rate: 0.6 },',
-      'traces: { enabled: true, head_sampling_rate: 0.05 },',
-    ].join('\n');
-    const templatePolicy = { compatibilityDate: '2026-07-21', logsHeadSamplingRate: 0.6, tracesHeadSamplingRate: 0.05 };
-
-    expect(findDeploymentRuntimePolicyErrors(templatePolicy, runtimePolicy)).toEqual([]);
-    expect(
-      findDeploymentRuntimePolicyErrors({ ...templatePolicy, compatibilityDate: '2026-07-22' }, runtimePolicy),
-    ).toEqual(['deployment compatibilityDate "2026-07-21" must match the generated template\'s "2026-07-22".']);
-    expect(findDeploymentRuntimePolicyErrors(templatePolicy, 'export const other = 1;')).toHaveLength(3);
   });
 
   it("reports import.meta.env values that a build writes into the published files, but not Vite's build flags or process.env", () => {

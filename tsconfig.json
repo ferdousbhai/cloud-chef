@@ -29,5 +29,5 @@
     "**/.client/**/*.ts",
     "**/.client/**/*.tsx"
   ],
-  "exclude": ["template", ".claude"]
+  "exclude": [".claude"]
 }

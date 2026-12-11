@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router';
-import { MemberPost, PostNotShown, PostPage } from '~/components/showcase/PostPage';
+import { MemberPost, PostPage } from '~/components/showcase/PostPage';
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
 import { loadPostPage } from '~/lib/showcase-loaders';
 import { createPublicPageHead } from '~/lib/social-meta';
@@ -72,9 +72,21 @@ function PostMissing() {
 
 function PostRoute() {
   const data = Route.useLoaderData();
+  const { username } = Route.useParams();
   return (
     <ShowcaseShell>
-      {data.post ? <PostPage key={data.post.id} post={data.post} /> : <PostNotShown projectName={data.project.name} />}
+      <PostPage
+        key={data.post?.id ?? data.project.id}
+        post={data.post}
+        project={{
+          id: data.project.id,
+          name: data.project.name,
+          slug: data.project.slug,
+          owner: username,
+          isPublic: data.project.isPublic,
+          siteUrl: data.project.siteUrl,
+        }}
+      />
     </ShowcaseShell>
   );
 }

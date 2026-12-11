@@ -6,7 +6,7 @@ import {
   loadsLocalEnvFiles,
   startsLocalDevServer,
   targetsStaging,
-} from '../template/scripts/lib/project-policy.mjs';
+} from './lib/project-policy.mjs';
 import { WORKERS_BUILDS_PRE_DEPLOY_STEPS } from './deploy-production.mjs';
 import { VALIDATION_TASKS } from './validate.mjs';
 import { loadCommittedWranglerConfig, PLACEHOLDER_D1_ID } from './lib/cloudflare-config.mjs';

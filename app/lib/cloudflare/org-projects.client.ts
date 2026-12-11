@@ -83,6 +83,16 @@ export async function setProjectVisibility(
   return (await postJson('/api/projects/visibility', { projectId, visibility }, schema)).visibility;
 }
 
+/** Renames a project's address slug (`owner/slug`); old addresses continue to redirect. */
+export async function renameProject(projectId: string, name: string): Promise<{ fullName: string }> {
+  return postJson(
+    '/api/projects/rename',
+    { projectId, name },
+    z.object({ fullName: z.string() }),
+    'The project could not be renamed. Try again.',
+  );
+}
+
 const copySchema = z.object({ projectId: z.string(), initialId: z.string(), fullName: z.string().nullable() });
 
 /**

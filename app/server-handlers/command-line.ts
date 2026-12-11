@@ -991,6 +991,33 @@ export async function commandLineVisibilityAction({ request, env }: { request: R
     : Response.json({ error: 'Only its owner, or an admin of the space, can change who can see it.' }, { status: 403 });
 }
 
+const browserRenameSchema = z.strictObject({ projectId: z.string().uuid(), name: z.string().min(1).max(100) });
+
+async function renameProjectResponse(env: Env, userId: string, projectId: string, name: string): Promise<Response> {
+  const renamed = await renameProject(env.DB, { userId, projectId, slug: name });
+  if (renamed === 'invalid') {
+    return Response.json({ error: 'A name is lowercase letters, digits and single dashes.' }, { status: 400 });
+  }
+  if (renamed === 'forbidden') {
+    return Response.json({ error: 'Only its owner, or an admin of the space, can rename it.' }, { status: 403 });
+  }
+  if (renamed === 'taken') {
+    return Response.json({ error: `You already have a project called ${name}.` }, { status: 409 });
+  }
+  return Response.json(renamed);
+}
+
+/** `POST /api/projects/rename`: the owner of a personal project, or a space's admin, changes its address slug. */
+export function renameProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const body = await readJsonRequest(request, browserRenameSchema, 'Choose a new name.');
+    if ('response' in body) {
+      return body.response;
+    }
+    return renameProjectResponse(env, session.user.id, body.data.projectId, body.data.name);
+  });
+}
+
 const commandLineRenameSchema = z.strictObject({ project: z.string().uuid(), name: z.string().min(1).max(100) });
 
 /** `POST /api/command-line/projects/rename`: `cloudchef repo rename`. */
@@ -1003,17 +1030,7 @@ export async function commandLineRenameAction({ request, env }: { request: Reque
   if ('response' in body) {
     return body.response;
   }
-  const renamed = await renameProject(env.DB, { userId, projectId: body.data.project, slug: body.data.name });
-  if (renamed === 'invalid') {
-    return Response.json({ error: 'A name is lowercase letters, digits and single dashes.' }, { status: 400 });
-  }
-  if (renamed === 'forbidden') {
-    return Response.json({ error: 'Only its owner, or an admin of the space, can rename it.' }, { status: 403 });
-  }
-  if (renamed === 'taken') {
-    return Response.json({ error: `You already have a project called ${body.data.name}.` }, { status: 409 });
-  }
-  return Response.json(renamed);
+  return renameProjectResponse(env, userId, body.data.project, body.data.name);
 }
 
 /**

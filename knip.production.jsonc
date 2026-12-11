@@ -4,13 +4,7 @@
   },
   "workspaces": {
     ".": {
-      "entry": [
-        "app/router.tsx",
-        "app/server.ts",
-        "cloudflare.config.ts",
-        "scripts/build-account-runtime.mjs",
-        "scripts/verify-template.mjs",
-      ],
+      "entry": ["app/router.tsx", "app/server.ts", "cloudflare.config.ts", "scripts/build-account-runtime.mjs"],
       "project": [
         "**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}!",
         "!**/*.test.{ts,tsx}",
@@ -18,7 +12,7 @@
         "!tests/**",
         "!tools/**",
       ],
-      "ignore": ["template/**", "app/test/cloudflare-workers-shim.ts"],
+      "ignore": ["app/test/cloudflare-workers-shim.ts"],
     },
     "account-runtime": {
       "entry": ["src/index.ts"],
@@ -26,6 +20,4 @@
     },
   },
   "ignoreBinaries": ["shellcheck"],
-  // Used by scripts/verify-template.mjs to typecheck generated projects until template/ is retired.
-  "ignoreDependencies": ["@cloudflare/workers-types"],
 }

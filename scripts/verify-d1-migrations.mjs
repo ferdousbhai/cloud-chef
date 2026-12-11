@@ -103,6 +103,7 @@ const migrationPolicies = [
       '0084_every_project_published_by_cloudchef.sql':
         '96d0279ad239e64875a32429c907b6b050d820b34569e3de17c3a504a8c1838f',
       '0085_account_runtimes.sql': 'cf202167a0e6cce38d104a9055e41124490dccf5decbf843ee8aa80c5c132c02',
+      '0086_drop_legacy_workspace_tables.sql': '05189f26c6b94c30f5134142b57c674bb1007f5462c66de0017f7dc9626f3803',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this
@@ -189,23 +190,9 @@ const migrationPolicies = [
       // Workers Builds built it into, are no longer recorded. The release before this one stopped naming both
       // columns, so nothing reads or writes them.
       '0084_every_project_published_by_cloudchef.sql',
+      // Hosted workspace harness and per-user runtime tables, superseded by account_runtimes (0085).
+      '0086_drop_legacy_workspace_tables.sql',
     ],
-  },
-  {
-    directory: 'template/migrations',
-    // The starter's placeholder. A project's copy is its own once seeded, so a change here (as to its
-    // comment, when each project's databases came to outlive its revisions) reaches only new projects.
-    checksums: {
-      '0001_app_data.sql': 'e4fbb51e181315da68082613a0c17936cdaf9887a151c435b7a56faf8a8cf346',
-    },
-    contractAllowlist: [],
-  },
-  {
-    directory: 'template/agent-security-migrations',
-    checksums: {
-      '0001_agent_security.sql': 'cc62c34bcfb5e176155e371a099d000679ae69877facf252fe3d3c7e1190fbeb',
-    },
-    contractAllowlist: [],
   },
 ];
 
