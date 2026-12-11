@@ -682,7 +682,6 @@ const signedInSession = {
     orgId: 'space-1',
     orgName: 'Person’s space',
     role: 'admin',
-    draftsAllowed: true,
     hosting: 'own',
     solo: true,
     personal: true,

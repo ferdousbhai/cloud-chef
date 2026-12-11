@@ -4,15 +4,11 @@ import { teamFixture } from '~/test/project-fixture';
 import { GitHubApp } from '~/lib/.server/github/github-app';
 import { bytesToBase64 } from '~/lib/hex-digest';
 import {
-  runtimeDeletedProjectsAction,
   runtimeOpenProjectAction,
   runtimeProjectImportedAction,
   runtimeAbandonImportAction,
   runtimeRegisterImportAction,
-  runtimeNameProjectAction,
   runtimeRegisterUploadAction,
-  runtimeProjectSiteAction,
-  runtimeProjectStatusAction,
 } from './runtime-projects';
 import {
   runtimeDeploymentClaimAction,
@@ -213,8 +209,8 @@ describe('a runtime opening a project', () => {
     expect((await open(SITE)).status).toBe(401);
   });
 
-  it('says plainly that a deleted project was deleted, and which of a runtime’s projects were, never one that exists', async () => {
-    const { database, env, runtime } = await setup();
+  it('says plainly that a deleted project was deleted, never one that exists', async () => {
+    const { env, runtime } = await setup();
     const GONE = '77777777-7777-4777-8777-777777777777';
     const open = async (orgProjectId: string) =>
       runtimeOpenProjectAction({
@@ -227,19 +223,6 @@ describe('a runtime opening a project', () => {
     expect(await deleted.json()).toEqual({ code: 'project_deleted', error: 'This project was deleted.' });
     // One that exists but isn't hers is no business of hers.
     expect((await open(PROMOTED)).status).toBe(403);
-
-    const ask = async (body: { orgProjectIds: string[] }) =>
-      runtimeDeletedProjectsAction({
-        request: await runtime('/api/cloudflare/runtime-projects/deleted', body),
-        env,
-      });
-    const answer = await ask({ orgProjectIds: [SITE, GONE, PROMOTED, OWN, GONE] });
-    expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ deleted: [GONE] });
-    expect(await (await ask({ orgProjectIds: [] })).json()).toEqual({ deleted: [] });
-    expect((await ask({ orgProjectIds: ['not-a-project'] })).status).toBe(400);
-    database.prepare('DELETE FROM org_projects WHERE id = ?').run(SITE);
-    expect(await (await ask({ orgProjectIds: [SITE] })).json()).toEqual({ deleted: [SITE] });
   });
 });
 
@@ -261,65 +244,6 @@ describe('a runtime recording an import', () => {
     const conflict = await imported(SITE, `t-${SITE}`);
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toMatchObject({ code: 'already_imported' });
-  });
-});
-
-describe("a runtime asking about a project's builds and site", () => {
-  it("reports a commit's build from the project's publishes, and its live and preview origins as the site", async () => {
-    const { database, env, runtime } = await setup();
-    const publish = (
-      id: string,
-      branch: string,
-      commit: string,
-      state: string,
-      more: { url?: string; reason?: string } = {},
-    ) =>
-      database
-        .prepare(
-          `INSERT INTO project_deployments (id, project_id, kind, branch, commit_sha, state, url, reason, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
-        )
-        .run(
-          id,
-          BLOG,
-          branch === 'main' ? 'production' : 'preview',
-          branch,
-          commit,
-          state,
-          more.url ?? null,
-          more.reason ?? null,
-        );
-    const status = async (commit: string) =>
-      (
-        await runtimeProjectStatusAction({
-          request: await runtime('/api/cloudflare/runtime-projects/status', { orgProjectId: BLOG, commit }),
-          env,
-        })
-      ).json();
-    expect(await status(COMMIT)).toEqual({ state: 'none' });
-    publish('d1', 'main', COMMIT, 'building');
-    expect(await status(COMMIT)).toEqual({ state: 'building' });
-    publish('d2', 'main', 'b'.repeat(40), 'failed', { reason: 'The build failed.' });
-    expect(await status('b'.repeat(40))).toEqual({ state: 'failed', reason: 'The build failed.' });
-    // A deploy a newer commit superseded was replaced, not failed.
-    publish('d3', 'main', 'c'.repeat(40), 'superseded');
-    expect(await status('c'.repeat(40))).toEqual({ state: 'cancelled' });
-    publish('d4', 'idea', 'd'.repeat(40), 'succeeded', { url: 'https://idea-blog.team.workers.dev' });
-    expect(await status('d'.repeat(40))).toEqual({
-      state: 'succeeded',
-      previewUrl: 'https://idea-blog.team.workers.dev',
-    });
-
-    database.prepare("UPDATE org_projects SET site_url = 'https://blog.example.com' WHERE id = ?").run(BLOG);
-    const site = await runtimeProjectSiteAction({
-      request: await runtime('/api/cloudflare/runtime-projects/site', { orgProjectId: BLOG }),
-      env,
-    });
-    expect(await site.json()).toEqual({
-      origins: ['https://blog.example.com', 'https://idea-blog.team.workers.dev'],
-      live: 'https://blog.example.com',
-      frameable: null,
-    });
   });
 });
 
@@ -470,54 +394,6 @@ describe('a runtime adding a project uploaded as a ZIP', () => {
     expect(asMember.status).toBe(403);
     expect(database.prepare('SELECT COUNT(*) AS n FROM org_projects WHERE id = ?').get(UPLOADED)).toEqual({ n: 0 });
   });
-
-  it('makes a chat a project only for an admin of the space, which the chat then names', async () => {
-    const { env, runtime, database, sara } = await setup();
-    const register = async () =>
-      runtimeRegisterUploadAction({
-        request: await runtime('/api/cloudflare/runtime-projects/register-upload', {
-          orgProjectId: UPLOADED,
-          name: 'New project',
-          repo: `t-${UPLOADED}`,
-          chat: true,
-        }),
-        env,
-      });
-    // Someone added to a project there starts none of their own.
-    expect((await register()).status).toBe(403);
-    database.prepare(`UPDATE organization_members SET role = 'admin' WHERE user_id = ?`).run(sara.userId);
-    const added = await register();
-    expect(added.status).toBe(201);
-    expect(database.prepare('SELECT org_id, created_from, slug FROM org_projects WHERE id = ?').get(UPLOADED)).toEqual({
-      org_id: expect.any(String),
-      created_from: 'chat',
-      slug: 'new-project',
-    });
-    expect(
-      database
-        .prepare('SELECT role FROM org_project_access WHERE project_id = ? AND user_id = ?')
-        .get(UPLOADED, sara.userId),
-    ).toEqual({ role: 'edit' });
-
-    const named = await runtimeNameProjectAction({
-      request: await runtime('/api/cloudflare/runtime-projects/name', {
-        orgProjectId: UPLOADED,
-        name: 'Tip calculator',
-      }),
-      env,
-    });
-    expect(named.status).toBe(200);
-    expect(database.prepare('SELECT name, slug FROM org_projects WHERE id = ?').get(UPLOADED)).toEqual({
-      name: 'Tip calculator',
-      slug: 'tip-calculator',
-    });
-    // A project not made in a chat keeps its name.
-    const imported = await runtimeNameProjectAction({
-      request: await runtime('/api/cloudflare/runtime-projects/name', { orgProjectId: SITE, name: 'Renamed' }),
-      env,
-    });
-    expect(imported.status).toBe(409);
-  });
 });
 
 describe('a runtime deploying a project', () => {
@@ -657,16 +533,6 @@ describe('a runtime deploying a project', () => {
         .prepare('SELECT site_url, site_frameable, deploy_worker_name FROM org_projects WHERE id = ?')
         .get(UPLOAD),
     ).toEqual({ site_url: 'https://glossary.team.workers.dev', site_frameable: 0, deploy_worker_name: 'glossary' });
-
-    // The build watch reads the same record.
-    const status = await runtimeProjectStatusAction({
-      request: await runtime('/api/cloudflare/runtime-projects/status', { orgProjectId: UPLOAD, commit: COMMIT }),
-      env,
-    });
-    expect(await status.json()).toEqual({
-      state: 'succeeded',
-      url: 'https://glossary.team.workers.dev',
-    });
   });
 
   it('publishes as a collaborator for anyone but the project’s creator and its space’s admins', async () => {

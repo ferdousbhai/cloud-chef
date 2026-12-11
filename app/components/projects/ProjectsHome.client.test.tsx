@@ -21,7 +21,6 @@ const personal: WorkspaceContext = {
   orgId: 'space-1',
   orgName: 'Ada’s space',
   role: 'admin',
-  draftsAllowed: true,
   solo: true,
   personal: true,
 };
@@ -31,11 +30,10 @@ const teamMember: WorkspaceContext = {
   orgId: 'org-1',
   orgName: 'Acme',
   role: 'member',
-  draftsAllowed: false,
   solo: false,
   personal: false,
 };
-const teamAdmin: WorkspaceContext = { ...teamMember, connectionId: 'connection-3', role: 'admin', draftsAllowed: true };
+const teamAdmin: WorkspaceContext = { ...teamMember, connectionId: 'connection-3', role: 'admin' };
 
 let context: WorkspaceContext = personal;
 let teamProjects: TeamProject[] = [];

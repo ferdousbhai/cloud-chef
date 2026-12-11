@@ -108,34 +108,13 @@ html.dark {
   --bolt-elements-loader-background: var(--cc-neutral-9);
   --bolt-elements-loader-progress: var(--cc-content-accent);
 
-  --bolt-elements-messages-background: var(--cc-background-primary);
-  --bolt-elements-messages-linkColor: var(--cc-content-link);
-
-  --bolt-elements-artifacts-background: var(--cc-background-secondary);
-  --bolt-elements-artifacts-backgroundHover: var(--cc-background-primary);
-  --bolt-elements-artifacts-borderColor: var(--cc-border-transparent);
-  --bolt-elements-actions-background: var(--cc-background-secondary);
-
-  --bolt-elements-sidebar-background: var(--cc-background-secondary);
-  --bolt-elements-sidebar-active-item-background: var(--cc-background-primary);
-
-  --bolt-elements-preview-addressBar-background: var(--cc-background-secondary);
-  --bolt-elements-preview-addressBar-backgroundHover: var(--cc-background-secondary);
-  --bolt-elements-preview-addressBar-backgroundActive: var(--cc-background-secondary);
-  --bolt-elements-preview-addressBar-text: var(--cc-content-secondary);
-  --bolt-elements-preview-addressBar-textActive: var(--cc-content-primary);
-
   --bolt-elements-item-backgroundAccent: var(--cc-background-tertiary);
   --bolt-elements-item-contentAccent: var(--cc-content-primary);
-
-  --bolt-elements-actions-code-background: var(--cc-neutral-12);
 
   /* Theme-independent once routed through --cc-*: the light and dark blocks
      below carry only the values that actually differ. */
   --bolt-elements-bg-depth-3: var(--cc-background-tertiary);
   --bolt-elements-code-text: var(--cc-content-primary);
-  --bolt-elements-messages-inlineCode-text: var(--cc-content-primary);
-  --bolt-elements-artifacts-inlineCode-text: var(--cc-content-primary);
   --bolt-elements-item-contentActive: var(--cc-content-primary);
   --bolt-elements-item-contentDanger: var(--cc-content-error-secondary);
   --bolt-elements-item-backgroundDanger: color-mix(in srgb, var(--cc-content-error-secondary) 12%, transparent);
@@ -146,43 +125,23 @@ html.dark {
 :root,
 html.light {
   --bolt-elements-code-background: var(--cc-background-secondary);
-  --bolt-elements-messages-code-background: var(--cc-neutral-11);
-  --bolt-elements-messages-inlineCode-background: var(--cc-background-tertiary);
-  --bolt-elements-artifacts-inlineCode-background: var(--cc-background-tertiary);
 
   --bolt-elements-item-contentDefault: rgb(var(--content-primary-rgb) / 0.6);
   --bolt-elements-item-backgroundDefault: rgba(0, 0, 0, 0);
   --bolt-elements-item-backgroundActive: rgb(var(--content-primary-rgb) / 0.08);
-
-  --bolt-elements-prompt-background: rgb(var(--background-secondary-rgb) / 0.86);
 }
 
 :root,
 html.dark {
   --bolt-elements-code-background: var(--cc-neutral-11);
-  --bolt-elements-messages-code-background: var(--cc-neutral-12);
-  --bolt-elements-messages-inlineCode-background: var(--cc-neutral-10);
-  --bolt-elements-artifacts-inlineCode-background: var(--cc-neutral-11);
 
   --bolt-elements-item-contentDefault: rgb(var(--content-primary-rgb) / 0.55);
   --bolt-elements-item-backgroundDefault: rgba(255, 255, 255, 0);
   --bolt-elements-item-backgroundActive: rgb(var(--content-primary-rgb) / 0.09);
-
-  --bolt-elements-prompt-background: rgb(var(--background-primary-rgb) / 0.86);
 }
 
 :root {
   --header-height: 48px;
-  /* A prose measure, and prose is what sets it: 37rem is about 65 characters, which is where a
-     paragraph stays readable. Tool rows, code blocks and diffs are not prose and were being
-     squeezed into the same column, so on a wide screen the transcript sat in a narrow ribbon with
-     the rest of the viewport empty. Widened only where there is room to spare, and only to about
-     80 characters, past which prose gets harder to read rather than denser. */
-  --chat-max-width: 44rem;
-  --chat-min-width: clamp(400px, 38vw, 560px);
-  --workbench-width: min(calc(100% - var(--chat-min-width)), 2536px);
-  --workbench-inner-width: var(--workbench-width);
-  --workbench-left: calc(100% - var(--workbench-width));
 
   /* Retro chrome primitives. Square-ish corners and a stacked drop shadow
      stand in for the soft blurred surfaces the previous theme used. */
@@ -205,10 +164,4 @@ html.dark {
   --cc-shadow-raised:
     0 1px 0 0 rgba(0, 0, 0, 0.1), 0 3px 18px -6px rgba(0, 0, 0, 0.2), 0 6px 30px -12px rgba(0, 0, 0, 0.3);
   --cc-shadow-panel: 0 2px 0 0 rgba(0, 0, 0, 0.12), 0 18px 48px -24px rgba(0, 0, 0, 0.55);
-}
-
-@media (min-width: 1280px) {
-  :root {
-    --chat-max-width: 52rem;
-  }
 }

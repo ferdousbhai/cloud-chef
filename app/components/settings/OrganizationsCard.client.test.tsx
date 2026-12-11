@@ -63,7 +63,6 @@ async function server(input: RequestInfo | URL): Promise<Response> {
       orgId: 'space-1',
       orgName: 'Sam’s space',
       role: 'admin',
-      draftsAllowed: true,
       solo,
       personal: false,
     };

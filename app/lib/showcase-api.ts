@@ -142,25 +142,6 @@ export async function changeThread(threadId: string, change: ThreadChange): Prom
     .thread;
 }
 
-const offeredChangeSchema = z.object({
-  /** Whether Accept can bring it in as it is. */
-  acceptable: z.boolean(),
-  changed: z.array(z.object({ path: z.string(), change: z.enum(['added', 'changed', 'removed']) })),
-  /** What accepting does, or why it can't be accepted now. */
-  note: z.string(),
-});
-export type OfferedChange = z.infer<typeof offeredChangeSchema>;
-
-/** Looks at the change a thread offers, as someone who can edit the project: this also has its preview built. */
-export async function loadOfferedChange(threadId: string): Promise<OfferedChange> {
-  return postJson('/api/showcase/threads/change', { threadId }, offeredChangeSchema);
-}
-
-/** Accepts the change a thread offers: it goes into the project and is published. */
-export async function acceptOfferedChange(threadId: string): Promise<PostThread> {
-  return (await postJson('/api/showcase/threads/accept', { threadId }, z.object({ thread: threadSchema }))).thread;
-}
-
 export async function setThreadFollowing(threadId: string, follow: boolean): Promise<void> {
   await postJson('/api/showcase/threads/state', { threadId, action: 'follow', follow }, z.unknown());
 }

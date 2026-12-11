@@ -1,12 +1,6 @@
 import { shownName } from '~/lib/shown-name';
 import { spaceNameFor } from '~/lib/workspace-name';
-import {
-  draftsAllowed,
-  findMembership,
-  isActiveAdmin,
-  type Membership,
-  type OrganizationRole,
-} from './organization-access.server';
+import { findMembership, isActiveAdmin, type Membership, type OrganizationRole } from './organization-access.server';
 
 export class OrganizationError extends Error {
   constructor(
@@ -151,7 +145,6 @@ export async function listOrganizations(db: D1Database, userId: string): Promise
         orgName: row.org_name,
         role: row.role,
         pausedAt: row.paused_at,
-        draftsAllowed: draftsAllowed(row.role),
         ownerUserId: row.owner_user_id,
         owner: row.owner_user_id
           ? { name: shownName(row.owner_name ?? row.owner_username ?? ''), image: row.owner_image }

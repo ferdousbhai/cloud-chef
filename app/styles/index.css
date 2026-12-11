@@ -92,38 +92,11 @@
   --color-bolt-elements-item-backgroundAccent: var(--bolt-elements-item-backgroundAccent);
   --color-bolt-elements-item-backgroundDanger: var(--bolt-elements-item-backgroundDanger);
 
-  --color-bolt-elements-actions-background: var(--bolt-elements-actions-background);
-
-  --color-bolt-elements-actions-code-background: var(--bolt-elements-actions-code-background);
-
-  --color-bolt-elements-artifacts-background: var(--bolt-elements-artifacts-background);
-  --color-bolt-elements-artifacts-backgroundHover: var(--bolt-elements-artifacts-backgroundHover);
-  --color-bolt-elements-artifacts-borderColor: var(--bolt-elements-artifacts-borderColor);
-
-  --color-bolt-elements-artifacts-inlineCode-background: var(--bolt-elements-artifacts-inlineCode-background);
-  --color-bolt-elements-artifacts-inlineCode-text: var(--bolt-elements-artifacts-inlineCode-text);
-
-  --color-bolt-elements-messages-background: var(--bolt-elements-messages-background);
-  --color-bolt-elements-messages-linkColor: var(--bolt-elements-messages-linkColor);
-
-  --color-bolt-elements-messages-code-background: var(--bolt-elements-messages-code-background);
-
-  --color-bolt-elements-messages-inlineCode-background: var(--bolt-elements-messages-inlineCode-background);
-  --color-bolt-elements-messages-inlineCode-text: var(--bolt-elements-messages-inlineCode-text);
-
   --color-bolt-elements-icon-success: var(--bolt-elements-icon-success);
   --color-bolt-elements-icon-error: var(--bolt-elements-icon-error);
 
-  --color-bolt-elements-preview-addressBar-background: var(--bolt-elements-preview-addressBar-background);
-  --color-bolt-elements-preview-addressBar-backgroundHover: var(--bolt-elements-preview-addressBar-backgroundHover);
-  --color-bolt-elements-preview-addressBar-backgroundActive: var(--bolt-elements-preview-addressBar-backgroundActive);
-  --color-bolt-elements-preview-addressBar-text: var(--bolt-elements-preview-addressBar-text);
-  --color-bolt-elements-preview-addressBar-textActive: var(--bolt-elements-preview-addressBar-textActive);
-
   --color-bolt-elements-loader-background: var(--bolt-elements-loader-background);
   --color-bolt-elements-loader-progress: var(--bolt-elements-loader-progress);
-
-  --color-bolt-elements-prompt-background: var(--bolt-elements-prompt-background);
 
   --color-gray-100: #f5f5f5;
   --color-gray-400: #a3a3a3;
@@ -139,8 +112,6 @@
   --color-red-700: #b91c1c;
 
   --color-macosScrollbar-thumb: rgba(155, 155, 155, 0.5);
-
-  --container-chat: var(--chat-max-width);
 
   --default-transition-timing-function: var(--cc-ease);
   --ease-base: var(--cc-ease);

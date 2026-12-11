@@ -23,9 +23,6 @@ type RuntimeRoute =
   | 'runtime-projects/abandon-import'
   | 'runtime-projects/register-import'
   | 'runtime-projects/register-upload'
-  | 'runtime-projects/name'
-  | 'runtime-projects/status'
-  | 'runtime-projects/site'
   | 'runtime-projects/deployments/claim'
   | 'runtime-projects/deployments/retry'
   | 'runtime-projects/deployments/report'
@@ -34,7 +31,6 @@ type RuntimeRoute =
   | 'runtime-projects/main-rewrite'
   | 'runtime-projects/main-rewritten'
   | 'runtime-projects/main-pushed'
-  | 'runtime-projects/deleted'
   | 'runtime-projects/member';
 
 /**

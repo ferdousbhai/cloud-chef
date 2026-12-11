@@ -4,7 +4,7 @@ import { constantTimeEqual } from '../../app/lib/constant-time-equal';
 import { verifyRuntimeCapability } from '../../app/lib/cloudflare/runtime-capability';
 import { readSharedCapabilitySubject } from '../../app/lib/.server/cloudflare/shared-project';
 import { ACCOUNT_COORDINATOR_SINGLETON_NAME, AccountCoordinator } from './account-coordinator';
-import { handleAccountGit, handleSharedProjectRequest } from './git-proxy';
+import { handleAccountGit } from './git-proxy';
 import {
   accountDeleteProjectRepositoryAction,
   accountProjectAiEditDiscardAction,
@@ -50,7 +50,6 @@ const UPGRADE_WINDOW_HOLDER_HEADER = 'cloudchef-upgrade-holder';
 const upgradeWindowHolderSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 const upgradeWindowRequestSchema = z.object({ targetVersion: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 const GIT_ROUTE = /^\/v1\/git\/([0-9a-f-]{36})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
-const SHARED_ROUTE = /^\/v1\/shared\/([0-9a-f-]{36})\/(.+)$/;
 
 function bearerToken(request: Request): string | null {
   const authorization = request.headers.get('authorization');
@@ -133,18 +132,6 @@ export default {
       return Response.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE });
     }
     const sharedSubject = readSharedCapabilitySubject(capability.subject);
-    const sharedMatch = SHARED_ROUTE.exec(url.pathname);
-    if (sharedMatch) {
-      if (!sharedSubject || sharedSubject.projectId !== sharedMatch[1]) {
-        return Response.json({ error: 'Forbidden' }, { status: 403, headers: NO_STORE });
-      }
-      return handleSharedProjectRequest(request, env, ctx, {
-        projectId: sharedSubject.projectId,
-        userId: sharedSubject.userId,
-        role: sharedSubject.role,
-        op: sharedMatch[2]!,
-      });
-    }
     const gitMatch = GIT_ROUTE.exec(url.pathname);
     if (gitMatch) {
       const orgProjectId = gitMatch[1]!;

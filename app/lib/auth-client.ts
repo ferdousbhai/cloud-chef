@@ -28,7 +28,6 @@ const workspaceContextSchema = z.object({
   orgId: z.string(),
   orgName: z.string(),
   role: z.enum(['admin', 'member']),
-  draftsAllowed: z.boolean(),
   solo: z.boolean(),
   personal: z.boolean(),
 });

@@ -31,13 +31,7 @@ import {
 import { getAuthSession } from '~/lib/.server/auth';
 import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
-import {
-  sharedCapabilitySubject,
-  type SHARED_MERGE,
-  type SHARED_PREVIEW,
-  SHARED_WORKSPACE_HEADER,
-  type SharedOp,
-} from '~/lib/.server/cloudflare/shared-project';
+import { sharedCapabilitySubject } from '~/lib/.server/cloudflare/shared-project';
 import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
@@ -690,53 +684,6 @@ export async function readerRuntime(
   return accountRuntimeFor(request, env, userId, target.connectionId, {
     subject: publicSubject,
     requireMember: false,
-  });
-}
-
-/**
- * A request about `args.project` sent to the project's account runtime with a scoped capability
- * (`sharedCapabilitySubject`) for `args.userId` and `args.role`.
- */
-export async function forwardToProjectAccount(
-  request: Request,
-  env: Env,
-  args: {
-    project: { id: string; connectionId: string };
-    userId: string;
-    role: 'view' | 'edit';
-    op: SharedOp | typeof SHARED_MERGE | typeof SHARED_PREVIEW;
-    workspace: string;
-  },
-): Promise<Response> {
-  const subject = sharedCapabilitySubject({ projectId: args.project.id, role: args.role, userId: args.userId });
-  const runtime = await accountRuntimeFor(request, env, args.userId, args.project.connectionId, {
-    subject,
-    requireMember: false,
-  });
-  if ('refusal' in runtime) {
-    return new Response(`${runtime.refusal}\n`, {
-      status: runtime.status,
-      headers: { 'Cache-Control': 'no-store' },
-    });
-  }
-  const headers = new Headers({
-    authorization: `Bearer ${runtime.token}`,
-    origin: publicOrigin(request),
-    [SHARED_WORKSPACE_HEADER]: args.workspace,
-  });
-  for (const name of GIT_HEADERS) {
-    const value = request.headers.get(name);
-    if (value) {
-      headers.set(name, value);
-    }
-  }
-  const forwardTo = new URL(`/v1/shared/${args.project.id}/${args.op}`, runtime.endpoint);
-  forwardTo.search = new URL(request.url).search;
-  return fetch(forwardTo, {
-    method: request.method,
-    headers,
-    body: request.method === 'POST' ? request.body : null,
-    redirect: 'manual',
   });
 }
 

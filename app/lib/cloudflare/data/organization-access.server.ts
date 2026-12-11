@@ -12,8 +12,6 @@ export type Membership = {
   orgName: string;
   role: OrganizationRole;
   pausedAt: number | null;
-  /** Whether they start new apps here, which only an admin does: anyone else works on the projects they're given. */
-  draftsAllowed: boolean;
 };
 
 /**
@@ -26,7 +24,6 @@ export type WorkspaceContextOption = {
   orgId: string;
   orgName: string;
   role: OrganizationRole;
-  draftsAllowed: boolean;
   /** Only this person is in it: to them it is their own account, not a team, until someone else joins. */
   solo: boolean;
   /** The space made for this person, on a Cloudflare account of their own: the one signing in with it connects. */
@@ -79,7 +76,6 @@ export async function listWorkspaceContexts(db: D1Database, userId: string): Pro
     orgId: row.org_id,
     orgName: row.org_name,
     role: row.role,
-    draftsAllowed: draftsAllowed(row.role),
     solo: row.solo === 1,
     personal: row.personal === 1,
   }));
@@ -91,11 +87,6 @@ export async function listWorkspaceContexts(db: D1Database, userId: string): Pro
  */
 export function isActiveAdmin(membership: Pick<Membership, 'role' | 'pausedAt'> | null): boolean {
   return membership?.role === 'admin' && membership.pausedAt === null;
-}
-
-/** Whether someone starts new apps in a space: only its admins, whose account it is. */
-export function draftsAllowed(role: OrganizationRole): boolean {
-  return role === 'admin';
 }
 
 /** The role is one of the two the table's CHECK allows. */
@@ -122,6 +113,5 @@ function membershipFromRow(row: MembershipRow): Membership {
     orgName: row.org_name,
     role: row.role,
     pausedAt: row.paused_at,
-    draftsAllowed: draftsAllowed(row.role),
   };
 }

@@ -191,14 +191,13 @@ describe('sharing a project', () => {
     expect(await findAccessibleProject(db, RECIPES, bo.userId)).toMatchObject({ role: 'edit' });
     // He works on it in Ada's account, beside his own: there he runs nothing and starts no apps of his own.
     expect(
-      (await listWorkspaceContexts(db, bo.userId)).map(({ connectionId, role, draftsAllowed }) => ({
+      (await listWorkspaceContexts(db, bo.userId)).map(({ connectionId, role }) => ({
         connectionId,
         role,
-        draftsAllowed,
       })),
     ).toEqual([
-      { connectionId: 'bo-own', role: 'admin', draftsAllowed: true },
-      { connectionId: 'ada-own', role: 'member', draftsAllowed: false },
+      { connectionId: 'bo-own', role: 'admin' },
+      { connectionId: 'ada-own', role: 'member' },
     ]);
   });
 
@@ -420,7 +419,7 @@ describe('an invitation by email', () => {
     expect(await findAccessibleProject(db, RECIPES, sara.id)).toMatchObject({ role: 'edit' });
     // She has no Cloudflare account, and needs none: her session works in Ada's, where the project is.
     const session = await getAuthSession(env, new Request(`${ORIGIN}/`, { headers: { cookie } }));
-    expect(session?.context).toMatchObject({ connectionId: 'ada-own', role: 'member', draftsAllowed: false });
+    expect(session?.context).toMatchObject({ connectionId: 'ada-own', role: 'member' });
     expect((await accept()).status).toBe(410);
   });
 

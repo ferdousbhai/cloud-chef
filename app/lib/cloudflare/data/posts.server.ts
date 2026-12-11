@@ -698,17 +698,6 @@ export async function replaceScreenshot(
   return true;
 }
 
-/** The post of a project that `userId` manages, for its clip: null when there is none they may change. */
-export async function findManagedPostOfProject(
-  db: D1Database,
-  projectId: string,
-  userId: string,
-): Promise<ManagedPost | null> {
-  const post = await db.prepare('SELECT id FROM posts WHERE project_id = ?').bind(projectId).first<{ id: string }>();
-  const managed = post ? await findManagedPost(db, post.id, userId) : null;
-  return managed && managed.status !== 'removed' && managed.projectPublic ? managed : null;
-}
-
 /**
  * A clip its author approved in the chat, replacing the post's clip before it (whose objects are deleted with their
  * rows). Only someone who manages the post, while it isn't removed and its project is public. A new clip moves a
@@ -964,11 +953,9 @@ export type PublicPostFacts = {
 
 /**
  * Who a post is asked about for: a person (or null for someone not signed in), who sees a public post, and a private
- * project's post only when they may view the project; or `TRUSTED`, CloudChef's own work on a post whose access was
- * checked already (a publish, a mention's answer).
+ * project's post only when they may view the project.
  */
-export const TRUSTED = Symbol('trusted');
-export type PostViewer = string | null | typeof TRUSTED;
+export type PostViewer = string | null;
 
 /** What a private project's post shows, like PUBLIC without the project being public. */
 const SHOWN = `posts.status = 'visible' AND authors.username IS NOT NULL AND authors.showcase_paused_at IS NULL
@@ -980,7 +967,7 @@ async function maySee(
   project: { id: string; isPublic: boolean },
   viewer: PostViewer,
 ): Promise<boolean> {
-  if (project.isPublic || viewer === TRUSTED) {
+  if (project.isPublic) {
     return true;
   }
   return viewer !== null && (await findAccessibleProject(db, project.id, viewer)) !== null;

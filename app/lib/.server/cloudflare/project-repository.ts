@@ -4,11 +4,6 @@ import { createFsFromVolume, Volume } from 'memfs';
 import { z } from 'zod';
 import { abortableSleep } from '~/lib/abortable-sleep';
 import { bytesToHex } from '~/lib/hex-digest';
-import {
-  ACCOUNT_RUNTIME_MAX_FILE_BYTES as BUILDER_WORKSPACE_MAX_FILE_BYTES,
-  ACCOUNT_RUNTIME_MAX_FILES as BUILDER_WORKSPACE_MAX_FILES,
-  ACCOUNT_RUNTIME_MAX_UPLOADED_FILES_BYTES as BUILDER_WORKSPACE_MAX_TOTAL_BYTES,
-} from '@cloudchef/account-runtime/protocol';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
 import {
   concatBytes,
@@ -60,7 +55,7 @@ type RepositoryTreeFile = { path: string; mode: string; oid: string };
 type MergeChange = { path: string; change: 'added' | 'changed' | 'removed' };
 
 /** What `planMerge` found: see there. `files` is the merged tree, `trees` the folders the repository already has. */
-export type MergePlan =
+type MergePlan =
   | { kind: 'already' | 'missing' | 'unrelated' }
   | {
       kind: 'ahead' | 'merge';
@@ -70,9 +65,6 @@ export type MergePlan =
       files: Map<string, { mode: string; oid: string }>;
       trees: Set<string>;
     };
-
-/** A regular file of a commit, read. */
-type RepositoryFile = RepositoryTreeFile & { bytes: Uint8Array<ArrayBuffer> };
 
 type RepositoryCommit = {
   hash: string;
@@ -482,57 +474,6 @@ export class ProjectRepositories {
       }
       return new Uint8Array(await blob.arrayBuffer());
     });
-  }
-
-  /**
-   * The files at `ref`, bytes and all, within the workspace's limits: a commit holding more than a
-   * workspace may is refused before any blob is read. `keep` leaves out paths the caller never takes
-   * (installed and built output).
-   */
-  async readFilesAt(
-    repo: string,
-    ref: string,
-    keep: (path: string) => boolean = () => true,
-  ): Promise<{ commit: RepositoryCommit; files: RepositoryFile[] }> {
-    const { commit, files } = await this.streamFilesAt(repo, ref, keep);
-    const read: RepositoryFile[] = [];
-    for await (const file of files) {
-      read.push(file);
-    }
-    return { commit, files: read };
-  }
-
-  /** `readFilesAt`, a file at a time: each blob is read only as the one before it is taken. */
-  async streamFilesAt(
-    repo: string,
-    ref: string,
-    keep: (path: string) => boolean = () => true,
-  ): Promise<{ commit: RepositoryCommit; count: number; files: AsyncGenerator<RepositoryFile> }> {
-    const { commit, files } = await this.readTreeAt(repo, ref);
-    const kept = files.filter((file) => keep(file.path) && (file.mode === '100644' || file.mode === '100755'));
-    if (kept.length > BUILDER_WORKSPACE_MAX_FILES) {
-      throw new ProjectRepositoryError(
-        `This commit holds ${kept.length} files, more than a workspace's ${BUILDER_WORKSPACE_MAX_FILES}.`,
-        'too_large',
-      );
-    }
-    const readBlob = (oid: string) => this.readBlob(repo, oid);
-    async function* read(): AsyncGenerator<RepositoryFile> {
-      let total = 0;
-      for (const file of kept) {
-        const bytes = await readBlob(file.oid);
-        total += bytes.length;
-        if (bytes.length > BUILDER_WORKSPACE_MAX_FILE_BYTES || total > BUILDER_WORKSPACE_MAX_TOTAL_BYTES) {
-          throw new ProjectRepositoryError(
-            `This commit is larger than a workspace holds (${BUILDER_WORKSPACE_MAX_FILE_BYTES / 1024 / 1024} MB a ` +
-              `file, ${BUILDER_WORKSPACE_MAX_TOTAL_BYTES / 1024 / 1024} MB in all).`,
-            'too_large',
-          );
-        }
-        yield { ...file, bytes };
-      }
-    }
-    return { commit, count: kept.length, files: read() };
   }
 
   /**
@@ -983,33 +924,6 @@ export class ProjectRepositories {
         pack,
       );
       return result.ok ? null : result.reason;
-    } finally {
-      await this.#revokePushToken(repo, remote);
-    }
-  }
-
-  /** Deletes every ref under `prefix/` (a deleted workspace's saved branches); a repository already gone has none. */
-  async deleteRefs(repo: string, prefix: string): Promise<void> {
-    if (!(await this.exists(repo))) {
-      return;
-    }
-    const remote = await this.#pushRemote(repo);
-    try {
-      for (const [ref, oid] of await readRemoteRefs(this.#fetch, remote)) {
-        if (!ref.startsWith(`${prefix}/`)) {
-          continue;
-        }
-        // Only deletes: git sends no pack with them.
-        const result = await updateRemoteRef(
-          this.#fetch,
-          remote,
-          { ref, oldOid: oid, newOid: ZERO_OID },
-          new Uint8Array(),
-        );
-        if (!result.ok) {
-          throw new Error(`The repository refused to delete ${ref} (${result.reason}).`);
-        }
-      }
     } finally {
       await this.#revokePushToken(repo, remote);
     }

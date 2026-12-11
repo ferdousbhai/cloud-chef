@@ -2,29 +2,9 @@
 
 Experiment and review conclusions that still constrain the product.
 
-## Workers AI prefix caching
-
-Two small live samples on 2026-07-16 showed lower latency with stable session affinity, but Workers AI reported zero
-cached input tokens. The session affinity and hit/miss telemetry stay (ARCHITECTURE.md, Model Context and Prefix
-Caching) because they match Cloudflare's supported automatic prefix-caching contract, but CloudChef claims no
-cached-token or cost saving without positive provider telemetry.
-
-## Read-only child agents
-
-A four-case synthetic comparison on 2026-07-16 scored 4/4 for both the single-agent and child-assisted variants. The
-assisted variant took 2.05 times the latency and estimated cost. No production child-agent runtime is justified by that
-evidence; reconsider only with a larger held-out end-to-end build benchmark showing a material success improvement.
-
-## Repository retrieval
-
-The supported baseline is the authoritative Computer workspace: paged `read` answered from the workspace Durable
-Object's SQLite VFS without waking the container, and bounded `exec` in the container for listing, searching (`ls`,
-`find`, `grep`, `rg`), and everything else. A semantic index or second repository copy stays deferred until real build
-tasks demonstrate a material retrieval gap and an isolated, revision-aware design outperforms that baseline.
-
 ## Container provisioning
 
-Workspace containers run on `standard-4` (`app/lib/.server/cloudflare/project-workspace-container-policy.ts`), asked
+Builder containers run on `standard-4` (`app/lib/.server/cloudflare/project-workspace-container-policy.ts`), asked
 for at each start under the `durable_object` scheduling policy, which takes no instance limit. The tier is chosen because the slow steps a user
 waits on (`pnpm install`, `tsc`, Vite) are CPU-bound and container CPU is billed on active use, so more cores
 finish the same work for the same CPU cost; the cost is a larger warm container while idle. No measurements compare
@@ -35,20 +15,6 @@ its base snapshot, rather than from an image of CloudChef's own: on 2026-10-29 t
 Docker Hub, the `durable_object` policy pulls from no public registry, and Cloudflare's registry is private to each
 account. The owner also decided that the container keeps direct internet access (`enableInternet: true`), with only
 CloudChef's own hosts (`git.internal`, `cloudflare-api.internal`) intercepted.
-
-## Cloudflare Think
-
-Do not add `@cloudflare/think`. Think owns a SQLite workspace and automatically adds filesystem tools,
-which would create a second project filesystem beside the authoritative user-owned Computer workspace. Reconsider only
-if Think can disable all local workspace state or accept the existing remote workspace while preserving CloudChef's
-revision, authorization, validation, recovery, and deployment-approval invariants.
-
-## Builder loop: Pi versus AI SDK
-
-The builder runs on `@earendil-works/pi-durable` (hosted by the Agents SDK's `PiHarness`), whose durable inbox carries
-mid-run steering (`steerActiveTurn`) without a second orchestration layer or a fixed step ceiling. Reconsider another
-runtime (such as AI SDK's `ToolLoopAgent`) only when it passes the existing steering, partial tool-call argument
-streaming, transient execution progress, cancellation, handoff, and recovery tests without adding a second custom loop.
 
 ## Publishing with ProjectBuilder instead of Workers Builds
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { controlPlaneDatabase } from '~/test/control-plane-d1';
 import {
-  findManagedPostOfProject,
   findPostByAddress,
   mediaToServe,
   pendingMediaDeletions,
@@ -96,13 +95,5 @@ describe('a post’s clip', () => {
 
     await removeReel(db, { postId, userId: 'sara' });
     expect((await findPostByAddress(db, 'sara', 'recipe-box')).post?.reel).toBeNull();
-  });
-
-  it('has a post to go on only for someone who manages it, while the project is public', async () => {
-    const { database, db } = await seeded();
-    expect((await findManagedPostOfProject(db, 'recipes', 'sara'))?.path).toBe('/sara/recipe-box');
-    expect(await findManagedPostOfProject(db, 'recipes', 'ben')).toBeNull();
-    database.exec(`UPDATE org_projects SET visibility = 'private' WHERE id = 'recipes'`);
-    expect(await findManagedPostOfProject(db, 'recipes', 'sara')).toBeNull();
   });
 });

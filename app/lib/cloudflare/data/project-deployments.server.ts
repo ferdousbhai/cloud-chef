@@ -436,21 +436,6 @@ export async function latestProductionDeployments(
   return latest;
 }
 
-/** The deployment of exactly this commit of the project, if one was claimed. */
-export async function deploymentOfCommit(
-  db: D1Database,
-  args: { projectId: string; commit: string },
-): Promise<ProjectDeployment | null> {
-  const row = await db
-    .prepare(
-      `SELECT ${COLUMNS} FROM project_deployments WHERE project_id = ? AND commit_sha = ?
-       ORDER BY created_at DESC LIMIT 1`,
-    )
-    .bind(args.projectId, args.commit)
-    .first<DeploymentRow>();
-  return row ? toDeployment(row) : null;
-}
-
 async function pruneDeployments(db: D1Database, projectId: string): Promise<void> {
   await db
     .prepare(

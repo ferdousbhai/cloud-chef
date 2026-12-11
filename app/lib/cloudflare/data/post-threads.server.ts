@@ -5,7 +5,6 @@ import {
   COMMENTS_PER_DAY,
   ShowcaseError,
   captionProblem,
-  TRUSTED,
   findPostFacts,
   type PostViewer,
   type PublicPostFacts,
@@ -246,11 +245,7 @@ async function openThreadCount(db: D1Database, postId: string): Promise<number> 
 }
 
 /** One thread anyone may see, by id. */
-export async function findThread(
-  db: D1Database,
-  threadId: string,
-  viewerId: string | null,
-): Promise<PostThread | null> {
+async function findThread(db: D1Database, threadId: string, viewerId: string | null): Promise<PostThread | null> {
   const row = await db
     .prepare(
       `SELECT ${THREAD_COLUMNS} FROM ${THREAD_FROM}
@@ -408,12 +403,11 @@ async function nextNumber(db: D1Database, postId: string): Promise<number> {
 
 /**
  * Starts a thread on a post anyone may see. Its starter and the post's author follow it; the post's author and anyone
- * mentioned are told. A suggestion names a public copy its writer can edit, or (`ownChange`, which the caller checked
- * they may offer) a commit of the post's own project that its writer made in their workspace on it.
+ * mentioned are told. A suggestion names a public copy its writer can edit.
  */
 export async function startThread(
   db: D1Database,
-  args: { userId: string; postId: string; body: string; suggestFrom?: string; ownChange?: string; now?: number },
+  args: { userId: string; postId: string; body: string; suggestFrom?: string; now?: number },
 ): Promise<PostThread> {
   const body = checkedBody(args.body);
   const post = await findPostFacts(db, args.postId, args.userId);
@@ -425,8 +419,6 @@ export async function startThread(
   let suggestion: { projectId: string; commit: string } | null = null;
   if (args.suggestFrom) {
     suggestion = await requireSuggestableCopy(db, { userId: args.userId, copyId: args.suggestFrom, of: post });
-  } else if (args.ownChange) {
-    suggestion = { projectId: post.projectId, commit: args.ownChange };
   }
   const id = crypto.randomUUID();
   const mentioned = await mentionedPeople(db, body, post);
@@ -824,94 +816,6 @@ async function requireSuggestableCopy(
   return { projectId: copy.id, commit: copy.commit_sha };
 }
 
-/**
- * Someone who may see a project offers a change they made in their own workspace on it: `commit`, kept in the
- * project's repository among their workspace's saved branches. Their open offer on the post, if they have one, takes
- * the new commit and `body` as a reply (as a pull request takes a push); otherwise it starts a suggestion thread. The
- * caller has checked they may see the project.
- */
-export async function offerChange(
-  db: D1Database,
-  args: { userId: string; postId: string; body: string; commit: string; now?: number },
-): Promise<{ number: number; updated: boolean }> {
-  const open = await db
-    .prepare(
-      `SELECT comments.id, comments.number FROM post_comments AS comments JOIN posts ON posts.id = comments.post_id
-       WHERE comments.post_id = ? AND comments.author_id = ? AND comments.parent_id IS NULL
-         AND comments.kind = 'suggestion' AND comments.state = 'open' AND comments.status = 'visible'
-         AND comments.suggested_project_id = posts.project_id
-       ORDER BY comments.created_at DESC LIMIT 1`,
-    )
-    .bind(args.postId, args.userId)
-    .first<{ id: string; number: number }>();
-  if (!open) {
-    const thread = await startThread(db, {
-      userId: args.userId,
-      postId: args.postId,
-      body: args.body,
-      ownChange: args.commit,
-      now: args.now,
-    });
-    return { number: thread.number, updated: false };
-  }
-  await addReply(db, { userId: args.userId, threadId: open.id, body: args.body, now: args.now });
-  await db
-    .prepare('UPDATE post_comments SET suggested_commit = ?, suggested_preview_url = NULL WHERE id = ?')
-    .bind(args.commit, open.id)
-    .run();
-  return { number: open.number, updated: true };
-}
-
-/**
- * Whether a thread offers a change made on the post's own project, with its number and project: for removing the branch its
- * preview was built from once the thread is closed.
- */
-export async function offeredChangeNumber(
-  db: D1Database,
-  threadId: string,
-): Promise<{ number: number; projectId: string } | null> {
-  const row = await db
-    .prepare(
-      `SELECT comments.number, posts.project_id FROM post_comments AS comments JOIN posts ON posts.id = comments.post_id
-       WHERE comments.id = ? AND comments.kind = 'suggestion' AND comments.suggested_project_id = posts.project_id`,
-    )
-    .bind(threadId)
-    .first<{ number: number; project_id: string }>();
-  return row ? { number: row.number, projectId: row.project_id } : null;
-}
-
-/**
- * The change an open thread offers of the post's own project (`offerChange`), for someone who can edit the project to
- * look at or accept: its commit and who offered it.
- */
-export async function offeredChange(
-  db: D1Database,
-  args: { threadId: string; userId: string },
-): Promise<{ threadId: string; number: number; projectId: string; commit: string; offeredBy: string }> {
-  const thread = await requireEditorOf(db, args.threadId, args.userId);
-  const row = await db
-    .prepare(
-      `SELECT comments.number, comments.suggested_commit, people.name, people.username
-       FROM post_comments AS comments JOIN "user" AS people ON people.id = comments.author_id
-       WHERE comments.id = ? AND comments.kind = 'suggestion' AND comments.suggested_project_id = ?`,
-    )
-    .bind(thread.id, thread.post.projectId)
-    .first<{ number: number; suggested_commit: string | null; name: string | null; username: string | null }>();
-  if (!row?.suggested_commit) {
-    throw new ShowcaseError('This thread doesn’t offer a change made on this project.', 409);
-  }
-  if (thread.state !== 'open') {
-    throw new ShowcaseError('This change was already decided. Open the thread again first.', 409);
-  }
-  return {
-    threadId: thread.id,
-    number: row.number,
-    projectId: thread.post.projectId,
-    commit: row.suggested_commit,
-    offeredBy: row.name?.trim() || row.username || 'someone',
-  };
-}
-
 export type CopyOfPost = {
   name: string;
   path: string;
@@ -967,79 +871,6 @@ export async function listOwnSuggestableCopies(
     }
   }
   return own;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// A change going live
-// ---------------------------------------------------------------------------------------------------------------
-
-/**
- * CloudChef made a change for a thread: it is on its way until a publish whose commit has `fixCommit` in its history
- * goes live, or closed as changed at once when `fixCommit` is live already. By someone who can edit the project.
- */
-export async function markThreadOnItsWay(
-  db: D1Database,
-  args: { userId: string; threadId: string; fixCommit: string; now?: number },
-): Promise<ThreadState> {
-  const thread = await requireEditorOf(db, args.threadId, args.userId);
-  const now = args.now ?? Date.now();
-  if (thread.post.commitSha === args.fixCommit) {
-    await db.batch([
-      db
-        .prepare(
-          `UPDATE post_comments SET state = 'closed', close_reason = 'changed', duplicate_of = NULL, fix_commit = ?,
-             state_by = ?, state_at = ?, active_at = ? WHERE id = ?`,
-        )
-        .bind(args.fixCommit, args.userId, now, now, thread.id),
-      ...(await closedNotifications(db, thread, null, 'changed')),
-    ]);
-    return 'closed';
-  }
-  await db
-    .prepare(
-      `UPDATE post_comments SET state = 'on_its_way', close_reason = NULL, duplicate_of = NULL, fix_commit = ?,
-         state_by = ?, state_at = ?, active_at = ? WHERE id = ?`,
-    )
-    .bind(args.fixCommit, args.userId, now, now, thread.id)
-    .run();
-  return 'on_its_way';
-}
-
-/** A project's threads on their way, with the commit each waits for. */
-export async function waitingFixes(
-  db: D1Database,
-  projectId: string,
-): Promise<{ threadId: string; fixCommit: string }[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT comments.id, comments.fix_commit FROM post_comments AS comments JOIN posts ON posts.id = comments.post_id
-       WHERE posts.project_id = ? AND comments.state = 'on_its_way' AND comments.fix_commit IS NOT NULL LIMIT 100`,
-    )
-    .bind(projectId)
-    .all<{ id: string; fix_commit: string }>();
-  return results.map((row) => ({ threadId: row.id, fixCommit: row.fix_commit }));
-}
-
-/** The threads in `threadIds` (of `projectId`) whose change went live at `at`: closed as changed, followers told. */
-export async function closeThreadsWentLive(
-  db: D1Database,
-  args: { projectId: string; threadIds: readonly string[]; at: number },
-): Promise<void> {
-  for (const threadId of args.threadIds) {
-    const thread = await threadFacts(db, threadId, TRUSTED);
-    if (!thread || thread.post.projectId !== args.projectId || thread.state !== 'on_its_way') {
-      continue;
-    }
-    await db.batch([
-      db
-        .prepare(
-          `UPDATE post_comments SET state = 'closed', close_reason = 'changed', state_at = ?, active_at = ?
-           WHERE id = ? AND state = 'on_its_way'`,
-        )
-        .bind(args.at, args.at, thread.id),
-      ...(await closedNotifications(db, thread, null, 'changed')),
-    ]);
-  }
 }
 
 /** How many open threads the visible posts of `projectIds` have, by project id; projects with none are left out. */

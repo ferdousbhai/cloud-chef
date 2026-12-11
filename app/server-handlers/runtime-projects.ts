@@ -14,16 +14,13 @@ import {
   recordImportedRepo,
   recordMainPush,
   removeProject,
-  nameChatProject,
   requireProjectScope,
-  type ProjectScope,
   type Project,
   type AccessibleProject,
 } from '~/lib/cloudflare/data/org-projects.server';
-import { canUseConnection, findMembership } from '~/lib/cloudflare/data/organization-access.server';
+import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repo-name';
 import { registerGitHubImport } from './projects';
-import { deploymentOfCommit, latestDeployments } from '~/lib/cloudflare/data/project-deployments.server';
 import { answeringOrganizationErrors } from './signed-in';
 import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
 
@@ -46,7 +43,6 @@ const openProjectSchema = z.strictObject({
   readOnly: z.literal(true).optional(),
 });
 const importedSchema = z.strictObject({ ...projectFields, repo: REPO, commit: COMMIT });
-const statusSchema = z.strictObject({ ...projectFields, commit: COMMIT });
 const abandonSchema = z.strictObject(projectFields);
 const registerImportSchema = z.strictObject({
   url: z.string().min(1).max(2_048),
@@ -60,8 +56,6 @@ const registerUploadSchema = z.strictObject({
   copiedFrom: z.string().uuid().optional(),
   /** Made empty, for history pushed from the person's own computer. */
   pushed: z.literal(true).optional(),
-  /** Made in a chat with the agent, from CloudChef's starter. */
-  chat: z.literal(true).optional(),
 });
 /**
  * What the runtime may do with a project: its repository (null until imported), the member's role, and,
@@ -317,31 +311,10 @@ async function deletedProjectIds(db: D1Database, projectIds: readonly string[]):
   return results.map((row) => row.id);
 }
 
-const deletedProjectsSchema = z.strictObject({ orgProjectIds: z.array(z.string().uuid()).max(100) });
-
-/**
- * `runtime-projects/deleted`: which of the projects a runtime holds workspaces of no longer exist, so it removes its
- * person's workspaces of them. Deleting a project asks every ready runtime in its account to remove them at once; this
- * is how one that wasn't ready then (or couldn't be reached) cleans up later. Only a project with no record at all is
- * answered, never one that exists but that the person may no longer open.
- */
-export async function runtimeDeletedProjectsAction(args: { request: Request; env: Env }): Promise<Response> {
-  const authenticated = await readAuthenticatedRuntimeRequest(args.env, args.request, deletedProjectsSchema, {
-    maxBytes: MAX_REQUEST_BYTES,
-    label: 'Workspace runtime deleted projects',
-    invalid: INVALID_REQUEST,
-  });
-  if (authenticated instanceof Response) {
-    return authenticated;
-  }
-  const ids = authenticated.body.orgProjectIds;
-  return json({ deleted: ids.length === 0 ? [] : await deletedProjectIds(args.env.DB, ids) }, 200);
-}
-
 export async function runtimeRegisterUploadAction(args: { request: Request; env: Env }): Promise<Response> {
   const authenticated = await readAuthenticatedRuntimeRequest(args.env, args.request, registerUploadSchema, {
     maxBytes: MAX_REQUEST_BYTES,
-    label: 'Workspace runtime project upload',
+    label: 'Account runtime project upload',
     invalid: INVALID_REQUEST,
   });
   if (authenticated instanceof Response) {
@@ -352,23 +325,9 @@ export async function runtimeRegisterUploadAction(args: { request: Request; env:
     return json({ error: 'That is not where this project is kept.' }, 409);
   }
   return answeringOrganizationErrors(async () => {
-    // Anyone in a team who may make projects of their own there makes a chat's project as one of the team's, which
-    // they may edit; adding any other project in a team takes one of its admins.
-    let scope: ProjectScope;
-    if (body.chat) {
-      const membership = await findMembership(args.env.DB, connection.orgId, identity.userId);
-      if (!membership?.draftsAllowed) {
-        return json(
-          { code: 'drafts_not_allowed', error: 'You work on the projects shared with you here, and start none.' },
-          403,
-        );
-      }
-      scope = { connectionId: connection.id, orgId: connection.orgId };
-    } else {
-      scope = await requireProjectScope(args.env.DB, identity.userId, connection.orgId);
-    }
+    const scope = await requireProjectScope(args.env.DB, identity.userId, connection.orgId);
     if (scope.connectionId !== connection.id) {
-      return json({ error: "This workspace can't add projects in that account." }, 403);
+      return json({ error: "This runtime can't add projects in that account." }, 403);
     }
     if (body.copiedFrom && !(await findReadableProject(args.env.DB, { id: body.copiedFrom }, identity.userId))) {
       return json({ error: 'That project is no longer one you can copy.' }, 403);
@@ -380,7 +339,7 @@ export async function runtimeRegisterUploadAction(args: { request: Request; env:
       name: body.name,
       repo: body.repo,
       copiedFrom: body.copiedFrom ?? null,
-      createdFrom: body.chat ? 'chat' : body.copiedFrom ? 'copy' : body.pushed ? 'push' : 'zip',
+      createdFrom: body.copiedFrom ? 'copy' : body.pushed ? 'push' : 'zip',
     });
     return json({ projectId: body.orgProjectId }, 201);
   });
@@ -436,25 +395,6 @@ export async function runtimeAbandonImportAction(args: { request: Request; env: 
   return json({ removed }, 200);
 }
 
-const nameSchema = z.strictObject({ ...projectFields, name: z.string().trim().min(1).max(80) });
-
-/** `runtime-projects/name`: the agent's title for a project made in a chat, set by the person who made it. */
-export async function runtimeNameProjectAction(args: { request: Request; env: Env }): Promise<Response> {
-  const opened = await openProject(args, nameSchema);
-  if (opened instanceof Response) {
-    return opened;
-  }
-  const { project, body, identity } = opened;
-  const named = await nameChatProject(args.env.DB, {
-    projectId: project.id,
-    actorId: identity.userId,
-    name: body.name,
-  });
-  return named
-    ? json({ name: body.name }, 200)
-    : json({ error: 'Only a project its maker started in a chat is named this way.' }, 409);
-}
-
 const mainPushedSchema = z.strictObject({
   ...projectFields,
   oldCommit: COMMIT.nullable(),
@@ -483,76 +423,6 @@ export async function runtimeMainPushedAction(args: { request: Request; env: Env
     pushedAt: Date.now(),
   });
   return json({ recorded: true }, 200);
-}
-
-/** How the build and deploy of a commit of the project is going: none yet, queued, building, succeeded or failed. */
-export async function runtimeProjectStatusAction(args: { request: Request; env: Env }): Promise<Response> {
-  const opened = await openProject(args, statusSchema);
-  if (opened instanceof Response) {
-    return opened;
-  }
-  return json(await buildStatus(args.env.DB, opened.project.id, opened.body.commit), 200);
-}
-
-/**
- * The project's live site, for the model to read its content: the origins of its live address and its previews, as
- * its publishes recorded them; and for the workspace to show beside the chat, the live one and whether it may be
- * framed. Nothing the workspace says is trusted here: a workspace's own config could name any address.
- */
-export async function runtimeProjectSiteAction(args: { request: Request; env: Env }): Promise<Response> {
-  const opened = await openProject(args, projectSchema);
-  if (opened instanceof Response) {
-    return opened;
-  }
-  const { project } = opened;
-  const previews = (await latestDeployments(args.env.DB, project.id))
-    .filter((deployment) => deployment.kind === 'preview' && deployment.state === 'succeeded' && deployment.url)
-    .map((deployment) => new URL(deployment.url!).origin);
-  const live = project.siteUrl ? [new URL(project.siteUrl).origin] : [];
-  return json(
-    { origins: [...new Set([...live, ...previews])], live: project.siteUrl, frameable: project.siteFrameable },
-    200,
-  );
-}
-
-/**
- * A commit's build and deploy as the runtime's build watch follows it. A deploy a newer commit superseded is
- * `cancelled`; `reason` says why one didn't go live.
- */
-type BuildStatus = {
-  state: 'none' | 'queued' | 'building' | 'succeeded' | 'failed' | 'cancelled';
-  reason?: string;
-  url?: string;
-  previewUrl?: string;
-};
-
-async function buildStatus(db: D1Database, projectId: string, commit: string): Promise<BuildStatus> {
-  const deployment = await deploymentOfCommit(db, { projectId, commit });
-  if (!deployment) {
-    return { state: 'none' };
-  }
-  const state =
-    deployment.state === 'succeeded'
-      ? 'succeeded'
-      : deployment.state === 'failed'
-        ? 'failed'
-        : deployment.state === 'queued'
-          ? 'queued'
-          : deployment.state === 'building' || deployment.state === 'deploying'
-            ? 'building'
-            : deployment.state === 'superseded'
-              ? 'cancelled'
-              : 'none';
-  const status: BuildStatus = { state };
-  if (deployment.reason) {
-    status.reason = deployment.reason;
-  }
-  if (deployment.url && deployment.kind === 'production') {
-    status.url = deployment.url;
-  } else if (deployment.url) {
-    status.previewUrl = deployment.url;
-  }
-  return status;
 }
 
 /**

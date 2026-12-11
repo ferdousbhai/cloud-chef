@@ -4,26 +4,19 @@ import { recordPublication } from './posts.server';
 import {
   addReply,
   closeThread,
-  closeThreadsWentLive,
   deleteComment,
   listCopies,
-  listReplies,
   listThreads,
-  markThreadOnItsWay,
   mentionedUsernames,
-  offerChange,
-  offeredChange,
   openThreadsOfProjects,
   reopenThread,
   setThreadFollowing,
   setThreadLocked,
   setThreadPinned,
   startThread,
-  waitingFixes,
 } from './post-threads.server';
 
 const COMMIT_A = 'a'.repeat(40);
-const COMMIT_B = 'b'.repeat(40);
 const DAY = 24 * 60 * 60_000;
 
 /** Sara's public Recipe Box with a post; Ben and Mira comment; Ben has a public copy of it. */
@@ -153,31 +146,7 @@ describe('threads', () => {
   });
 });
 
-describe('a change going live', () => {
-  it('keeps a thread on its way until a publish with the change, then closes it as changed', async () => {
-    const { database, db, postId } = await seeded();
-    const thread = await startThread(db, { userId: 'ben', postId, body: 'Fix the picker' });
-    await expect(
-      markThreadOnItsWay(db, { userId: 'ben', threadId: thread.id, fixCommit: COMMIT_B }),
-    ).rejects.toMatchObject({ status: 403 });
-    expect(await markThreadOnItsWay(db, { userId: 'sara', threadId: thread.id, fixCommit: COMMIT_B })).toBe(
-      'on_its_way',
-    );
-    expect(await waitingFixes(db, 'recipes')).toEqual([{ threadId: thread.id, fixCommit: COMMIT_B }]);
-    await closeThreadsWentLive(db, { projectId: 'recipes', threadIds: [thread.id], at: 5 });
-    const [closed] = (await listThreads(db, postId, null)).threads;
-    expect(closed).toMatchObject({ state: 'closed', closeReason: 'changed', stateAt: 5 });
-    expect(notificationsOf(database, 'ben')).toEqual([{ kind: 'thread_closed', actor_id: null, detail: 'changed' }]);
-  });
-
-  it('closes at once when the change is already live', async () => {
-    const { db, postId } = await seeded();
-    const thread = await startThread(db, { userId: 'ben', postId, body: 'Fix the picker' });
-    expect(await markThreadOnItsWay(db, { userId: 'sara', threadId: thread.id, fixCommit: COMMIT_A })).toBe('closed');
-  });
-});
-
-describe('copies and offered changes', () => {
+describe('copies', () => {
   it('lists public copies and takes a suggestion only from the copy’s maker', async () => {
     const { database, db, postId } = await seeded();
     expect(await listCopies(db, postId, null)).toEqual([
@@ -203,46 +172,6 @@ describe('copies and offered changes', () => {
       siteUrl: 'https://ben-recipes.example.workers.dev',
     });
     expect(kindsOf(database, 'sara')).toEqual(['change_suggested']);
-  });
-
-  it('offers a change made on the project itself, which only its makers decide on, and updates the open offer', async () => {
-    const { database, db, postId } = await seeded();
-    const first = await offerChange(db, { userId: 'ben', postId, body: 'Printing', commit: 'b'.repeat(40) });
-    expect(first.updated).toBe(false);
-    const [thread] = (await listThreads(db, postId, 'sara')).threads;
-    expect(thread?.suggestion).toEqual({ name: 'Recipe Box', path: null, siteUrl: null, ownChange: true });
-    expect(kindsOf(database, 'sara')).toEqual(['change_suggested']);
-    // Once its preview is built, the thread links it for anyone reading to try.
-    database.exec(
-      `INSERT INTO project_deployments (id, project_id, branch, kind, commit_sha, state, url, created_at, updated_at)
-       VALUES ('d1', 'recipes', 'suggested-1', 'preview', '${'b'.repeat(40)}', 'succeeded',
-         'https://suggested-1-recipes.example.workers.dev', 1, 1)`,
-    );
-    expect((await listThreads(db, postId, 'ben')).threads[0]?.suggestion?.siteUrl).toBe(
-      'https://suggested-1-recipes.example.workers.dev',
-    );
-    // Ben, who offered it, can't decide on it; Sara, who makes the app, can.
-    await expect(offeredChange(db, { threadId: thread!.id, userId: 'ben' })).rejects.toMatchObject({ status: 403 });
-    expect(await offeredChange(db, { threadId: thread!.id, userId: 'sara' })).toMatchObject({
-      number: first.number,
-      projectId: 'recipes',
-      commit: 'b'.repeat(40),
-      offeredBy: 'Ben',
-    });
-    // Offering again gives the open offer the new commit, with the message as a reply.
-    const again = await offerChange(db, { userId: 'ben', postId, body: 'Up to date', commit: 'c'.repeat(40) });
-    expect(again).toEqual({ number: first.number, updated: true });
-    expect((await offeredChange(db, { threadId: thread!.id, userId: 'sara' })).commit).toBe('c'.repeat(40));
-    expect((await listReplies(db, thread!.id)).map((reply) => reply.body)).toEqual(['Up to date']);
-    // Once decided, it isn't accepted again, and a new offer starts a new thread.
-    await closeThread(db, { userId: 'sara', threadId: thread!.id, reason: 'not_planned' });
-    await expect(offeredChange(db, { threadId: thread!.id, userId: 'sara' })).rejects.toMatchObject({ status: 409 });
-    expect((await offerChange(db, { userId: 'ben', postId, body: 'Another', commit: 'd'.repeat(40) })).updated).toBe(
-      false,
-    );
-    // A plain comment offers nothing to accept.
-    const comment = await startThread(db, { userId: 'ben', postId, body: 'Nice' });
-    await expect(offeredChange(db, { threadId: comment.id, userId: 'sara' })).rejects.toMatchObject({ status: 409 });
   });
 });
 

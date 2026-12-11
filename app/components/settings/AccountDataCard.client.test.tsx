@@ -25,7 +25,6 @@ vi.mock('~/lib/auth-client', () => ({
             orgId: 'space-1',
             orgName: 'Ada’s space',
             role: 'admin',
-            draftsAllowed: true,
             hosting: 'own',
             solo: true,
             personal: true,

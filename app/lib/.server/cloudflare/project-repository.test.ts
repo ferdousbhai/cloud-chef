@@ -110,7 +110,7 @@ describe('ProjectRepositories', { timeout: 30_000 }, () => {
     const secondCommit = 'commit' in second ? second.commit : '';
     expect(await artifacts.filesAt('p-1', secondCommit)).toEqual({ 'index.html': '<h1>Hello</h1>', 'run.sh': 'echo' });
 
-    const { files } = await repositories.readFilesAt('p-1', 'main');
+    const { files } = await repositories.readTreeAt('p-1', 'main');
     expect(files.map((file) => [file.path, file.mode])).toEqual([
       ['index.html', '100644'],
       ['run.sh', '100755'],
@@ -246,8 +246,12 @@ describe('ProjectRepositories', { timeout: 30_000 }, () => {
     const to = 'merged' in merged ? merged.merged.to : '';
     expect(await artifacts.head('p-1')).toBe(to);
     expect((await repositories.resolve('p-1', to))?.parents).toEqual([first, second]);
-    const { files } = await repositories.readFilesAt('p-1', to, () => true);
-    const read = Object.fromEntries(files.map((file) => [file.path, new TextDecoder().decode(file.bytes)]));
+    const { files } = await repositories.readTreeAt('p-1', to);
+    const read = Object.fromEntries(
+      await Promise.all(
+        files.map(async (file) => [file.path, new TextDecoder().decode(await repositories.readBlob('p-1', file.oid))]),
+      ),
+    );
     // Main's change to b.txt and its new file, with the suggestion's change to a.txt and its removal of dir/c.txt.
     expect(read).toEqual({ 'a.txt': 'A', 'b.txt': 'B', 'n.txt': 'n' });
   });
