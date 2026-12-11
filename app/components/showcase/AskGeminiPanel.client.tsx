@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   CheckCircledIcon,
+  CheckIcon,
   Cross2Icon,
+  DesktopIcon,
   ExclamationTriangleIcon,
   ExternalLinkIcon,
   MagicWandIcon,
+  MobileIcon,
   RocketIcon,
 } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
@@ -26,8 +29,14 @@ import {
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
+import { classNames } from '~/utils/classNames';
 
 const POLL_MS = 2_500;
+const STARTER_SUGGESTIONS = [
+  'Update the headline and intro',
+  'Refresh the colors and spacing',
+  'Improve the mobile layout',
+] as const;
 
 /**
  * Sara's "Ask Gemini" experience right on her app page:
@@ -56,8 +65,10 @@ export function AskGeminiPanel({
   const [submitting, setSubmitting] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'phone'>('desktop');
   const [edit, setEdit] = useState<ProjectAiEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
 
   // Complete an OpenRouter OAuth PKCE callback if the user just returned from authorizing OpenRouter.
   useEffect(() => {
@@ -187,6 +198,13 @@ export function AskGeminiPanel({
     }
   };
 
+  const handlePromptKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && prompt.trim() && !submitting) {
+      event.preventDefault();
+      void sendEdit(prompt);
+    }
+  };
+
   return (
     <section
       className="showcase-card mb-5 grid gap-4 border-(--cc-accent)/40 p-4 sm:p-5"
@@ -222,8 +240,7 @@ export function AskGeminiPanel({
       {!connection ? (
         <div className="grid gap-3 text-sm">
           <p className="text-content-secondary">
-            Connect your own Gemini 4 Neon account to describe changes in plain English and preview them before going
-            live.
+            Connect Gemini 4 Neon to describe changes in plain English and preview them before going live.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" loading={connectingPkce} onClick={() => void connectOpenRouter()}>
@@ -262,19 +279,18 @@ export function AskGeminiPanel({
             </form>
           ) : null}
           <p className="text-xs text-content-tertiary">
-            Your key stays only in this browser — CloudChef never saves it on our servers.
+            OpenRouter lets you sign in with Google in one click — no API key to copy. Saved only in this browser, never
+            on CloudChef’s servers.
           </p>
         </div>
       ) : polling && edit ? (
-        <div className="grid gap-2 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-4 text-sm">
+        <div className="grid gap-3 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-4 text-sm">
+          <EditProgressSteps state={edit.state} />
           <p className="flex items-center gap-2 font-medium text-content-primary" role="status">
             <Spinner />
             {edit.stepLabel}
           </p>
-          <p className="text-xs text-content-secondary">
-            Gemini is testing your change safely in a preview — your live site won’t change until you click Publish
-            live.
-          </p>
+          <p className="text-xs text-content-secondary">Your live site stays untouched until you publish.</p>
         </div>
       ) : edit?.state === 'ready' ? (
         <div className="grid gap-3 text-sm">
@@ -295,22 +311,68 @@ export function AskGeminiPanel({
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-content-secondary">Live preview (only you see this)</span>
-                <a
-                  href={edit.previewUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-content-link hover:underline"
-                >
-                  Open preview
-                  <ExternalLinkIcon className="size-3" aria-hidden />
-                </a>
+                <div className="flex items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Preview size"
+                    className="inline-flex rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-0.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={previewViewport === 'desktop'}
+                      onClick={() => setPreviewViewport('desktop')}
+                      className={classNames(
+                        'inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors',
+                        previewViewport === 'desktop'
+                          ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                          : 'text-content-secondary hover:text-content-primary',
+                      )}
+                    >
+                      <DesktopIcon className="size-3" aria-hidden />
+                      Desktop
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={previewViewport === 'phone'}
+                      onClick={() => setPreviewViewport('phone')}
+                      className={classNames(
+                        'inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors',
+                        previewViewport === 'phone'
+                          ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                          : 'text-content-secondary hover:text-content-primary',
+                      )}
+                    >
+                      <MobileIcon className="size-3" aria-hidden />
+                      Phone
+                    </button>
+                  </div>
+                  <a
+                    href={edit.previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-content-link hover:underline"
+                  >
+                    Open preview
+                    <ExternalLinkIcon className="size-3" aria-hidden />
+                  </a>
+                </div>
               </div>
-              <div className="h-[min(52dvh,420px)] overflow-hidden rounded-lg border border-bolt-elements-borderColor bg-white">
+              <div
+                className={classNames(
+                  'flex h-[min(56dvh,460px)] justify-center overflow-hidden rounded-lg border border-bolt-elements-borderColor',
+                  previewViewport === 'phone' ? 'bg-bolt-elements-background-depth-2 p-2' : 'bg-white',
+                )}
+              >
                 <iframe
                   src={edit.previewUrl}
                   title={`Preview of ${projectName}`}
                   sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-                  className="size-full border-0"
+                  className={classNames(
+                    'h-full border-0 bg-white transition-[width] duration-200',
+                    previewViewport === 'phone'
+                      ? 'w-[390px] max-w-full rounded-md border border-bolt-elements-borderColor shadow-sm'
+                      : 'w-full',
+                  )}
                 />
               </div>
             </div>
@@ -395,6 +457,7 @@ export function AskGeminiPanel({
             </div>
           ) : null}
           <textarea
+            ref={promptRef}
             rows={3}
             maxLength={4_000}
             aria-label="Describe the change you want Gemini to make"
@@ -402,11 +465,29 @@ export function AskGeminiPanel({
             value={prompt}
             disabled={submitting}
             onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={handlePromptKeyDown}
             className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden"
           />
+          {!prompt ? (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Example requests">
+              {STARTER_SUGGESTIONS.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => {
+                    setPrompt(suggestion);
+                    promptRef.current?.focus();
+                  }}
+                  className="rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 py-1 text-xs text-content-secondary transition-colors hover:border-content-secondary hover:text-content-primary"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-content-tertiary">
-              Using {aiProviderLabel(connection.provider)} · preview first, nothing goes live until you approve
+              {aiProviderLabel(connection.provider)} · ⌘/Ctrl+Enter to send
             </span>
             <Button
               type="submit"
@@ -428,5 +509,45 @@ export function AskGeminiPanel({
         </p>
       ) : null}
     </section>
+  );
+}
+
+function EditProgressSteps({ state }: { state: ProjectAiEdit['state'] }) {
+  const stepIndex = state === 'building_preview' ? 1 : 0;
+  const steps = ['Editing app', 'Building preview', 'Preview ready'] as const;
+  return (
+    <ol className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Edit progress">
+      {steps.map((label, index) => {
+        const done = index < stepIndex;
+        const active = index === stepIndex;
+        return (
+          <li
+            key={label}
+            className={classNames(
+              'inline-flex items-center gap-1.5',
+              active
+                ? 'font-medium text-content-primary'
+                : done
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-content-tertiary',
+            )}
+          >
+            <span
+              className={classNames(
+                'inline-flex size-4 items-center justify-center rounded-full text-[10px] font-semibold',
+                done
+                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                  : active
+                    ? 'bg-(--cc-accent) text-(--cc-accent-ink)'
+                    : 'bg-bolt-elements-background-depth-1 text-content-tertiary ring-1 ring-bolt-elements-borderColor',
+              )}
+            >
+              {done ? <CheckIcon className="size-2.5" aria-hidden /> : index + 1}
+            </span>
+            <span>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

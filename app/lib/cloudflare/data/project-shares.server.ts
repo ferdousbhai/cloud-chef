@@ -405,6 +405,8 @@ type InvitationRow = {
   role: ProjectRole;
   invited_by: string;
   project_name: string;
+  project_slug: string | null;
+  owner_username: string | null;
   inviter_name: string | null;
 };
 
@@ -417,7 +419,9 @@ async function validInvitations(
   const { results } = await db
     .prepare(
       `SELECT invitations.id, invitations.project_id, invitations.email, invitations.role, invitations.invited_by,
-         projects.connection_id, projects.name AS project_name, inviter.name AS inviter_name
+         projects.connection_id, projects.name AS project_name, projects.slug AS project_slug,
+         (SELECT username FROM "user" WHERE id = projects.created_by) AS owner_username,
+         inviter.name AS inviter_name
        FROM project_invitations AS invitations
        JOIN org_projects AS projects ON projects.id = invitations.project_id
        JOIN "user" AS inviter ON inviter.id = invitations.invited_by
@@ -441,7 +445,7 @@ async function validInvitation(db: D1Database, by: { tokenHash: string }, now: n
 export async function acceptInvitation(
   db: D1Database,
   args: { token: string; userId: string; now?: number },
-): Promise<{ projectId: string; connectionId: string }> {
+): Promise<{ projectId: string; connectionId: string; fullName: string | null; role: ProjectRole }> {
   const now = args.now ?? Date.now();
   const invitation = await validInvitation(db, { tokenHash: await sha256Hex(args.token) }, now);
   if (!invitation) {
@@ -462,7 +466,16 @@ export async function acceptInvitation(
     throw new ProjectShareError('Confirm your email address to open this invitation.', 403, 'email_unproven');
   }
   await take(db, invitation, args.userId, now);
-  return { projectId: invitation.project_id, connectionId: invitation.connection_id };
+  const fullName =
+    invitation.owner_username && invitation.project_slug
+      ? `${invitation.owner_username}/${invitation.project_slug}`
+      : null;
+  return {
+    projectId: invitation.project_id,
+    connectionId: invitation.connection_id,
+    fullName,
+    role: invitation.role,
+  };
 }
 
 /**

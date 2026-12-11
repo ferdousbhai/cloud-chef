@@ -11,12 +11,14 @@ import {
   ImageIcon,
   LockClosedIcon,
   LockOpen1Icon,
+  MagicWandIcon,
   PersonIcon,
   PlusIcon,
   TrashIcon,
   UploadIcon,
 } from '@radix-ui/react-icons';
 import { Button, buttonClassNames } from '@ui/Button';
+import { LinkButton } from '~/components/ui/LinkButton';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Menu, MenuItem } from '@ui/Menu';
 import { authClient } from '~/lib/auth-client';
@@ -96,7 +98,7 @@ export function ProjectsHome() {
   const addProject = canImport ? <AddProjectMenu onDialog={setDialog} /> : null;
 
   return (
-    <div className="mx-auto mt-8 grid w-full max-w-6xl gap-10 pb-10">
+    <div className="mx-auto mt-1 grid w-full max-w-6xl gap-10 pb-10">
       {context ? (
         team ? (
           <TeamProjects
@@ -111,7 +113,7 @@ export function ProjectsHome() {
           <OwnProjects action={addProject} reauthorization={reauthorize ? 'prompt' : null} onDialog={setDialog} />
         )
       ) : null}
-      <SharedWithYou onDialog={setDialog} />
+      <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
       {dialog?.kind === 'history' ? (
         <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
       ) : null}
@@ -550,14 +552,26 @@ function ConnectionProjectCard({
           };
 
   const primary = project.fullName ? (
-    <a
-      href={`/${project.fullName}`}
-      className={buttonClassNames({ variant: 'primary', size: 'xs' })}
-      aria-label={`Open ${project.name}`}
-    >
-      <EyeOpenIcon />
-      Open
-    </a>
+    <>
+      <a
+        href={`/${project.fullName}`}
+        className={buttonClassNames({ variant: 'primary', size: 'xs' })}
+        aria-label={`Open ${project.name}`}
+      >
+        <EyeOpenIcon />
+        Open
+      </a>
+      {canEdit ? (
+        <a
+          href={`/${project.fullName}?ask=1`}
+          className={buttonClassNames({ variant: 'neutral', size: 'xs' })}
+          aria-label={`Ask Gemini to edit ${project.name}`}
+          title="Ask Gemini to edit"
+        >
+          <MagicWandIcon />
+        </a>
+      ) : null}
+    </>
   ) : (
     <Button
       size="xs"
@@ -572,6 +586,7 @@ function ConnectionProjectCard({
   return (
     <ProjectCard
       title={project.name}
+      href={project.fullName ? `/${project.fullName}` : null}
       updatedAt={project.lastChange?.at ?? project.createdAt ?? null}
       updatedBy={project.lastChange?.by ?? null}
       siteUrl={project.siteUrl ?? null}
@@ -700,16 +715,38 @@ function TeamProjects({
   );
 }
 
-function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void }) {
+function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog: (dialog: OpenDialog) => void }) {
   const othersOn = useOthersOn();
   const [shared, setShared] = useState<SharedWithMe | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    loadSharedWithMe(controller.signal).then(setShared, () => undefined);
+    loadSharedWithMe(controller.signal).then(setShared, () => {
+      if (!controller.signal.aborted) {
+        setShared({ projects: [] });
+      }
+    });
     return () => controller.abort();
   }, []);
-  if (!shared || shared.projects.length === 0) {
-    return null;
+  if (!shared) {
+    return hasContext ? null : <ProjectCardSkeletons count={3} />;
+  }
+  if (shared.projects.length === 0) {
+    if (hasContext) {
+      return null;
+    }
+    return (
+      <section className="showcase-card grid max-w-lg gap-3 p-5 text-sm">
+        <h2 className="font-semibold text-content-primary">No apps yet</h2>
+        <p className="text-content-secondary">
+          Connect your Cloudflare account to ship your own app, or open an invite link someone shared with you.
+        </p>
+        <div>
+          <LinkButton to="/sign-in" variant="primary" size="xs">
+            Connect Cloudflare
+          </LinkButton>
+        </div>
+      </section>
+    );
   }
   return (
     <section aria-labelledby="shared-with-you" className="grid gap-4">
@@ -720,14 +757,25 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
         {shared.projects.map((project) => {
           const canEdit = project.role === 'edit';
           const primary = project.fullName ? (
-            <a
-              href={`/${project.fullName}`}
-              className={buttonClassNames({ variant: 'primary', size: 'xs' })}
-              aria-label={`Open ${project.name}`}
-            >
-              <EyeOpenIcon />
-              Open
-            </a>
+            canEdit ? (
+              <a
+                href={`/${project.fullName}?ask=1`}
+                className={buttonClassNames({ variant: 'primary', size: 'xs' })}
+                aria-label={`Ask Gemini to edit ${project.name}`}
+              >
+                <MagicWandIcon />
+                Ask Gemini
+              </a>
+            ) : (
+              <a
+                href={`/${project.fullName}`}
+                className={buttonClassNames({ variant: 'primary', size: 'xs' })}
+                aria-label={`Open ${project.name}`}
+              >
+                <EyeOpenIcon />
+                Open
+              </a>
+            )
           ) : (
             <Button
               size="xs"
@@ -742,6 +790,7 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
             <ProjectCard
               key={project.id}
               title={project.name}
+              href={project.fullName ? `/${project.fullName}` : null}
               updatedAt={null}
               updatedBy={null}
               siteUrl={project.siteUrl ?? null}
@@ -752,6 +801,12 @@ function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void })
               primary={primary}
               menuItems={
                 <>
+                  {project.fullName && canEdit ? (
+                    <MenuItem action={() => window.location.assign(`/${project.fullName}`)}>
+                      <EyeOpenIcon />
+                      Open app page
+                    </MenuItem>
+                  ) : null}
                   <MenuItem action={() => onDialog({ kind: 'history', projectId: project.id, name: project.name })}>
                     <CounterClockwiseClockIcon />
                     History

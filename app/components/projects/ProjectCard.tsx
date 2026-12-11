@@ -33,6 +33,7 @@ export function deployInProgress(state: ProjectDeploymentState | null | undefine
 /** One project on the projects home: what it looks like live, when it last changed, and what can be done. */
 export function ProjectCard({
   title,
+  href = null,
   updatedAt,
   updatedBy = null,
   siteUrl,
@@ -49,6 +50,8 @@ export function ProjectCard({
   menuItems,
 }: {
   title: string;
+  /** Optional direct link to the project page when clicking the thumbnail or title. */
+  href?: string | null;
   updatedAt: string | null;
   updatedBy?: string | null;
   siteUrl: string | null;
@@ -66,26 +69,35 @@ export function ProjectCard({
   menuItems: ReactNode;
 }) {
   const publishing = deploy !== undefined && deployInProgress(deploy.state);
+  const thumbnail = (
+    <ProjectThumbnail
+      title={title}
+      siteUrl={siteUrl}
+      screenshotUrl={screenshotUrl}
+      placeholder={
+        publishing ? (
+          <div
+            role="status"
+            className="flex aspect-16/10 items-center justify-center gap-2 bg-bolt-elements-background-depth-2 text-xs text-content-secondary"
+          >
+            <Spinner />
+            <PublishProgress deploy={deploy} />
+          </div>
+        ) : undefined
+      }
+      unpublished={deploy?.state === 'not_deployable' ? 'Code only' : 'Not published yet'}
+    />
+  );
   return (
     <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 shadow-xs">
       <div className="relative">
-        <ProjectThumbnail
-          title={title}
-          siteUrl={siteUrl}
-          screenshotUrl={screenshotUrl}
-          placeholder={
-            publishing ? (
-              <div
-                role="status"
-                className="flex aspect-16/10 items-center justify-center gap-2 bg-bolt-elements-background-depth-2 text-xs text-content-secondary"
-              >
-                <Spinner />
-                <PublishProgress deploy={deploy} />
-              </div>
-            ) : undefined
-          }
-          unpublished={deploy?.state === 'not_deployable' ? 'Code only' : 'Not published yet'}
-        />
+        {href ? (
+          <a href={href} className="block no-underline" tabIndex={-1}>
+            {thumbnail}
+          </a>
+        ) : (
+          thumbnail
+        )}
         {siteUrl && publishing ? (
           <span
             role="status"
@@ -100,7 +112,13 @@ export function ProjectCard({
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="truncate font-medium text-content-primary" title={title}>
-              {title}
+              {href ? (
+                <a href={href} className="text-inherit no-underline hover:underline">
+                  {title}
+                </a>
+              ) : (
+                title
+              )}
             </h3>
             {isPublic ? <PublicBadge /> : null}
             <ProjectPeople project={title} people={people} onManage={onPeople} />

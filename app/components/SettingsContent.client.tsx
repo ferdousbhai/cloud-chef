@@ -109,7 +109,7 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
           <BrandLink />
           <LinkButton to="/" variant="neutral" size="sm" icon={<ArrowLeftIcon aria-hidden />}>
             <span className="sm:hidden">Home</span>
-            <span className="hidden sm:inline">Back to projects</span>
+            <span className="hidden sm:inline">Back to home</span>
           </LinkButton>
         </nav>
 

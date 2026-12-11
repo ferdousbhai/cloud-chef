@@ -416,7 +416,7 @@ describe('an invitation by email', () => {
       });
     const taken = await accept();
     expect(taken.status).toBe(200);
-    expect(await taken.json()).toEqual({ projectId: RECIPES });
+    expect(await taken.json()).toEqual({ projectId: RECIPES, fullName: 'ada/recipe-box', role: 'edit' });
     expect(await findAccessibleProject(db, RECIPES, sara.id)).toMatchObject({ role: 'edit' });
     // She has no Cloudflare account, and needs none: her session works in Ada's, where the project is.
     const session = await getAuthSession(env, new Request(`${ORIGIN}/`, { headers: { cookie } }));

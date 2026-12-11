@@ -13,6 +13,7 @@ export function PostActions({
   onComment,
   onCopy,
   onCopies,
+  showOpenSite = true,
 }: {
   post: PostView;
   /** Opens or focuses the comments. */
@@ -20,6 +21,8 @@ export function PostActions({
   onCopy: () => void;
   /** Lists the post's copies, where its page can. */
   onCopies?: () => void;
+  /** Shows the accent "Open site" pill on the right when no header button already provides it. */
+  showOpenSite?: boolean;
 }) {
   const { liked, likeCount, toggleLike } = useShowcaseViewer();
   const isLiked = liked(post.id);
@@ -53,15 +56,17 @@ export function PostActions({
         >
           <CopyIcon className="size-6" />
         </button>
-        <a
-          href={post.siteUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-(--cc-accent) px-3.5 text-sm font-semibold text-(--cc-accent-ink) no-underline hover:opacity-90"
-        >
-          Open site
-          <ExternalLinkIcon aria-hidden />
-        </a>
+        {showOpenSite ? (
+          <a
+            href={post.siteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-(--cc-accent) px-3.5 text-sm font-semibold text-(--cc-accent-ink) no-underline hover:opacity-90"
+          >
+            Open site
+            <ExternalLinkIcon aria-hidden />
+          </a>
+        ) : null}
       </div>
       <p className="text-sm font-semibold text-content-primary tabular-nums">
         {countLabel(likes, 'like')}

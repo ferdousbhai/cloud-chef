@@ -37,8 +37,16 @@ export function Header() {
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">
-        <Button variant="primary" size="xs" icon={<PlusIcon />} onClick={() => setShowShip(true)}>
-          Ship an app
+        <Button
+          variant="primary"
+          size="xs"
+          icon={<PlusIcon />}
+          aria-label="Ship an app"
+          onClick={() => setShowShip(true)}
+        >
+          <span>
+            Ship<span className="hidden sm:inline"> an app</span>
+          </span>
         </Button>
         {SignedInHeaderControls && session ? (
           <Suspense fallback={null}>

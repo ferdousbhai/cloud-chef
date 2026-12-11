@@ -195,45 +195,44 @@ export function VisualFeed({
           </div>
           {followsAnyone ? <FeedScopeToggle following={following} onChange={chooseFollowing} /> : null}
         </div>
-      ) : followsAnyone ? (
-        <div className="flex items-center justify-end">
-          <FeedScopeToggle following={following} onChange={chooseFollowing} />
-        </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <form className="relative flex min-w-[220px] flex-1 max-w-md items-center gap-1.5" onSubmit={submitSearch}>
-          <MagnifyingGlassIcon
-            className="pointer-events-none absolute left-2.5 size-4 text-content-tertiary"
-            aria-hidden
-          />
-          <TextInput
-            type="search"
-            aria-label="Search apps"
-            placeholder="Search apps, creators, or #tags…"
-            value={searchInput}
-            onChange={(event) => {
-              const nextValue = event.target.value;
-              setSearchInput(nextValue);
-              if (nextValue === '' && activeQuery !== '') {
-                setActiveQuery('');
-                updateUrl('', activeTag);
-                fetchFiltered(following, '', activeTag);
-              }
-            }}
-            className="pl-8 text-xs"
-          />
-          {searchInput.trim() !== activeQuery ? (
-            <Button type="submit" size="xs" variant="neutral">
-              Search
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
+          <form className="relative flex min-w-[220px] flex-1 max-w-md items-center gap-1.5" onSubmit={submitSearch}>
+            <MagnifyingGlassIcon
+              className="pointer-events-none absolute left-2.5 size-4 text-content-tertiary"
+              aria-hidden
+            />
+            <TextInput
+              type="search"
+              aria-label="Search apps"
+              placeholder="Search apps, creators, or #tags…"
+              value={searchInput}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setSearchInput(nextValue);
+                if (nextValue === '' && activeQuery !== '') {
+                  setActiveQuery('');
+                  updateUrl('', activeTag);
+                  fetchFiltered(following, '', activeTag);
+                }
+              }}
+              className="pl-8 text-xs"
+            />
+            {searchInput.trim() !== activeQuery ? (
+              <Button type="submit" size="xs" variant="neutral">
+                Search
+              </Button>
+            ) : null}
+          </form>
+          {hasFilters ? (
+            <Button size="xs" variant="subtle" icon={<Cross2Icon />} onClick={clearFilters}>
+              Clear
             </Button>
           ) : null}
-        </form>
-        {hasFilters ? (
-          <Button size="xs" variant="subtle" icon={<Cross2Icon />} onClick={clearFilters}>
-            Clear
-          </Button>
-        ) : null}
+        </div>
+        {!heading && followsAnyone ? <FeedScopeToggle following={following} onChange={chooseFollowing} /> : null}
       </div>
 
       {shownTags.length > 0 ? (

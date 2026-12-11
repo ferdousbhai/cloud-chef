@@ -55,7 +55,7 @@ export function Homepage({ initialFeed }: { initialFeed: ExplorePageData }) {
     <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
       <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-6 pb-12">
         {!signedIn ? (
-          <section className="cloudchef-home-copy grid max-w-2xl gap-3 py-4 sm:py-6" aria-labelledby="home-heading">
+          <section className="cloudchef-home-copy grid gap-3 pt-2 pb-1 sm:pt-4" aria-labelledby="home-heading">
             <HomeHeroCopy headingId="home-heading" pitch />
             {!isPending ? (
               <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -69,16 +69,11 @@ export function Homepage({ initialFeed }: { initialFeed: ExplorePageData }) {
             ) : null}
           </section>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bolt-elements-borderColor pb-3 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bolt-elements-borderColor pb-3 pt-1">
             <div role="tablist" aria-label="Home view" className="flex items-center gap-1">
               <HomeTabButton active={view === 'feed'} label="Feed" onClick={() => selectView('feed')} />
               <HomeTabButton active={view === 'apps'} label="My apps" onClick={() => selectView('apps')} />
             </div>
-            {!session?.context ? (
-              <LinkButton to="/sign-in" variant="neutral" size="xs">
-                Connect Cloudflare to ship
-              </LinkButton>
-            ) : null}
           </div>
         )}
 

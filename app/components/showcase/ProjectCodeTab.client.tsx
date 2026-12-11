@@ -197,8 +197,8 @@ export function ProjectCodeTab({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <Button size="xs" variant="neutral" onClick={onClone}>
-            Clone
+          <Button size="xs" variant="neutral" icon={<CodeIcon />} onClick={onClone}>
+            Open in AI / Git
           </Button>
           {tree?.commit ? (
             <Button

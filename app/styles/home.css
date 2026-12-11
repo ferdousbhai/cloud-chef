@@ -58,13 +58,7 @@ html.light {
 .cloudchef-home-copy {
   width: 100%;
   max-width: 760px;
-  margin: 4vh auto 0;
-}
-
-.cloudchef-home-hero {
-  display: grid;
-  gap: 20px;
-  align-items: center;
+  margin: 0;
 }
 
 .cloudchef-home-title {
@@ -83,71 +77,6 @@ html.light {
   font-size: 16px;
   line-height: 24px;
   text-wrap: pretty;
-}
-
-.cloudchef-home-composer-stack {
-  max-width: 760px;
-  margin-top: 12px;
-}
-
-/* A team member limited to team projects gets a line where the prompt box would be, starting where its top was. */
-.cloudchef-home-composer-stack[role='status'] > .app-page-lede {
-  margin-top: 0;
-}
-
-/* The toolbar keeps the send button's height before the model chip arrives, so the box never changes size. */
-.cloudchef-message-input__toolbar {
-  min-height: 40px;
-}
-
-.cloudchef-message-input--home .cloudchef-message-input__toolbar {
-  min-height: 44px;
-}
-
-/* Keep the prompt surface separate from its lightweight connection footnote. */
-.cloudchef-message-input--home {
-  position: relative;
-  isolation: isolate;
-  border: 1px solid color-mix(in srgb, var(--cloudchef-home-accent) 30%, var(--cloudchef-home-border));
-  border-radius: var(--cc-radius);
-  overflow: hidden;
-  background: var(--cloudchef-home-surface);
-  box-shadow: var(--cc-shadow-raised);
-}
-
-.cloudchef-message-input--home .cloudchef-message-input__surface {
-  background: transparent;
-}
-
-.cloudchef-message-input--home .cloudchef-message-input__editor {
-  border-color: var(--cloudchef-home-border);
-  border-radius: var(--cc-radius-sm);
-  background: var(--cloudchef-home-input);
-}
-
-.cloudchef-message-input--home .cloudchef-message-input__editor:focus-within {
-  border-color: var(--cloudchef-home-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cloudchef-home-accent) 24%, transparent);
-}
-
-.cloudchef-message-input--home textarea {
-  color: var(--cloudchef-home-ink);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.cloudchef-message-input--home textarea::placeholder {
-  color: var(--cloudchef-home-soft);
-}
-
-.cloudchef-message-input--home .cloudchef-message-input__send {
-  min-height: 36px;
-  min-width: 36px;
-  margin-left: 0;
-  border-radius: var(--cc-radius-sm);
-  background: var(--cc-accent);
-  color: var(--cc-accent-ink);
-  box-shadow: var(--cc-shadow-raised);
 }
 
 @media (max-width: 720px) {
@@ -194,10 +123,6 @@ html.light {
   text-decoration: underline;
   text-decoration-color: var(--cc-border-transparent);
   text-underline-offset: 3px;
-}
-
-.cloudchef-prompt-scroll {
-  scrollbar-color: var(--color-macosScrollbar-thumb) transparent;
 }
 
 .cloudchef-connect-note a:hover {

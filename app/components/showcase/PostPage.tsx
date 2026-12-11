@@ -131,13 +131,28 @@ function ProjectPageContent({
   const [canEditFromAddress, setCanEditFromAddress] = useState(initialProject.canEdit === true);
   const [gone, setGone] = useState(false);
   const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(initialPost !== null));
-  const [showAskGemini, setShowAskGemini] = useState(() =>
-    'window' in globalThis ? new URLSearchParams(window.location.search).get('ai_callback') === 'openrouter' : false,
-  );
+  const [showAskGemini, setShowAskGemini] = useState(() => {
+    if (!('window' in globalThis)) {
+      return false;
+    }
+    const params = new URLSearchParams(window.location.search);
+    return params.get('ask') === '1' || params.get('ai_callback') === 'openrouter';
+  });
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [sharedLink, setSharedLink] = useState(false);
   const commentBox = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!('window' in globalThis)) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('ask')) {
+      url.searchParams.delete('ask');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, []);
 
   const owner = post?.author.username ?? initialProject.owner;
   const projectName = post?.title ?? initialProject.name;
@@ -228,7 +243,10 @@ function ProjectPageContent({
               <span className="text-content-tertiary">/</span>
               <h1 className="truncate font-semibold text-content-primary">{projectName}</h1>
               {!isPublic ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary"
+                  title="Only people with access to this app can see it"
+                >
                   <LockClosedIcon className="size-3" aria-hidden />
                   Private
                 </span>
@@ -258,9 +276,14 @@ function ProjectPageContent({
               size="xs"
               variant="primary"
               icon={<MagicWandIcon />}
+              aria-expanded={showAskGemini}
               onClick={() => setShowAskGemini((open) => !open)}
             >
               Ask Gemini
+            </Button>
+          ) : isPublic || canManage ? (
+            <Button size="xs" variant="primary" icon={<CopyIcon />} onClick={copy.start}>
+              Remix
             </Button>
           ) : null}
           {siteUrl ? (
@@ -273,14 +296,6 @@ function ProjectPageContent({
               Open site
               <ExternalLinkIcon className="size-3.5" aria-hidden />
             </a>
-          ) : null}
-          <Button size="xs" variant="neutral" onClick={() => setShowOpenAi(true)}>
-            Open in AI
-          </Button>
-          {isPublic || canManage ? (
-            <Button size="xs" variant={canEdit ? 'neutral' : 'primary'} icon={<CopyIcon />} onClick={copy.start}>
-              Remix
-            </Button>
           ) : null}
           <Button
             size="xs"
@@ -296,6 +311,8 @@ function ProjectPageContent({
               onCaption={(caption) => setPost((current) => (current ? { ...current, caption } : current))}
               onGone={() => setGone(true)}
               onReelRemoved={() => setPost((current) => (current ? { ...current, reel: null } : current))}
+              onOpenInAi={() => setShowOpenAi(true)}
+              onRemix={canEdit && (isPublic || canManage) ? copy.start : undefined}
               isPrivate={!isPublic}
             />
           ) : null}
@@ -360,7 +377,6 @@ function ProjectPageContent({
         <PostSocialTabs
           post={post}
           fullName={fullName}
-          isPrivate={!isPublic}
           activeTab={effectiveTab}
           commentBox={commentBox}
           showCopies={showCopies}
@@ -452,7 +468,6 @@ function ProjectPageContent({
 function PostSocialTabs({
   post,
   fullName,
-  isPrivate,
   activeTab,
   commentBox,
   showCopies,
@@ -464,7 +479,6 @@ function PostSocialTabs({
 }: {
   post: PostView;
   fullName: string | null;
-  isPrivate: boolean;
   activeTab: 'app' | 'comments';
   commentBox: React.RefObject<HTMLTextAreaElement | null>;
   showCopies: boolean;
@@ -483,7 +497,6 @@ function PostSocialTabs({
         <PostOverviewSection
           post={post}
           fullName={fullName}
-          isPrivate={isPrivate}
           comments={comments}
           inlineCommentBox={inlineBox}
           onFocusInlineComment={() => inlineBox.current?.focus()}
@@ -573,7 +586,6 @@ function TabLoading({ label }: { label: string }) {
 function PostOverviewSection({
   post,
   fullName,
-  isPrivate,
   comments,
   inlineCommentBox,
   onFocusInlineComment,
@@ -583,7 +595,6 @@ function PostOverviewSection({
 }: {
   post: PostView;
   fullName: string | null;
-  isPrivate: boolean;
   comments: ThreadsState;
   inlineCommentBox: React.RefObject<HTMLTextAreaElement | null>;
   onFocusInlineComment: () => void;
@@ -603,17 +614,17 @@ function PostOverviewSection({
         </div>
         <div className="grid gap-2.5 border-t border-bolt-elements-borderColor px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <PostActions post={post} onComment={onFocusInlineComment} onCopy={onCopy} onCopies={onCopies} />
+            <PostActions
+              post={post}
+              showOpenSite={false}
+              onComment={onFocusInlineComment}
+              onCopy={onCopy}
+              onCopies={onCopies}
+            />
             <p className="text-xs text-content-tertiary">
               {post.updated ? 'Updated' : 'Posted'} {/^\d/.test(when) ? `${when} ago` : when}
             </p>
           </div>
-          {isPrivate ? (
-            <p className="flex items-center gap-1.5 text-xs text-content-secondary">
-              <LockClosedIcon aria-hidden />
-              Private: only people with access to this app see this page.
-            </p>
-          ) : null}
           {post.caption ? <Caption username={post.author.username} text={post.caption} folded={false} /> : null}
         </div>
 
@@ -713,7 +724,7 @@ function UnpublishedOverview({
           {copied ? 'Copied prompt' : 'Copy prompt for AI'}
         </Button>
         <Button size="xs" variant="neutral" onClick={onOpenInAi}>
-          Open in AI
+          Open in local AI / Git
         </Button>
         <Button size="xs" variant="neutral" onClick={onOpenCode}>
           Browse code

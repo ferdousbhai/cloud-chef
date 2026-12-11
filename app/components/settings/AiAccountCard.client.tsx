@@ -71,8 +71,8 @@ export function AiAccountCard() {
         </h2>
       </div>
       <p className="text-xs text-content-secondary">
-        Connect your own AI account to edit your apps directly from CloudChef with live previews. Your key stays only in
-        this browser — CloudChef never saves it on our servers.
+        Connect Gemini 4 Neon to edit apps from CloudChef with live previews. OpenRouter lets you sign in with Google in
+        one click; saved only in this browser, never on CloudChef’s servers.
       </p>
 
       {connection ? (

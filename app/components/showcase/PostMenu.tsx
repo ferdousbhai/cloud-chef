@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import {
+  CodeIcon,
+  CopyIcon,
   DotsHorizontalIcon,
   ExclamationTriangleIcon,
   EyeNoneIcon,
@@ -30,6 +32,8 @@ export function PostMenu({
   onCaption,
   onGone,
   onReelRemoved,
+  onOpenInAi,
+  onRemix,
   isPrivate = false,
 }: {
   post: PostView;
@@ -40,6 +44,10 @@ export function PostMenu({
   onGone: () => void;
   /** Its clip was taken off; the post stays. */
   onReelRemoved?: () => void;
+  /** Opens local AI / Git clone instructions. */
+  onOpenInAi?: () => void;
+  /** Starts remixing this app when Remix is tucked into the menu. */
+  onRemix?: () => void;
 }) {
   const { manages } = useShowcaseViewer();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -100,6 +108,18 @@ export function PostMenu({
             )}
             <MenuSeparator />
           </>
+        ) : null}
+        {onOpenInAi ? (
+          <MenuItem action={onOpenInAi}>
+            <CodeIcon />
+            Open in local AI / Git
+          </MenuItem>
+        ) : null}
+        {onRemix ? (
+          <MenuItem action={onRemix}>
+            <CopyIcon />
+            Remix this app
+          </MenuItem>
         ) : null}
         <MenuItem action={copyLink}>
           <Link2Icon />

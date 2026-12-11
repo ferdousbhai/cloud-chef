@@ -115,7 +115,7 @@ function HomepageLoadingFallback({ initialFeed }: { initialFeed: ExplorePageData
   return (
     <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
       <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-6 pb-12">
-        <section className="cloudchef-home-copy grid max-w-2xl gap-3 py-4 sm:py-6" aria-labelledby="loading-intro">
+        <section className="cloudchef-home-copy grid gap-3 pt-2 pb-1 sm:pt-4" aria-labelledby="loading-intro">
           <HomeHeroCopy headingId="loading-intro" pitch />
         </section>
         {initialFeed.posts.length > 0 ? <PostGrid posts={initialFeed.posts} showAuthor /> : null}

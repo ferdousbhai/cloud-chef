@@ -64,8 +64,21 @@ function Shared() {
     setBusy(true);
     setError(null);
     try {
-      await postJson('/api/project-invitations/accept', { token }, z.object({ projectId: z.string() }));
-      window.location.assign('/');
+      const accepted = await postJson(
+        '/api/project-invitations/accept',
+        { token },
+        z.object({
+          projectId: z.string(),
+          fullName: z.nullable(z.string()),
+          role: z.enum(['view', 'edit']),
+        }),
+      );
+      const destination = accepted.fullName
+        ? accepted.role === 'edit'
+          ? `/${accepted.fullName}?ask=1`
+          : `/${accepted.fullName}`
+        : '/?view=apps';
+      window.location.assign(destination);
       return;
     } catch (refusal) {
       setNeedsProof(refusal instanceof RequestError && refusal.code === 'email_unproven');
@@ -105,8 +118,8 @@ function Shared() {
   }
   const can =
     invited.role === 'edit'
-      ? 'You can change it and put your changes live on its site.'
-      : 'You can look through it, see its history and download it.';
+      ? 'You can edit it with Gemini and publish your changes live.'
+      : 'You can inspect it, see its history, and download it.';
   const title = `${invited.inviterName} shared ${invited.projectName} with you`;
   if (!session) {
     return (

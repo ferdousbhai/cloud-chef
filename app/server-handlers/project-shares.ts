@@ -88,12 +88,17 @@ export function addProjectShareAction({ request, env }: { request: Request; env:
       const link = invitationLink(request, outcome.token);
       await sendSharedEmail(env, { to: outcome.email, sharer, project, role: body.data.role, link, invitation: true });
     } else if (outcome.email) {
+      const targetPath = project.fullName
+        ? body.data.role === 'edit'
+          ? `/${project.fullName}?ask=1`
+          : `/${project.fullName}`
+        : '/?view=apps';
       await sendSharedEmail(env, {
         to: outcome.email,
         sharer,
         project,
         role: body.data.role,
-        link: new URL('/', publicOrigin(request)),
+        link: new URL(targetPath, publicOrigin(request)),
         invitation: false,
       });
     }
@@ -234,7 +239,7 @@ export async function acceptProjectInvitationAction({
     return body.response;
   }
   try {
-    const { projectId, connectionId } = await acceptInvitation(env.DB, {
+    const { projectId, connectionId, fullName, role } = await acceptInvitation(env.DB, {
       token: body.data.token,
       userId: session.user.id,
     });
@@ -243,7 +248,7 @@ export async function acceptProjectInvitationAction({
       await setSessionContext(env, request, connection.id);
       await prepareAccountRuntime(env, connection);
     }
-    return Response.json({ projectId }, { headers: NO_STORE });
+    return Response.json({ projectId, fullName, role }, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof ProjectShareError) {
       return shareRefusal(error);
@@ -333,13 +338,13 @@ export async function sendSharedEmail(
   const project = nameForEmail(details.project.name, 'a project');
   const can =
     details.role === 'edit'
-      ? 'You can change it and put your changes live on its site.'
-      : 'You can look through it, see its history and download it.';
+      ? 'You can edit it with Gemini and publish your changes live.'
+      : 'You can inspect it, see its history, and download it.';
   const text = [
     `${sharer} shared ${project} with you on CloudChef.`,
     can,
     '',
-    details.invitation ? `Open it: ${details.link.toString()}` : `It's in your projects: ${details.link.toString()}`,
+    `Open it: ${details.link.toString()}`,
     '',
     ...(details.invitation
       ? [

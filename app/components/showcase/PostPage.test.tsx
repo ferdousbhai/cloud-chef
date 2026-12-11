@@ -32,7 +32,7 @@ async function renderInRouter(element: ReactNode): Promise<string> {
 }
 
 describe('unified creator-first project page', () => {
-  it('renders App, Comments, Versions, Code tabs, Remix/Open in AI/Share actions, hashtags, and remix lineage', async () => {
+  it('renders App, Comments, Versions, Code tabs, Remix/Open site/Share actions without duplicate Open site buttons, hashtags, and remix lineage', async () => {
     const markup = await renderInRouter(
       <PostPage
         post={SAMPLE_POST}
@@ -52,8 +52,7 @@ describe('unified creator-first project page', () => {
     expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
     expect(markup).not.toContain('>Settings<');
-    expect(markup).toContain('Open site');
-    expect(markup).toContain('Open in AI');
+    expect(markup.match(/Open site/g)).toHaveLength(1);
     expect(markup).toContain('Remix');
     expect(markup).toContain('Share');
     expect(markup).toContain('Remixed from');
@@ -88,7 +87,7 @@ describe('unified creator-first project page', () => {
     expect(markup).toContain('ferdous/draft-app');
   });
 
-  it('shows Ask Gemini (without Settings) for a shared collaborator with edit access like Sara', async () => {
+  it('shows Ask Gemini (without Settings or confusing Open in AI button) for a shared collaborator with edit access like Sara', async () => {
     const markup = await renderInRouter(
       <PostPage
         post={SAMPLE_POST}
@@ -106,6 +105,7 @@ describe('unified creator-first project page', () => {
       />,
     );
     expect(markup).toContain('Ask Gemini');
+    expect(markup).not.toContain('Open in AI');
     expect(markup).not.toContain('>Settings<');
   });
 });
