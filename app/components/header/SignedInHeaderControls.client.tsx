@@ -59,6 +59,10 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
             Your page
           </MenuItemComponent>
         ) : null}
+        <MenuItemComponent action={() => window.location.assign('/?view=apps')}>
+          <RocketIcon className="text-content-secondary" />
+          My apps
+        </MenuItemComponent>
         <MenuItemComponent action={() => void navigate({ to: '/notifications' })}>
           <BellIcon className="text-content-secondary" />
           {unread > 0 ? `Notifications (${unread})` : 'Notifications'}

@@ -28,6 +28,8 @@ import {
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
 import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
+import { formatSecretBlockReason, scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
+import { formatSecretFindingsSummary } from '../../app/lib/safety';
 import {
   ACCOUNT_COORDINATOR_SINGLETON_NAME,
   coordinatorSnapshotStore,
@@ -165,6 +167,8 @@ type Job = {
    * account, and adds nothing.
    */
   restricted: boolean;
+  /** Whether the project is public (public projects block deploy on detected secrets; private projects warn). */
+  isPublic: boolean;
 };
 
 /** A job as the deploy gate and the token are asked about it. */
@@ -190,6 +194,7 @@ type JobRow = {
   migrated: number;
   project_slug: string | null;
   restricted: number;
+  is_public: number;
 };
 
 const jobSchema = z.object({
@@ -281,8 +286,14 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       migrated INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       project_slug TEXT,
-      restricted INTEGER NOT NULL DEFAULT 0
+      restricted INTEGER NOT NULL DEFAULT 0,
+      is_public INTEGER NOT NULL DEFAULT 0
     )`);
+    try {
+      ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Column already exists on fresh or upgraded objects.
+    }
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS builder_logs (
       deployment_id TEXT PRIMARY KEY,
       log TEXT NOT NULL,
@@ -410,6 +421,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
+      isPublic: claimed.isPublic === true,
     });
     return { queued: true };
   }
@@ -443,6 +455,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
+      isPublic: claimed.isPublic === true,
     });
     return { deploymentId: retried.deploymentId };
   }
@@ -473,17 +486,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       | 'recordedWorker'
       | 'slug'
       | 'restricted'
+      | 'isPublic'
     >,
   ): Promise<void> {
     this.ctx.storage.sql.exec(
       `INSERT INTO builder_jobs (deployment_id, org_project_id, user_id, repo, branch, commit_sha, kind, recorded_worker, status,
-         created_at, project_slug, restricted)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+         created_at, project_slug, restricted, is_public)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
        ON CONFLICT(deployment_id) DO UPDATE SET user_id = excluded.user_id, repo = excluded.repo,
          recorded_worker = excluded.recorded_worker,
          status = 'pending', step = 'prepare', restarts = 0, waits = 0, plan = NULL, worker_name = NULL,
          name_taken = 0, deploy_config = NULL, migrated = 0, created_at = excluded.created_at,
-         project_slug = excluded.project_slug, restricted = excluded.restricted`,
+         project_slug = excluded.project_slug, restricted = excluded.restricted, is_public = excluded.is_public`,
       job.deploymentId,
       job.orgProjectId,
       job.userId,
@@ -495,6 +509,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       Date.now(),
       job.slug,
       job.restricted ? 1 : 0,
+      job.isPublic ? 1 : 0,
     );
     await this.schedule(0, 'runNext', {});
   }
@@ -628,12 +643,23 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
   }
 
-  /** How the commit builds, read in the Worker; then a fresh container with the commit fetched into it. */
+  /** How the commit builds, read in the Worker; then safety scan + fresh container with the commit fetched into it. */
   private async prepare(job: Job): Promise<StepOutcome> {
     const plan = await this.plan(job);
     if (!plan.deployable) {
       await this.report(job, { state: 'not_deployable', reason: plan.reason });
       return 'done';
+    }
+    const scan = await scanRepositoryCommit(new ProjectRepositories(this.env.ARTIFACTS), job.repo, job.commit).catch(
+      () => ({ commit: job.commit, findings: [] }),
+    );
+    if (scan.findings.length > 0) {
+      if (job.isPublic) {
+        const reason = formatSecretBlockReason(scan.findings);
+        this.appendLog(job, `[safety check] ${reason}\n`);
+        throw new StepFailure('config', reason);
+      }
+      this.appendLog(job, `[safety warning] ${formatSecretFindingsSummary(scan.findings)}\n`);
     }
     await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
     this.ctx.storage.sql.exec(
@@ -1533,6 +1559,7 @@ function toJob(row: JobRow): Job {
     migrated: row.migrated,
     slug: row.project_slug,
     restricted: row.restricted === 1,
+    isPublic: row.is_public === 1,
   };
 }
 

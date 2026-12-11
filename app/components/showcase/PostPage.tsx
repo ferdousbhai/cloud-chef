@@ -2,6 +2,7 @@ import { createClientOnlyFn } from '@tanstack/react-start';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChatBubbleIcon,
+  CheckIcon,
   CodeIcon,
   CopyIcon,
   ExternalLinkIcon,
@@ -9,22 +10,25 @@ import {
   GearIcon,
   LockClosedIcon,
   RocketIcon,
+  Share2Icon,
 } from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
+import { allowEmbedPrompt, openProjectInAiPrompt } from '~/lib/ai-prompts';
+import { lazyToast } from '~/lib/lazy-toast';
 import { loadPostAtAddress } from '~/lib/showcase-api';
 import { classNames } from '~/utils/classNames';
 import type { PostView } from '~/lib/showcase';
 import { timeAgo } from '~/lib/showcase';
 import { Avatar } from './Avatar';
 import { Caption } from './Caption';
-import { CommentForm, ThreadList, useThreads } from './Comments';
+import { CommentForm, ThreadList, useThreads, type ThreadsState } from './Comments';
 import { FollowButton } from './FollowButton';
 import { useCopyFromPost } from './CopyFromPost';
 import { PostActions } from './PostActions';
 import { PostMedia } from './PostMedia';
 import { PostMenu } from './PostMenu';
-import { PersonLink } from './ShowcaseLinks';
+import { PersonLink, PostLink } from './ShowcaseLinks';
 import { ShowcaseNotice } from './ShowcaseShell';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
@@ -46,7 +50,7 @@ const getProjectCodeTab = createClientOnlyFn(() => LazyProjectCodeTab);
 const getProjectDeploysTab = createClientOnlyFn(() => LazyProjectDeploysTab);
 const getProjectSettingsTab = createClientOnlyFn(() => LazyProjectSettingsTab);
 
-type ProjectTab = 'overview' | 'code' | 'deploys' | 'threads' | 'settings';
+type ProjectTab = 'app' | 'code' | 'versions' | 'comments' | 'settings';
 
 type ProjectPageMeta = {
   id: string;
@@ -59,9 +63,12 @@ type ProjectPageMeta = {
 };
 
 /**
- * A project's unified page at `/<owner>/<slug>`: Overview (live app / showcase), Code (file tree, viewer, commits,
- * ZIP), Deploys (production & preview builds, logs, retry), Threads (comment threads & offered changes), and
- * Settings (rename, visibility, sharing, delete).
+ * A project's unified page at `/<owner>/<slug>`:
+ * - App: live interactive app, Instagram-style Like / Comment / Remix / Share actions, caption, remix lineage, and inline comments preview.
+ * - Comments: full comment threads, replies, suggested improvements from remixes, and AI fix prompts.
+ * - Versions: Safety & Health summary (secrets scan, 24h runtime errors, domains), deploys, logs, and 1-click version rollback.
+ * - Code: file tree, viewer, commits, ZIP download.
+ * - Settings: rename, public/private toggle (with secret guard), Worker secrets, custom domains, sharing, delete.
  */
 export function PostPage({
   post,
@@ -89,16 +96,19 @@ export function PostPage({
 
 function readInitialTab(hasPost: boolean): ProjectTab {
   if (!('window' in globalThis)) {
-    return 'overview';
+    return 'app';
   }
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'code' || param === 'deploys' || param === 'settings') {
+  if (param === 'code' || param === 'settings') {
     return param;
   }
-  if ((param === 'threads' || window.location.hash === '#comments') && hasPost) {
-    return 'threads';
+  if (param === 'versions' || param === 'deploys') {
+    return 'versions';
   }
-  return 'overview';
+  if ((param === 'comments' || param === 'threads' || window.location.hash === '#comments') && hasPost) {
+    return 'comments';
+  }
+  return 'app';
 }
 
 function ProjectPageContent({
@@ -114,8 +124,9 @@ function ProjectPageContent({
   const [canManageFromAddress, setCanManageFromAddress] = useState(initialProject.canManage === true);
   const [gone, setGone] = useState(false);
   const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(initialPost !== null));
-  const [showClone, setShowClone] = useState(false);
+  const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
+  const [sharedLink, setSharedLink] = useState(false);
   const commentBox = useRef<HTMLTextAreaElement>(null);
 
   const owner = post?.author.username ?? initialProject.owner;
@@ -139,14 +150,13 @@ function ProjectPageContent({
   }, [post, initialProject.canManage, initialProject.slug, owner, viewer?.signedIn]);
 
   const canManage = (post ? manages(post.id) : false) || canManageFromAddress;
-  const effectiveTab: ProjectTab =
-    tab === 'settings' && !canManage ? 'overview' : tab === 'threads' && !post ? 'overview' : tab;
+  const effectiveTab: ProjectTab = tab === 'settings' && !canManage ? 'app' : tab === 'comments' && !post ? 'app' : tab;
 
   const selectTab = (next: ProjectTab) => {
     setTab(next);
     if ('window' in globalThis) {
       const url = new URL(window.location.href);
-      if (next === 'overview') {
+      if (next === 'app') {
         url.searchParams.delete('tab');
       } else {
         url.searchParams.set('tab', next);
@@ -156,10 +166,22 @@ function ProjectPageContent({
     }
   };
 
+  const sharePage = async () => {
+    const shareUrl = `${window.location.origin}${path}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setSharedLink(true);
+      lazyToast.success('Link copied.');
+      window.setTimeout(() => setSharedLink(false), 2_000);
+    } catch {
+      lazyToast.error('Could not copy link.');
+    }
+  };
+
   const copy = useCopyFromPost({ id: initialProject.id, name: projectName, path });
-  const CloneDialog = showClone ? getCloneDialog() : undefined;
+  const CloneDialog = showOpenAi ? getCloneDialog() : undefined;
   const ProjectCodeTab = effectiveTab === 'code' ? getProjectCodeTab() : undefined;
-  const ProjectDeploysTab = effectiveTab === 'deploys' ? getProjectDeploysTab() : undefined;
+  const ProjectDeploysTab = effectiveTab === 'versions' ? getProjectDeploysTab() : undefined;
   const ProjectSettingsTab = effectiveTab === 'settings' && canManage ? getProjectSettingsTab() : undefined;
 
   if (gone) {
@@ -195,12 +217,22 @@ function ProjectPageContent({
                 </span>
               ) : null}
             </div>
-            {post ? (
-              <div className="mt-0.5 flex items-center gap-2 text-xs text-content-secondary">
-                <span>{post.author.name}</span>
-                <FollowAuthor post={post} />
-              </div>
-            ) : null}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-content-secondary">
+              {post ? (
+                <>
+                  <span>{post.author.name}</span>
+                  <FollowAuthor post={post} />
+                </>
+              ) : null}
+              {post?.remixedFrom ? (
+                <span className="text-content-tertiary">
+                  · Remixed from{' '}
+                  <PostLink path={post.remixedFrom.path} className="text-content-link hover:underline">
+                    @{post.remixedFrom.username}/{post.remixedFrom.title}
+                  </PostLink>
+                </span>
+              ) : null}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -215,14 +247,22 @@ function ProjectPageContent({
               <ExternalLinkIcon className="size-3.5" aria-hidden />
             </a>
           ) : null}
-          <Button size="xs" variant="neutral" onClick={() => setShowClone(true)}>
-            Clone
+          <Button size="xs" variant="neutral" onClick={() => setShowOpenAi(true)}>
+            Open in AI
           </Button>
           {isPublic || canManage ? (
-            <Button size="xs" variant="neutral" icon={<CopyIcon />} onClick={copy.start}>
-              Make a copy
+            <Button size="xs" variant="primary" icon={<CopyIcon />} onClick={copy.start}>
+              Remix
             </Button>
           ) : null}
+          <Button
+            size="xs"
+            variant="subtle"
+            icon={sharedLink ? <CheckIcon /> : <Share2Icon />}
+            onClick={() => void sharePage()}
+          >
+            {sharedLink ? 'Copied' : 'Share'}
+          </Button>
           {post ? (
             <PostMenu
               post={post}
@@ -241,10 +281,25 @@ function ProjectPageContent({
         className="mb-5 flex items-center gap-1 overflow-x-auto border-b border-bolt-elements-borderColor"
       >
         <TabButton
-          active={effectiveTab === 'overview'}
+          active={effectiveTab === 'app'}
           icon={<EyeOpenIcon className="size-3.5" aria-hidden />}
-          label="Overview"
-          onClick={() => selectTab('overview')}
+          label="App"
+          onClick={() => selectTab('app')}
+        />
+        {post ? (
+          <TabButton
+            active={effectiveTab === 'comments'}
+            icon={<ChatBubbleIcon className="size-3.5" aria-hidden />}
+            label="Comments"
+            count={post.commentCount > 0 ? post.commentCount : undefined}
+            onClick={() => selectTab('comments')}
+          />
+        ) : null}
+        <TabButton
+          active={effectiveTab === 'versions'}
+          icon={<RocketIcon className="size-3.5" aria-hidden />}
+          label="Versions"
+          onClick={() => selectTab('versions')}
         />
         <TabButton
           active={effectiveTab === 'code'}
@@ -252,21 +307,6 @@ function ProjectPageContent({
           label="Code"
           onClick={() => selectTab('code')}
         />
-        <TabButton
-          active={effectiveTab === 'deploys'}
-          icon={<RocketIcon className="size-3.5" aria-hidden />}
-          label="Deploys"
-          onClick={() => selectTab('deploys')}
-        />
-        {post ? (
-          <TabButton
-            active={effectiveTab === 'threads'}
-            icon={<ChatBubbleIcon className="size-3.5" aria-hidden />}
-            label="Threads"
-            count={post.commentCount > 0 ? post.commentCount : undefined}
-            onClick={() => selectTab('threads')}
-          />
-        ) : null}
         {canManage ? (
           <TabButton
             active={effectiveTab === 'settings'}
@@ -277,29 +317,35 @@ function ProjectPageContent({
         ) : null}
       </nav>
 
-      {effectiveTab === 'overview' ? (
-        post ? (
-          <PostOverviewSection
-            post={post}
-            isPrivate={!isPublic}
-            onOpenThreads={() => {
-              selectTab('threads');
-              window.setTimeout(() => commentBox.current?.focus(), 0);
-            }}
-            onCopy={copy.start}
-            onCopies={() => setShowCopies(true)}
-          />
-        ) : (
-          <UnpublishedOverview
-            projectName={projectName}
-            fullName={fullName}
-            projectId={initialProject.id}
-            siteUrl={siteUrl}
-            onOpenCode={() => selectTab('code')}
-            onOpenDeploys={() => selectTab('deploys')}
-            onClone={() => setShowClone(true)}
-          />
-        )
+      {post && (effectiveTab === 'app' || effectiveTab === 'comments') ? (
+        <PostSocialTabs
+          post={post}
+          fullName={fullName}
+          isPrivate={!isPublic}
+          activeTab={effectiveTab}
+          commentBox={commentBox}
+          showCopies={showCopies}
+          onSelectComments={() => {
+            selectTab('comments');
+            window.setTimeout(() => commentBox.current?.focus(), 0);
+          }}
+          onCopy={copy.start}
+          onOpenCopies={() => setShowCopies(true)}
+          onCloseCopies={() => setShowCopies(false)}
+          onCommentCountChange={(change) =>
+            setPost((current) => (current ? { ...current, commentCount: current.commentCount + change } : current))
+          }
+        />
+      ) : effectiveTab === 'app' ? (
+        <UnpublishedOverview
+          projectName={projectName}
+          fullName={fullName}
+          projectId={initialProject.id}
+          siteUrl={siteUrl}
+          onOpenCode={() => selectTab('code')}
+          onOpenVersions={() => selectTab('versions')}
+          onOpenInAi={() => setShowOpenAi(true)}
+        />
       ) : null}
 
       {effectiveTab === 'code' ? (
@@ -310,7 +356,7 @@ function ProjectPageContent({
               projectId={initialProject.id}
               projectName={projectName}
               fullName={fullName}
-              onClone={() => setShowClone(true)}
+              onClone={() => setShowOpenAi(true)}
             />
           </Suspense>
         ) : (
@@ -318,28 +364,15 @@ function ProjectPageContent({
         )
       ) : null}
 
-      {effectiveTab === 'deploys' ? (
+      {effectiveTab === 'versions' ? (
         ProjectDeploysTab ? (
-          <Suspense fallback={<TabLoading label="Loading deployments…" />}>
+          <Suspense fallback={<TabLoading label="Loading versions…" />}>
             {/* oxlint-disable-next-line react/static-components */}
-            <ProjectDeploysTab projectId={initialProject.id} projectName={projectName} />
+            <ProjectDeploysTab projectId={initialProject.id} projectName={projectName} fullName={fullName} />
           </Suspense>
         ) : (
-          <TabLoading label="Loading deployments…" />
+          <TabLoading label="Loading versions…" />
         )
-      ) : null}
-
-      {effectiveTab === 'threads' && post ? (
-        <ProjectThreadsSection
-          post={post}
-          commentBox={commentBox}
-          showCopies={showCopies}
-          onCloseCopies={() => setShowCopies(false)}
-          onOpenCopies={() => setShowCopies(true)}
-          onCommentCountChange={(change) =>
-            setPost((current) => (current ? { ...current, commentCount: current.commentCount + change } : current))
-          }
-        />
       ) : null}
 
       {effectiveTab === 'settings' && canManage ? (
@@ -368,24 +401,88 @@ function ProjectPageContent({
             projectId={initialProject.id}
             name={projectName}
             fullName={fullName}
-            onClose={() => setShowClone(false)}
-          />
-        </Suspense>
-      ) : null}
-      {showCopies && post && effectiveTab !== 'threads' ? (
-        <Suspense fallback={null}>
-          <CopiesDialog
-            postId={post.id}
-            title={post.title}
-            onSuggested={() => {
-              setShowCopies(false);
-              selectTab('threads');
-            }}
-            onClose={() => setShowCopies(false)}
+            onClose={() => setShowOpenAi(false)}
           />
         </Suspense>
       ) : null}
     </main>
+  );
+}
+
+/** Shares one `useThreads` load between the Instagram-style `App` tab (inline comments preview) and full `Comments` tab. */
+function PostSocialTabs({
+  post,
+  fullName,
+  isPrivate,
+  activeTab,
+  commentBox,
+  showCopies,
+  onSelectComments,
+  onCopy,
+  onOpenCopies,
+  onCloseCopies,
+  onCommentCountChange,
+}: {
+  post: PostView;
+  fullName: string | null;
+  isPrivate: boolean;
+  activeTab: 'app' | 'comments';
+  commentBox: React.RefObject<HTMLTextAreaElement | null>;
+  showCopies: boolean;
+  onSelectComments: () => void;
+  onCopy: () => void;
+  onOpenCopies: () => void;
+  onCloseCopies: () => void;
+  onCommentCountChange: (change: number) => void;
+}) {
+  const comments = useThreads(post.id, onCommentCountChange);
+  const inlineBox = useRef<HTMLTextAreaElement>(null);
+
+  return (
+    <>
+      {activeTab === 'app' ? (
+        <PostOverviewSection
+          post={post}
+          fullName={fullName}
+          isPrivate={isPrivate}
+          comments={comments}
+          inlineCommentBox={inlineBox}
+          onFocusInlineComment={() => inlineBox.current?.focus()}
+          onOpenComments={onSelectComments}
+          onCopy={onCopy}
+          onCopies={onOpenCopies}
+        />
+      ) : (
+        <div id="comments" className="showcase-card grid gap-4 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bolt-elements-borderColor pb-3">
+            <p className="text-sm font-semibold text-content-primary">
+              {comments.open > 0 ? `${comments.open} open` : 'Comments'}
+            </p>
+            <Button size="xs" variant="neutral" onClick={onOpenCopies}>
+              Remixes & suggestions
+            </Button>
+          </div>
+          <ThreadList state={comments} projectRef={fullName} onReply={() => commentBox.current?.focus()} />
+          <div className="border-t border-bolt-elements-borderColor pt-3">
+            <CommentForm state={comments} inputRef={commentBox} />
+          </div>
+        </div>
+      )}
+      {showCopies ? (
+        <Suspense fallback={null}>
+          <CopiesDialog
+            postId={post.id}
+            title={post.title}
+            onSuggested={(thread) => {
+              onCloseCopies();
+              comments.prepend(thread);
+              onSelectComments();
+            }}
+            onClose={onCloseCopies}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 
@@ -436,39 +533,89 @@ function TabLoading({ label }: { label: string }) {
 
 function PostOverviewSection({
   post,
+  fullName,
   isPrivate,
-  onOpenThreads,
+  comments,
+  inlineCommentBox,
+  onFocusInlineComment,
+  onOpenComments,
   onCopy,
   onCopies,
 }: {
   post: PostView;
+  fullName: string | null;
   isPrivate: boolean;
-  onOpenThreads: () => void;
+  comments: ThreadsState;
+  inlineCommentBox: React.RefObject<HTMLTextAreaElement | null>;
+  onFocusInlineComment: () => void;
+  onOpenComments: () => void;
   onCopy: () => void;
   onCopies: () => void;
 }) {
   const when = timeAgo(post.shownAt);
+  const previewThreads = (comments.threads ?? []).filter((thread) => thread.state !== 'closed').slice(0, 3);
+  const totalThreads = comments.threads?.length ?? post.commentCount;
+
   return (
-    <article className="showcase-card overflow-hidden" aria-label={`${post.title}, by ${post.author.name}`}>
-      <div className="flex items-center justify-center bg-[#0c0d12]">
-        <PostApp post={post} />
-      </div>
-      <div className="grid gap-2 border-t border-bolt-elements-borderColor px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PostActions post={post} onComment={onOpenThreads} onCopy={onCopy} onCopies={onCopies} />
-          <p className="text-xs text-content-tertiary">
-            {post.updated ? 'Updated' : 'Posted'} {/^\d/.test(when) ? `${when} ago` : when}
-          </p>
+    <div className="grid gap-4">
+      <article className="showcase-card overflow-hidden" aria-label={`${post.title}, by ${post.author.name}`}>
+        <div className="flex items-center justify-center bg-[#0c0d12]">
+          <PostApp post={post} fullName={fullName} />
         </div>
-        {isPrivate ? (
-          <p className="flex items-center gap-1.5 text-xs text-content-secondary">
-            <LockClosedIcon aria-hidden />
-            Private: only people with access to this project see this page.
-          </p>
-        ) : null}
-        {post.caption ? <Caption username={post.author.username} text={post.caption} folded={false} /> : null}
-      </div>
-    </article>
+        <div className="grid gap-2.5 border-t border-bolt-elements-borderColor px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PostActions post={post} onComment={onFocusInlineComment} onCopy={onCopy} onCopies={onCopies} />
+            <p className="text-xs text-content-tertiary">
+              {post.updated ? 'Updated' : 'Posted'} {/^\d/.test(when) ? `${when} ago` : when}
+            </p>
+          </div>
+          {isPrivate ? (
+            <p className="flex items-center gap-1.5 text-xs text-content-secondary">
+              <LockClosedIcon aria-hidden />
+              Private: only people with access to this app see this page.
+            </p>
+          ) : null}
+          {post.caption ? <Caption username={post.author.username} text={post.caption} folded={false} /> : null}
+        </div>
+
+        <div className="grid gap-3 border-t border-bolt-elements-borderColor bg-bolt-elements-background-depth-1/60 px-4 py-3">
+          {previewThreads.length > 0 ? (
+            <ul className="grid gap-2 text-sm" aria-label="Recent comments">
+              {previewThreads.map((thread) => (
+                <li key={thread.id} className="flex items-baseline justify-between gap-2">
+                  <p className="min-w-0 truncate text-content-primary">
+                    <PersonLink
+                      username={thread.first.author.username ?? ''}
+                      className="mr-1.5 font-semibold text-content-primary no-underline hover:underline"
+                    >
+                      {thread.first.author.username ?? thread.first.author.name}
+                    </PersonLink>
+                    <span className="text-content-secondary">{thread.first.body}</span>
+                  </p>
+                  <button
+                    type="button"
+                    className="shrink-0 text-xs text-content-tertiary hover:underline"
+                    onClick={onOpenComments}
+                  >
+                    #{thread.number}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {totalThreads > previewThreads.length ? (
+            <button
+              type="button"
+              className="w-fit text-xs font-medium text-content-secondary hover:underline"
+              onClick={onOpenComments}
+            >
+              View all {totalThreads} comments
+            </button>
+          ) : null}
+          <CommentForm state={comments} inputRef={inlineCommentBox} />
+        </div>
+      </article>
+    </div>
   );
 }
 
@@ -478,88 +625,64 @@ function UnpublishedOverview({
   projectId,
   siteUrl,
   onOpenCode,
-  onOpenDeploys,
-  onClone,
+  onOpenVersions,
+  onOpenInAi,
 }: {
   projectName: string;
   fullName: string | null;
   projectId: string;
   siteUrl: string | null;
   onOpenCode: () => void;
-  onOpenDeploys: () => void;
-  onClone: () => void;
+  onOpenVersions: () => void;
+  onOpenInAi: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
+  const projectRef = fullName ?? projectId;
+  const prompt = openProjectInAiPrompt(projectRef);
+
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopied(true);
+      lazyToast.success('Copied prompt for your AI.');
+      window.setTimeout(() => setCopied(false), 2_000);
+    } catch {
+      lazyToast.error('Could not copy to clipboard.');
+    }
+  };
+
   return (
     <div className="showcase-card grid gap-4 p-6 text-sm">
       <div className="grid gap-1">
         <h2 className="text-base font-semibold text-content-primary">{projectName}</h2>
         <p className="text-content-secondary">
           {siteUrl
-            ? 'This project is live, though it is not posted on Showcase yet.'
-            : 'Push a commit with cloudflare.config.ts to main to build and deploy it to your Cloudflare account.'}
+            ? 'This app is live, though it is not posted publicly yet.'
+            : 'Paste this prompt into your AI to work on this app and publish it live to your Cloudflare account.'}
         </p>
       </div>
-      <div className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 font-mono text-xs text-content-primary">
-        cloudchef repo clone {fullName ?? projectId}
+      <div className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary select-all">
+        {prompt}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="xs" variant="neutral" onClick={onClone}>
-          Clone instructions
+        <Button
+          size="xs"
+          variant="primary"
+          icon={copied ? <CheckIcon /> : <CopyIcon />}
+          onClick={() => void copyPrompt()}
+        >
+          {copied ? 'Copied prompt' : 'Copy prompt for AI'}
+        </Button>
+        <Button size="xs" variant="neutral" onClick={onOpenInAi}>
+          Open in AI
         </Button>
         <Button size="xs" variant="neutral" onClick={onOpenCode}>
           Browse code
         </Button>
-        <Button size="xs" variant="neutral" onClick={onOpenDeploys}>
-          View deploys
+        <Button size="xs" variant="neutral" onClick={onOpenVersions}>
+          View versions
         </Button>
       </div>
-    </div>
-  );
-}
-
-function ProjectThreadsSection({
-  post,
-  commentBox,
-  showCopies,
-  onCloseCopies,
-  onOpenCopies,
-  onCommentCountChange,
-}: {
-  post: PostView;
-  commentBox: React.RefObject<HTMLTextAreaElement | null>;
-  showCopies: boolean;
-  onCloseCopies: () => void;
-  onOpenCopies: () => void;
-  onCommentCountChange: (change: number) => void;
-}) {
-  const comments = useThreads(post.id, onCommentCountChange);
-  return (
-    <div id="comments" className="showcase-card grid gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bolt-elements-borderColor pb-3">
-        <p className="text-sm font-semibold text-content-primary">
-          {comments.open > 0 ? `${comments.open} open` : 'Threads'}
-        </p>
-        <Button size="xs" variant="neutral" onClick={onOpenCopies}>
-          Copies & suggestions
-        </Button>
-      </div>
-      <ThreadList state={comments} onReply={() => commentBox.current?.focus()} />
-      <div className="border-t border-bolt-elements-borderColor pt-3">
-        <CommentForm state={comments} inputRef={commentBox} />
-      </div>
-      {showCopies ? (
-        <Suspense fallback={null}>
-          <CopiesDialog
-            postId={post.id}
-            title={post.title}
-            onSuggested={(thread) => {
-              onCloseCopies();
-              comments.prepend(thread);
-            }}
-            onClose={onCloseCopies}
-          />
-        </Suspense>
-      ) : null}
     </div>
   );
 }
@@ -569,10 +692,10 @@ const noChanges = () => () => undefined;
 
 /**
  * The app itself, running, where the post's picture would be: anyone can use it right here. The picture shows until
- * it has loaded, and stays when the app doesn't let other sites show it (then its maker is told how to allow it). A
- * post with a clip can switch to it.
+ * it has loaded, and stays when the app doesn't let other sites show it (then its maker gets a 1-click AI fix prompt).
+ * A post with a clip can switch to it.
  */
-function PostApp({ post }: { post: PostView }) {
+function PostApp({ post, fullName }: { post: PostView; fullName: string | null }) {
   const { manages } = useShowcaseViewer();
   const [clip, setClip] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -582,6 +705,15 @@ function PostApp({ post }: { post: PostView }) {
     () => false,
   );
   const live = post.siteFrameable && !clip;
+
+  const copyEmbedFix = () => {
+    const prompt = allowEmbedPrompt(fullName ?? post.projectId, window.location.origin);
+    void navigator.clipboard
+      .writeText(prompt)
+      .then(() => lazyToast.success('Copied prompt for your AI.'))
+      .catch(() => lazyToast.error('Could not copy to clipboard.'));
+  };
+
   return (
     <div
       className={classNames(
@@ -614,11 +746,16 @@ function PostApp({ post }: { post: PostView }) {
         </button>
       ) : null}
       {!post.siteFrameable && manages(post.id) ? (
-        <p className="absolute inset-x-3 bottom-3 rounded-md bg-black/70 px-3 py-2 text-xs text-white backdrop-blur-sm">
-          Your app doesn’t let other sites show it in a frame, so people see this picture. Allow{' '}
-          <code className="font-mono">cloudchef.build</code> in its <code className="font-mono">frame-ancestors</code>{' '}
-          header and push an update to embed the live app here.
-        </p>
+        <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-black/75 px-3 py-2 text-xs text-white backdrop-blur-sm">
+          <p className="min-w-0 flex-1">
+            Visitors see a screenshot because this app blocks embedding. Allow{' '}
+            <code className="font-mono">cloudchef.build</code> in <code className="font-mono">frame-ancestors</code> so
+            people can try it live here.
+          </p>
+          <Button size="xs" variant="neutral" icon={<CopyIcon />} onClick={copyEmbedFix}>
+            Copy AI prompt
+          </Button>
+        </div>
       ) : null}
     </div>
   );

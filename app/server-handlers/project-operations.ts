@@ -37,7 +37,7 @@ import {
   shareProject,
 } from '~/lib/cloudflare/data/project-shares.server';
 import { cloudflareReauthorizationRequired } from './cloudflare-integration';
-import { tokenUser } from './command-line';
+import { scanProjectSafety, tokenUser } from './command-line';
 import { invitationLink, sendSharedEmail } from './project-shares';
 import { projectIdOfPath } from './projects';
 import { signedIn } from './signed-in';
@@ -60,6 +60,7 @@ export const PROJECT_DOMAINS_ROUTE = '/api/projects/:projectId/domains';
 export const PROJECT_DOMAINS_ADD_ROUTE = '/api/projects/:projectId/domains/add';
 export const PROJECT_DOMAINS_DELETE_ROUTE = '/api/projects/:projectId/domains/delete';
 export const PROJECT_LOGS_ROUTE = '/api/projects/:projectId/logs';
+export const PROJECT_HEALTH_ROUTE = '/api/projects/:projectId/health';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 const TSV_HEADERS = { 'Content-Type': 'text/tab-separated-values; charset=utf-8', ...NO_STORE };
@@ -636,6 +637,89 @@ export async function commandLineLogsAction({
     return auth;
   }
   return readLogsFor(request, env, auth.userId, auth.projectId, openAccount);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Safety & Health Summary (Browser)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * `GET /api/projects/:projectId/health`: plain-English safety and live health summary for project members — combines
+ * the repository secret/file scan, HTTPS/embed status, Worker secrets count & custom domains (for managers), and
+ * last-24h runtime errors from Cloudflare Workers Observability.
+ */
+export function projectHealthAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+  return signedIn(request, env, async ({ session }) => {
+    const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
+    try {
+      const project = await findAccessibleProject(env.DB, projectId, session.user.id);
+      if (!project) {
+        return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+      }
+      const canManage = await requireManagedProject(env.DB, session.user.id, project.id)
+        .then(() => true)
+        .catch(() => false);
+      const [safety, opened] = await Promise.all([
+        scanProjectSafety(request, env, session.user.id, project),
+        openProjectAccount(env, project, openAccount, { requireWorker: false }).catch(() => null),
+      ]);
+      const workerName = opened && !(opened instanceof Response) ? opened.workerName : null;
+      const api = opened && !(opened instanceof Response) ? opened.api : null;
+
+      let secretsCount: number | null = null;
+      let domains: string[] = [];
+      let runtimeStatus: 'ok' | 'errors' | 'unavailable' = 'unavailable';
+      let errorCount24h = 0;
+      let recentErrors: { timestamp: number; statusCode: number | null; outcome: string | null; message: string }[] =
+        [];
+
+      if (api && workerName) {
+        const [errorsResult, secretsResult, domainsResult] = await Promise.all([
+          api
+            .queryWorkerLogs({ scriptName: workerName, sinceMs: 24 * 3_600_000, limit: 20, level: 'error' })
+            .catch(() => null),
+          canManage ? api.listWorkerSecrets(workerName).catch(() => null) : Promise.resolve(null),
+          canManage ? api.listWorkerDomains(workerName).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (errorsResult !== null) {
+          errorCount24h = errorsResult.length;
+          runtimeStatus = errorCount24h > 0 ? 'errors' : 'ok';
+          recentErrors = errorsResult.slice(0, 5).map((entry) => ({
+            timestamp: entry.timestamp,
+            statusCode: entry.statusCode,
+            outcome: entry.outcome,
+            message: entry.message,
+          }));
+        }
+        if (secretsResult !== null) {
+          secretsCount = secretsResult.length;
+        }
+        if (domainsResult !== null) {
+          domains = domainsResult.map((domain) => domain.hostname);
+        }
+      }
+
+      return Response.json(
+        {
+          siteUrl: project.siteUrl,
+          siteFrameable: project.siteFrameable,
+          isPublic: project.visibility === 'public',
+          workerName,
+          secretsCount,
+          domains,
+          safety,
+          runtime: {
+            status: runtimeStatus,
+            errorCount24h,
+            recentErrors,
+          },
+        },
+        { headers: NO_STORE },
+      );
+    } catch (error) {
+      return formatError(error instanceof Error ? error : null, 'App health could not be loaded.');
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

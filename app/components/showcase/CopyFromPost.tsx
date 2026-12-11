@@ -49,8 +49,7 @@ export function useCopyFromPost(project: { id: string; name: string; path: strin
     }
   }, [asked]);
 
-  const start = () =>
-    signedIn('Sign in to make your own copy.', () => setOpen(true), `${project.path}?${COPY_PARAM}=1`);
+  const start = () => signedIn('Sign in to remix this app.', () => setOpen(true), `${project.path}?${COPY_PARAM}=1`);
 
   // Only ever shown in the browser, once the viewer is known: the copy dialog is the browser's alone. The same
   // module-level lazy component on every call: nothing is made here.
@@ -121,14 +120,14 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
   }
   return (
     <Suspense fallback={null}>
-      <Modal onClose={onClose} title="Make a copy" description={project.name}>
+      <Modal onClose={onClose} title="Remix" description={project.name}>
         <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
           <p className="text-content-secondary">
-            You don’t have an account to build in yet. CloudChef can keep your copy waiting and make it, with all its
-            history, as soon as you have one.
+            You don’t have a Cloudflare account connected yet. CloudChef can keep your remix waiting and make it as soon
+            as you connect one.
           </p>
           <label className="grid gap-1">
-            <span className="font-medium text-content-primary">Name of your copy</span>
+            <span className="font-medium text-content-primary">Name of your remix</span>
             <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
           </label>
           {error ? (
@@ -141,7 +140,7 @@ function CopyWhenReadyDialog({ project, onClose }: { project: { id: string; name
               Cancel
             </Button>
             <Button type="submit" loading={state === 'saving'} disabled={name.trim() === ''}>
-              Keep my copy waiting
+              Keep my remix waiting
             </Button>
           </div>
         </form>

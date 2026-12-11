@@ -200,6 +200,7 @@ export const PROJECT_ARCHIVE_ROUTE = '/api/projects/:projectId/archive';
 export const PROJECT_DEPLOYMENTS_ROUTE = '/api/projects/:projectId/deployments';
 export const PROJECT_DEPLOY_LOG_ROUTE = '/api/projects/:projectId/deploy-log';
 export const PROJECT_DEPLOY_RETRY_ROUTE = '/api/projects/:projectId/deploy-retry';
+export const PROJECT_RESTORE_ROUTE = '/api/projects/:projectId/restore';
 
 /**
  * `GET /api/projects/<id>/main-changes[?before=<ms>&limit=<n>]`: who pushed or rewrote the project's main, from and
@@ -391,6 +392,49 @@ export function projectDeployRetryAction({ request, env }: { request: Request; e
         'content-type': 'application/json',
       },
       body: JSON.stringify(retryBody),
+    });
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
+    });
+  });
+}
+
+const restoreVersionSchema = z.strictObject({
+  commit: z.string().regex(/^[0-9a-f]{40}$/, 'Name the version to restore.'),
+});
+
+/** `POST /api/projects/<id>/restore`: restores `main` to a past commit as a new forward commit and publishes it live. */
+export function projectRestoreAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const url = new URL(request.url);
+    const projectId = projectIdOfPath(url.pathname) ?? '';
+    const body = await readJsonRequest(request, restoreVersionSchema, 'Name the version to restore.');
+    if ('response' in body) {
+      return body.response;
+    }
+    const project = await findAccessibleProject(env.DB, projectId, session.user.id);
+    if (!project) {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    if (project.role !== 'edit') {
+      return Response.json(
+        { error: 'You can view this project but not restore versions.' },
+        { status: 403, headers: NO_STORE },
+      );
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const answer = await fetch(new URL('/v1/projects/restore', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ orgProjectId: project.id, commit: body.data.commit }),
     });
     return new Response(answer.body, {
       status: answer.status,

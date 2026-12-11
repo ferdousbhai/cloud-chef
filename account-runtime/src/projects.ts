@@ -26,6 +26,7 @@ import {
   ProjectRepositoryError,
 } from '../../app/lib/.server/cloudflare/project-repository';
 import { extractZip, ZipReadError } from '../../app/lib/.server/cloudflare/zip-extract';
+import { scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '../../app/lib/bounded-body';
 import { IMPORT_DIALOG_ACCESS_FIX } from '../../app/lib/github-return-messages';
 import {
@@ -796,6 +797,115 @@ export async function accountProjectBlobAction(args: {
     return error instanceof Error
       ? mapErrorResponse(error, 'That file could not be read.')
       : jsonError('That file could not be read.', 500);
+  }
+}
+
+/** `GET /v1/projects/safety-scan?project=<id>&ref=main`: checks a commit for committed `.env` files or hardcoded secrets. */
+export async function accountProjectSafetyScanAction(args: {
+  url: URL;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const orgProjectId = args.url.searchParams.get('project') ?? '';
+  const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
+  if (!z.string().uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
+    return jsonError('Name one project and a ref.', 400);
+  }
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId, { readOnly: true });
+    if (!project.repo) {
+      return Response.json({ commit: null, ok: true, findings: [] }, { headers: NO_STORE });
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    if (!(await store.head(project.repo))) {
+      return Response.json({ commit: null, ok: true, findings: [] }, { headers: NO_STORE });
+    }
+    const result = await scanRepositoryCommit(store, project.repo, ref);
+    return Response.json(
+      { commit: result.commit, ok: result.findings.length === 0, findings: result.findings },
+      { headers: NO_STORE },
+    );
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'The safety check could not be run right now.')
+      : jsonError('The safety check could not be run right now.', 500);
+  }
+}
+
+const restoreSchema = z.object({
+  orgProjectId: z.string().uuid(),
+  commit: z.string().regex(/^[0-9a-f]{40}$/),
+});
+
+/**
+ * `POST /v1/projects/restore`: creates a forward commit on `main` whose snapshot matches `commit`, reports the push,
+ * and triggers `ProjectBuilder` to publish the restored version live.
+ */
+export async function accountProjectRestoreAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const parsed = restoreSchema.safeParse(await args.request.json().catch(() => null));
+  if (!parsed.success) {
+    return jsonError('Name one project and the version to restore.', 400);
+  }
+  const { orgProjectId, commit } = parsed.data;
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to CloudChef.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('You can view this project but not change it.', 403);
+    }
+    if (!project.repo) {
+      return jsonError('This project has no saved versions yet.', 404);
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    const author = project.member ?? (await commitAuthorFor(args.env, identity));
+    const outcome = await store.restoreMainToCommit({
+      repo: project.repo,
+      commit,
+      author,
+      message: `Restore version ${commit.slice(0, 7)}`,
+    });
+    if ('missing' in outcome) {
+      return jsonError('That version was not found in this project.', 404);
+    }
+    if ('already' in outcome) {
+      return jsonError('That version is already the latest on main.', 409);
+    }
+    if ('moved' in outcome) {
+      return jsonError('Another change landed on main at the same time. Try again.', 409);
+    }
+    await reportMainPushed(args.env, identity, {
+      orgProjectId,
+      oldCommit: outcome.restored.from,
+      newCommit: outcome.restored.to,
+    }).catch((error: Error) =>
+      console.warn({ event: 'restore_push_not_recorded', orgProjectId, message: error.message }),
+    );
+    await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId))
+      .enqueue({ orgProjectId, userId: args.userId, branch: MAIN_BRANCH, commit: outcome.restored.to })
+      .catch((error: Error) => console.warn({ event: 'restore_deploy_not_started', message: error.message }));
+    return Response.json(
+      {
+        oldCommit: outcome.restored.from,
+        newCommit: outcome.restored.to,
+        sourceCommit: outcome.restored.sourceCommit,
+      },
+      { status: 202, headers: NO_STORE },
+    );
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'That version could not be restored. Try again.')
+      : jsonError('That version could not be restored. Try again.', 500);
   }
 }
 

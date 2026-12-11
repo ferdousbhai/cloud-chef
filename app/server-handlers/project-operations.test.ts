@@ -23,6 +23,7 @@ import {
   projectDomainsAction,
   projectDomainsAddAction,
   projectDomainsDeleteAction,
+  projectHealthAction,
   projectSecretsAction,
   projectSecretsDeleteAction,
   projectSecretsSetAction,
@@ -391,5 +392,24 @@ describe('project operations (secrets, domains, logs, threads, shares)', () => {
     });
     expect(removed.status).toBe(200);
     expect(await removed.json()).toEqual({ removed: 'sara', kind: 'member' });
+  });
+
+  it('summarizes project health (domains, secrets count, and 24h runtime errors)', async () => {
+    const { env, admin, browserGet } = await setup();
+    const { openAccount } = makeFakeApi();
+
+    const response = await projectHealthAction({
+      request: browserGet(admin.cookie, `/api/projects/${SITE}/health`),
+      env,
+      openAccount,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      isPublic: true,
+      workerName: 'storefront',
+      secretsCount: 1,
+      domains: ['app.example.com'],
+      runtime: { status: 'errors', errorCount24h: 1 },
+    });
   });
 });

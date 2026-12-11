@@ -1,4 +1,12 @@
-import type { NotificationView, PostView, PublicPerson, ReportReason, ShowcaseCursor } from '~/lib/showcase';
+import {
+  extractHashtags,
+  normalizeHashtag,
+  type NotificationView,
+  type PostView,
+  type PublicPerson,
+  type ReportReason,
+  type ShowcaseCursor,
+} from '~/lib/showcase';
 import { findAccessibleProject } from './org-projects.server';
 
 /**
@@ -58,6 +66,9 @@ type PostRow = {
   author_image: string | null;
   media: string | null;
   site_frameable: number | null;
+  remixed_from_name: string | null;
+  remixed_from_slug: string | null;
+  remixed_from_username: string | null;
 };
 
 const POST_COLUMNS = `posts.id, posts.project_id, posts.caption, posts.site_url, posts.shown_at, posts.published_count,
@@ -65,15 +76,20 @@ const POST_COLUMNS = `posts.id, posts.project_id, posts.caption, posts.site_url,
   projects.name AS project_name, projects.slug AS project_slug, owners.username AS owner_username,
   projects.site_frameable,
   authors.username AS author_username, authors.name AS author_name, authors.image AS author_image,
+  source_projects.name AS remixed_from_name, source_projects.slug AS remixed_from_slug,
+  source_owners.username AS remixed_from_username,
   (SELECT json_group_array(json_object('id', media.id, 'kind', media.kind, 'width', media.width,
      'height', media.height, 'contentType', media.content_type, 'durationMs', media.duration_ms))
    FROM post_media AS media WHERE media.post_id = posts.id AND media.state = 'ready'
      AND (media.part_of IS NULL OR (media.kind = 'reel_still' AND media.position = 0))) AS media`;
 
-/** What a post is read with: its project, its author, and its project's author (whose username is in its address). */
+/** What a post is read with: its project, its author, its project's author, and any public remix source. */
 const POST_JOINS = `JOIN org_projects AS projects ON projects.id = posts.project_id
   JOIN "user" AS authors ON authors.id = posts.author_id
-  LEFT JOIN "user" AS owners ON owners.id = projects.created_by`;
+  LEFT JOIN "user" AS owners ON owners.id = projects.created_by
+  LEFT JOIN org_projects AS source_projects
+    ON source_projects.id = projects.copied_from AND source_projects.visibility = 'public'
+  LEFT JOIN "user" AS source_owners ON source_owners.id = source_projects.created_by`;
 const POST_FROM = `posts ${POST_JOINS}`;
 
 /**
@@ -136,6 +152,14 @@ function toPostView(row: PostRow): PostView {
     likeCount: row.like_count,
     commentCount: row.comment_count,
     copyCount: row.copy_count,
+    remixedFrom:
+      row.remixed_from_name && row.remixed_from_slug && row.remixed_from_username
+        ? {
+            title: row.remixed_from_name,
+            path: `/${row.remixed_from_username}/${row.remixed_from_slug}`,
+            username: row.remixed_from_username,
+          }
+        : null,
   };
 }
 
@@ -221,19 +245,57 @@ export async function listPersonPosts(
   return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
 }
 
-/** Everyone's visible posts, newest first: Explore. */
+export type ExploreFilter = {
+  query?: string | null;
+  tag?: string | null;
+};
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\_%]/g, (char) => `\\${char}`);
+}
+
+function buildExploreFilter(filter: ExploreFilter | undefined, startParam: number) {
+  const clauses: string[] = [];
+  const params: string[] = [];
+  let index = startParam;
+
+  const trimmed = filter?.query?.trim().slice(0, 80) ?? '';
+  if (trimmed.length > 0) {
+    const pattern = `%${escapeLike(trimmed.toLowerCase())}%`;
+    clauses.push(
+      `(LOWER(projects.name) LIKE ?${index} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index} ESCAPE '\\' OR LOWER(authors.username) LIKE ?${index} ESCAPE '\\' OR LOWER(authors.name) LIKE ?${index} ESCAPE '\\')`,
+    );
+    params.push(pattern);
+    index += 1;
+  }
+
+  const tag = normalizeHashtag(filter?.tag);
+  if (tag) {
+    const escaped = escapeLike(tag);
+    clauses.push(
+      `(LOWER(COALESCE(posts.caption, '')) LIKE ?${index} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 1} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 2} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 3} ESCAPE '\\' OR LOWER(COALESCE(posts.caption, '')) LIKE ?${index + 4} ESCAPE '\\')`,
+    );
+    params.push(`%#${escaped} %`, `%#${escaped}\n%`, `%#${escaped}.%`, `%#${escaped},%`, `%#${escaped}`);
+  }
+
+  return { sql: clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '', params };
+}
+
+/** Everyone's visible posts, newest first: Explore, with optional text search and `#hashtag` filter. */
 export async function listExplorePosts(
   db: D1Database,
   cursor?: ShowcaseCursor | null,
+  filter?: ExploreFilter,
 ): Promise<{ posts: PostView[]; next: ShowcaseCursor | null }> {
   const [shownAt, id] = cursorValues(cursor);
+  const extra = buildExploreFilter(filter, 4);
   const { results } = await db
     .prepare(
       `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
-       WHERE ${PUBLIC} AND ${beforeCursor('?1', '?2')}
+       WHERE ${PUBLIC} AND ${beforeCursor('?1', '?2')}${extra.sql}
        ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?3`,
     )
-    .bind(shownAt, id, PAGE_SIZE)
+    .bind(shownAt, id, PAGE_SIZE, ...extra.params)
     .all<PostRow>();
   return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
 }
@@ -247,18 +309,41 @@ export async function listFollowedPosts(
   userId: string,
   cursor?: ShowcaseCursor | null,
   now = Date.now(),
+  filter?: ExploreFilter,
 ): Promise<{ posts: PostView[]; next: ShowcaseCursor | null }> {
   const [shownAt, id] = cursorValues(cursor);
+  const extra = buildExploreFilter(filter, 6);
   const { results } = await db
     .prepare(
       `SELECT ${POST_COLUMNS} FROM ${POST_FROM}
        JOIN follows ON follows.followee_id = posts.author_id AND follows.follower_id = ?1
-       WHERE ${PUBLIC} AND ${beforeCursor('?2', '?3')} AND authors.createdAt < ?5
+       WHERE ${PUBLIC} AND ${beforeCursor('?2', '?3')} AND authors.createdAt < ?5${extra.sql}
        ORDER BY posts.shown_at DESC, posts.id DESC LIMIT ?4`,
     )
-    .bind(userId, shownAt, id, PAGE_SIZE, now - NEW_ACCOUNT_REACH_DELAY_MS)
+    .bind(userId, shownAt, id, PAGE_SIZE, now - NEW_ACCOUNT_REACH_DELAY_MS, ...extra.params)
     .all<PostRow>();
   return { posts: results.map(toPostView), next: cursorOf(results, PAGE_SIZE) };
+}
+
+/** Popular `#hashtags` appearing in recent visible public post captions, sorted by usage count. */
+export async function listPopularHashtags(db: D1Database, limit = 12): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT posts.caption FROM ${POST_FROM}
+       WHERE ${PUBLIC} AND posts.caption IS NOT NULL AND posts.caption LIKE '%#%'
+       ORDER BY posts.shown_at DESC LIMIT 200`,
+    )
+    .all<{ caption: string }>();
+  const counts = new Map<string, number>();
+  for (const row of results) {
+    for (const tag of extractHashtags(row.caption)) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, limit)
+    .map(([tag]) => tag);
 }
 
 /**

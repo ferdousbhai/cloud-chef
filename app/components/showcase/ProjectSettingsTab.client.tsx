@@ -1,15 +1,26 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ExternalLinkIcon, GlobeIcon, LockClosedIcon, PersonIcon, TrashIcon } from '@radix-ui/react-icons';
+import {
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  LockClosedIcon,
+  PersonIcon,
+  TrashIcon,
+} from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
+import { fixSecretLeakPrompt } from '~/lib/ai-prompts';
 import {
   deleteProject,
   loadDeletionPreview,
   renameProject,
   setProjectVisibility,
+  VisibilityBlockedError,
   type ProjectVisibility,
 } from '~/lib/cloudflare/org-projects.client';
+import type { SecretFinding } from '~/lib/safety';
 import {
   addProjectDomain,
   deleteProjectDomain,
@@ -55,8 +66,11 @@ export function ProjectSettingsTab({
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [visibilityBusy, setVisibilityBusy] = useState(false);
+  const [visibilityBlock, setVisibilityBlock] = useState<{ message: string; findings: SecretFinding[] } | null>(null);
+  const [copiedSecretFix, setCopiedSecretFix] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const projectRef = owner && slug ? `${owner}/${slug}` : projectId;
 
   const submitRename = async (event: FormEvent) => {
     event.preventDefault();
@@ -81,14 +95,39 @@ export function ProjectSettingsTab({
       return;
     }
     setVisibilityBusy(true);
+    setVisibilityBlock(null);
     try {
       const saved = await setProjectVisibility(projectId, target);
       onVisibilityChanged(saved);
-      lazyToast.success(saved === 'public' ? 'Project is now public.' : 'Project is now private.');
+      lazyToast.success(saved === 'public' ? 'App is now public.' : 'App is now private.');
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Visibility could not be updated.'));
+      if (cause instanceof VisibilityBlockedError) {
+        setVisibilityBlock({ message: cause.message, findings: cause.findings });
+      } else {
+        lazyToast.error(messageOf(cause, 'Visibility could not be updated.'));
+      }
     } finally {
       setVisibilityBusy(false);
+    }
+  };
+
+  const copySecretFixPrompt = async () => {
+    if (!visibilityBlock) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(
+        fixSecretLeakPrompt({
+          projectRef,
+          findings: visibilityBlock.findings,
+          origin: window.location.origin,
+        }),
+      );
+      setCopiedSecretFix(true);
+      lazyToast.success('Copied fix prompt for your AI.');
+      window.setTimeout(() => setCopiedSecretFix(false), 2_000);
+    } catch {
+      lazyToast.error('Could not copy to clipboard.');
     }
   };
 
@@ -150,9 +189,35 @@ export function ProjectSettingsTab({
         </div>
         <p className="text-xs text-content-secondary">
           {isPublic
-            ? 'Anyone can view this project on Explore, read its code, and fork it.'
-            : 'Only you and people you share this project with can view it.'}
+            ? 'Anyone can view this app on Explore, try it, read its code, and remix it.'
+            : 'Only you and people you share this app with can view it.'}
         </p>
+        {visibilityBlock ? (
+          <div
+            role="alert"
+            className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-content-primary"
+          >
+            <p className="font-medium">{visibilityBlock.message}</p>
+            <ul className="list-disc pl-4 text-content-secondary">
+              {visibilityBlock.findings.slice(0, 5).map((item) => (
+                <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
+                  <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code> —{' '}
+                  {item.label}
+                </li>
+              ))}
+            </ul>
+            <div>
+              <Button
+                size="xs"
+                variant="neutral"
+                icon={copiedSecretFix ? <CheckIcon /> : <CopyIcon />}
+                onClick={() => void copySecretFixPrompt()}
+              >
+                {copiedSecretFix ? 'Copied prompt' : 'Copy fix prompt for AI'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <WorkerSecretsSection projectId={projectId} />

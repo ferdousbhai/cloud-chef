@@ -1,6 +1,12 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
-import { findPerson, findPostByAddress, listExplorePosts, listPersonPosts } from '~/lib/cloudflare/data/posts.server';
+import {
+  findPerson,
+  findPostByAddress,
+  listExplorePosts,
+  listPersonPosts,
+  listPopularHashtags,
+} from '~/lib/cloudflare/data/posts.server';
 import type { PostView, PublicPerson, ShowcaseCursor } from '~/lib/showcase';
 
 /**
@@ -56,13 +62,14 @@ export const loadPostPage = createServerFn({ method: 'GET' })
     return found.project ? { post: found.post, project: found.project } : null;
   });
 
-export type ExplorePageData = { posts: PostView[]; next: ShowcaseCursor | null };
+export type ExplorePageData = { posts: PostView[]; next: ShowcaseCursor | null; tags: string[] };
 
-/** `/explore`: everyone's newest posts. */
+/** `/explore` and `/`: everyone's newest posts plus popular caption `#hashtags`. */
 export const loadExplorePage = createServerFn({ method: 'GET' }).handler(async (): Promise<ExplorePageData> => {
   const db = database();
   if (!db) {
-    return { posts: [], next: null };
+    return { posts: [], next: null, tags: [] };
   }
-  return listExplorePosts(db);
+  const [page, tags] = await Promise.all([listExplorePosts(db), listPopularHashtags(db)]);
+  return { ...page, tags };
 });

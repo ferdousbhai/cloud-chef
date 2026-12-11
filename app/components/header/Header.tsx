@@ -1,14 +1,25 @@
-import { lazy, Suspense } from 'react';
+import { createClientOnlyFn } from '@tanstack/react-start';
+import { lazy, Suspense, useState } from 'react';
+import { PlusIcon } from '@radix-ui/react-icons';
+import { Button } from '@ui/Button';
 import { authClient } from '~/lib/auth-client';
 import { BrandLink } from '~/components/BrandLink';
 import { LinkButton } from '~/components/ui/LinkButton';
 
-const SignedInHeaderControls = lazy(() =>
+const LazySignedInHeaderControls = lazy(() =>
   import('./SignedInHeaderControls.client').then((module) => ({ default: module.SignedInHeaderControls })),
 );
+const LazyShipAppDialog = lazy(() =>
+  import('~/components/projects/ShipAppDialog.client').then((module) => ({ default: module.ShipAppDialog })),
+);
+const getSignedInHeaderControls = createClientOnlyFn(() => LazySignedInHeaderControls);
+const getShipAppDialog = createClientOnlyFn(() => LazyShipAppDialog);
 
 export function Header() {
   const { data: session, isPending } = authClient.useSession();
+  const [showShip, setShowShip] = useState(false);
+  const SignedInHeaderControls = session ? getSignedInHeaderControls() : undefined;
+  const ShipAppDialog = showShip ? getShipAppDialog() : undefined;
 
   return (
     <header className="cloudchef-header flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b px-3 py-0.5 sm:px-4">
@@ -26,8 +37,12 @@ export function Header() {
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">
-        {session ? (
+        <Button variant="primary" size="xs" icon={<PlusIcon />} onClick={() => setShowShip(true)}>
+          Ship an app
+        </Button>
+        {SignedInHeaderControls && session ? (
           <Suspense fallback={null}>
+            {/* oxlint-disable-next-line react/static-components */}
             <SignedInHeaderControls session={session} />
           </Suspense>
         ) : !isPending ? (
@@ -36,6 +51,12 @@ export function Header() {
           </LinkButton>
         ) : null}
       </div>
+      {ShipAppDialog ? (
+        <Suspense fallback={null}>
+          {/* oxlint-disable-next-line react/static-components */}
+          <ShipAppDialog onClose={() => setShowShip(false)} />
+        </Suspense>
+      ) : null}
     </header>
   );
 }

@@ -1,13 +1,25 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { ExternalLinkIcon, ReloadIcon } from '@radix-ui/react-icons';
+import {
+  CheckCircledIcon,
+  CopyIcon,
+  CounterClockwiseClockIcon,
+  ExclamationTriangleIcon,
+  ExternalLinkIcon,
+  ReloadIcon,
+} from '@radix-ui/react-icons';
 import { Button } from '@ui/Button';
+import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Spinner } from '@ui/Spinner';
+import { fixDeployPrompt, fixRuntimeErrorPrompt, fixSecretLeakPrompt } from '~/lib/ai-prompts';
 import {
   loadProjectDeployments,
+  loadProjectHealth,
+  restoreProjectVersion,
   retryProjectDeploy,
   shortCommit,
   type ProjectDeploymentRun,
   type ProjectDeploymentsResponse,
+  type ProjectHealthResponse,
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -21,14 +33,28 @@ const ACTIVE_STATES = new Set<ProjectDeploymentRun['state']>(['queued', 'buildin
 const REFRESH_MS = 4_000;
 
 /**
- * Deploys tab for a project page: lists production (`main`) and branch preview deployments with live status polling,
- * build log viewer (for members), and Retry action (for editors).
+ * Versions & Health tab for a project page: shows plain-English Safety & Health (secret scan, 24h runtime errors,
+ * custom domains) for members, lists production & preview versions with live polling, 1-click "Restore this version"
+ * rollback, build log viewer, and 1-click "Copy fix prompt for AI" on failures or errors.
  */
-export function ProjectDeploysTab({ projectId, projectName }: { projectId: string; projectName: string }) {
+export function ProjectDeploysTab({
+  projectId,
+  projectName,
+  fullName = null,
+}: {
+  projectId: string;
+  projectName: string;
+  fullName?: string | null;
+}) {
   const [data, setData] = useState<ProjectDeploymentsResponse | null>(null);
+  const [health, setHealth] = useState<ProjectHealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [logRun, setLogRun] = useState<ProjectDeploymentRun | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<ProjectDeploymentRun | null>(null);
+  const [restoring, setRestoring] = useState(false);
+
+  const projectRef = fullName ?? projectId;
 
   const fetchRuns = useCallback(
     (signal?: AbortSignal) =>
@@ -42,7 +68,7 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
         })
         .catch((cause) => {
           if (!signal?.aborted) {
-            setError(messageOf(cause, 'Deployments could not be loaded.'));
+            setError(messageOf(cause, 'Versions could not be loaded.'));
           }
           return null;
         }),
@@ -55,6 +81,22 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
     return () => controller.abort();
   }, [fetchRuns]);
 
+  const canViewHealth = data?.canViewLogs === true;
+  useEffect(() => {
+    if (!canViewHealth) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    loadProjectHealth(projectId, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) {
+          setHealth(loaded);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [canViewHealth, projectId]);
+
   const hasActive = (data?.deployments ?? []).some((run) => ACTIVE_STATES.has(run.state));
   useEffect(() => {
     if (!hasActive) {
@@ -65,6 +107,13 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [hasActive, fetchRuns]);
+
+  const copyPrompt = (prompt: string, label = 'Copied fix prompt for your AI.') => {
+    void navigator.clipboard
+      .writeText(prompt)
+      .then(() => lazyToast.success(label))
+      .catch(() => lazyToast.error('Could not copy to clipboard.'));
+  };
 
   const retry = async (run: ProjectDeploymentRun, toWantedWorker?: true) => {
     setRetryingId(run.id);
@@ -79,6 +128,23 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
     }
   };
 
+  const confirmRestore = async () => {
+    if (!restoreTarget) {
+      return;
+    }
+    setRestoring(true);
+    try {
+      await restoreProjectVersion(projectId, restoreTarget.commit);
+      lazyToast.success(`Restoring version ${shortCommit(restoreTarget.commit)}…`);
+      setRestoreTarget(null);
+      await fetchRuns();
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'That version could not be restored. Try again.'));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   if (error && !data) {
     return (
       <div role="alert" className="showcase-card p-6 text-sm text-content-secondary">
@@ -89,17 +155,7 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
   if (!data) {
     return (
       <div className="showcase-card flex items-center gap-2 p-6 text-sm text-content-secondary" role="status">
-        <Spinner /> Loading deployments…
-      </div>
-    );
-  }
-  if (data.deployments.length === 0) {
-    return (
-      <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
-        <p className="font-medium text-content-primary">No deploys yet.</p>
-        <p>
-          Push <code className="font-mono text-xs">main</code> to publish live, or push another branch for a preview.
-        </p>
+        <Spinner /> Loading versions…
       </div>
     );
   }
@@ -107,72 +163,114 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
   const latestLiveId = data.deployments.find((run) => run.kind === 'production' && run.state === 'succeeded')?.id;
 
   return (
-    <div className="grid gap-3">
-      <div className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
-        {data.deployments.map((run) => {
-          const active = ACTIVE_STATES.has(run.state);
-          const isLive = run.id === latestLiveId;
-          const when = timeAgo(Date.parse(run.updatedAt));
-          return (
-            <div key={run.id} className="grid gap-2 px-4 py-3.5 text-sm sm:flex sm:items-start sm:justify-between">
-              <div className="min-w-0 flex-1 grid gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DeployStatusBadge state={run.state} step={run.step} isLive={isLive} />
-                  <span className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-xs font-medium text-content-primary">
-                    {run.kind === 'production' ? 'Production' : 'Preview'}
-                  </span>
-                  <code className="font-mono text-xs text-content-primary">{run.branch}</code>
-                  <code className="font-mono text-xs text-content-tertiary">{shortCommit(run.commit)}</code>
-                  {run.workerName ? (
-                    <span className="text-xs text-content-tertiary">Worker {run.workerName}</span>
+    <div className="grid gap-4">
+      {health ? <HealthSummaryCard health={health} projectRef={projectRef} onCopyPrompt={copyPrompt} /> : null}
+
+      {data.deployments.length === 0 ? (
+        <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
+          <p className="font-medium text-content-primary">No published versions yet.</p>
+          <p>Push your app to publish live, or push a branch to get a private preview link.</p>
+        </div>
+      ) : (
+        <div className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
+          {data.deployments.map((run) => {
+            const active = ACTIVE_STATES.has(run.state);
+            const isLive = run.id === latestLiveId;
+            const canRestore = data.canRetry && run.kind === 'production' && run.state === 'succeeded' && !isLive;
+            const when = timeAgo(Date.parse(run.updatedAt));
+            return (
+              <div key={run.id} className="grid gap-2 px-4 py-3.5 text-sm sm:flex sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1 grid gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DeployStatusBadge state={run.state} step={run.step} isLive={isLive} />
+                    <span className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-xs font-medium text-content-primary">
+                      {run.kind === 'production' ? 'Production' : 'Preview'}
+                    </span>
+                    <code className="font-mono text-xs text-content-primary">{run.branch}</code>
+                    <code className="font-mono text-xs text-content-tertiary">{shortCommit(run.commit)}</code>
+                    {run.workerName ? (
+                      <span className="text-xs text-content-tertiary">Worker {run.workerName}</span>
+                    ) : null}
+                  </div>
+                  {run.url ? (
+                    <a
+                      href={run.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex w-fit items-center gap-1 text-xs text-content-link hover:underline"
+                    >
+                      {run.url}
+                      <ExternalLinkIcon className="size-3" aria-hidden />
+                    </a>
+                  ) : null}
+                  {run.reason ? <p className="text-xs text-content-secondary">{run.reason}</p> : null}
+                  <p className="text-xs text-content-tertiary">{/^\d/.test(when) ? `${when} ago` : when}</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {data.canViewLogs ? (
+                    <Button size="xs" variant="neutral" onClick={() => setLogRun(run)}>
+                      {active ? 'Progress' : 'View log'}
+                    </Button>
+                  ) : null}
+                  {run.state === 'failed' && data.canRetry ? (
+                    <>
+                      <Button
+                        size="xs"
+                        variant="neutral"
+                        icon={<CopyIcon />}
+                        onClick={() =>
+                          copyPrompt(
+                            fixDeployPrompt({
+                              projectRef,
+                              branch: run.branch,
+                              commit: run.commit,
+                              stage: run.failureStage,
+                              reason: run.reason,
+                              origin: window.location.origin,
+                            }),
+                          )
+                        }
+                      >
+                        Copy fix prompt
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="neutral"
+                        icon={<ReloadIcon />}
+                        loading={retryingId === run.id}
+                        onClick={() => void retry(run)}
+                      >
+                        Retry
+                      </Button>
+                    </>
+                  ) : null}
+                  {canRestore ? (
+                    <Button
+                      size="xs"
+                      variant="neutral"
+                      icon={<CounterClockwiseClockIcon />}
+                      onClick={() => setRestoreTarget(run)}
+                    >
+                      Restore this version
+                    </Button>
+                  ) : null}
+                  {data.canRetry && run.state === 'succeeded' && run.wantedWorkerName ? (
+                    <Button
+                      size="xs"
+                      variant="neutral"
+                      loading={retryingId === run.id}
+                      onClick={() => void retry(run, true)}
+                    >
+                      Deploy as {run.wantedWorkerName}
+                    </Button>
                   ) : null}
                 </div>
-                {run.url ? (
-                  <a
-                    href={run.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex w-fit items-center gap-1 text-xs text-content-link hover:underline"
-                  >
-                    {run.url}
-                    <ExternalLinkIcon className="size-3" aria-hidden />
-                  </a>
-                ) : null}
-                {run.reason ? <p className="text-xs text-content-secondary">{run.reason}</p> : null}
-                <p className="text-xs text-content-tertiary">{/^\d/.test(when) ? `${when} ago` : when}</p>
               </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {data.canViewLogs ? (
-                  <Button size="xs" variant="neutral" onClick={() => setLogRun(run)}>
-                    {active ? 'Progress' : 'View log'}
-                  </Button>
-                ) : null}
-                {data.canRetry && run.state === 'failed' ? (
-                  <Button
-                    size="xs"
-                    variant="neutral"
-                    icon={<ReloadIcon />}
-                    loading={retryingId === run.id}
-                    onClick={() => void retry(run)}
-                  >
-                    Retry
-                  </Button>
-                ) : null}
-                {data.canRetry && run.state === 'succeeded' && run.wantedWorkerName ? (
-                  <Button
-                    size="xs"
-                    variant="neutral"
-                    loading={retryingId === run.id}
-                    onClick={() => void retry(run, true)}
-                  >
-                    Deploy as {run.wantedWorkerName}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
       {logRun ? (
         <Suspense fallback={null}>
           <DeployLogDialog
@@ -184,7 +282,178 @@ export function ProjectDeploysTab({ projectId, projectName }: { projectId: strin
           />
         </Suspense>
       ) : null}
+
+      {restoreTarget ? (
+        <ConfirmationDialog
+          onClose={() => {
+            if (!restoring) {
+              setRestoreTarget(null);
+            }
+          }}
+          onConfirm={() => void confirmRestore()}
+          confirmText={restoring ? 'Restoring…' : 'Restore version'}
+          dialogTitle={`Restore version ${shortCommit(restoreTarget.commit)}?`}
+          dialogBody={
+            <p>
+              This saves a new version on <code className="font-mono text-xs">main</code> matching snapshot{' '}
+              <code className="font-mono text-xs">{shortCommit(restoreTarget.commit)}</code> and publishes it live.
+              Nothing in your history is erased.
+            </p>
+          }
+        />
+      ) : null}
     </div>
+  );
+}
+
+function HealthSummaryCard({
+  health,
+  projectRef,
+  onCopyPrompt,
+}: {
+  health: ProjectHealthResponse;
+  projectRef: string;
+  onCopyPrompt: (prompt: string, label?: string) => void;
+}) {
+  const hasSecretIssue = health.safety.status === 'warning' && health.safety.findings.length > 0;
+  const hasRuntimeErrors = health.runtime.status === 'errors' && health.runtime.errorCount24h > 0;
+
+  return (
+    <section className="showcase-card grid gap-3 p-4 text-xs" aria-label="App safety and health">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-sm text-content-primary">Safety & health</span>
+        <StatusPill
+          tone={hasSecretIssue ? 'warn' : health.safety.status === 'ok' ? 'ok' : 'neutral'}
+          label={
+            hasSecretIssue
+              ? `${health.safety.findings.length} secret ${health.safety.findings.length === 1 ? 'warning' : 'warnings'}`
+              : health.safety.status === 'ok'
+                ? 'No exposed secrets'
+                : 'Safety scan pending'
+          }
+        />
+        {health.secretsCount !== null ? (
+          <StatusPill
+            tone="neutral"
+            label={`${health.secretsCount} Worker ${health.secretsCount === 1 ? 'secret' : 'secrets'}`}
+          />
+        ) : null}
+        {health.runtime.status !== 'unavailable' ? (
+          <StatusPill
+            tone={hasRuntimeErrors ? 'error' : 'ok'}
+            label={
+              hasRuntimeErrors
+                ? `${health.runtime.errorCount24h} ${health.runtime.errorCount24h === 1 ? 'error' : 'errors'} (24h)`
+                : '0 errors (24h)'
+            }
+          />
+        ) : null}
+        {health.domains.length > 0 ? (
+          <StatusPill tone="ok" label={health.domains.join(', ')} />
+        ) : health.siteUrl ? (
+          <StatusPill tone="ok" label="HTTPS live" />
+        ) : null}
+      </div>
+
+      {hasSecretIssue ? (
+        <div
+          role="alert"
+          className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-content-primary"
+        >
+          <p className="font-medium">
+            Possible secrets were found in your code. Keep keys in Settings → Secrets before sharing publicly.
+          </p>
+          <ul className="list-disc pl-4 text-content-secondary">
+            {health.safety.findings.slice(0, 5).map((item) => (
+              <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
+                <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code> — {item.label}
+              </li>
+            ))}
+          </ul>
+          <div>
+            <Button
+              size="xs"
+              variant="neutral"
+              icon={<CopyIcon />}
+              onClick={() =>
+                onCopyPrompt(
+                  fixSecretLeakPrompt({
+                    projectRef,
+                    findings: health.safety.findings,
+                    origin: window.location.origin,
+                  }),
+                )
+              }
+            >
+              Copy fix prompt for AI
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {hasRuntimeErrors ? (
+        <div
+          role="alert"
+          className="grid gap-2 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-content-primary"
+        >
+          <p className="font-medium">Recent errors from your live Worker (last 24 hours):</p>
+          <ul className="grid gap-1 font-mono text-[11px] text-content-secondary">
+            {health.runtime.recentErrors.slice(0, 3).map((entry, index) => (
+              <li key={`${entry.timestamp}-${index}`} className="truncate">
+                {entry.statusCode ? `[${entry.statusCode}] ` : ''}
+                {entry.message || entry.outcome || 'Worker error'}
+              </li>
+            ))}
+          </ul>
+          <div>
+            <Button
+              size="xs"
+              variant="neutral"
+              icon={<CopyIcon />}
+              onClick={() => {
+                const summary = health.runtime.recentErrors
+                  .slice(0, 3)
+                  .map(
+                    (entry) =>
+                      `${entry.statusCode ? `[${entry.statusCode}] ` : ''}${entry.message || entry.outcome || 'error'}`,
+                  )
+                  .join('; ');
+                onCopyPrompt(
+                  fixRuntimeErrorPrompt({
+                    projectRef,
+                    errorSummary: summary,
+                    origin: window.location.origin,
+                  }),
+                );
+              }}
+            >
+              Copy fix prompt for AI
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function StatusPill({ tone, label }: { tone: 'ok' | 'warn' | 'error' | 'neutral'; label: string }) {
+  const styles =
+    tone === 'ok'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+      : tone === 'warn'
+        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+        : tone === 'error'
+          ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+          : 'bg-bolt-elements-background-depth-2 text-content-secondary';
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${styles}`}>
+      {tone === 'ok' ? (
+        <CheckCircledIcon className="size-3.5" aria-hidden />
+      ) : tone === 'warn' || tone === 'error' ? (
+        <ExclamationTriangleIcon className="size-3.5" aria-hidden />
+      ) : null}
+      {label}
+    </span>
   );
 }
 
@@ -208,7 +477,7 @@ function DeployStatusBadge({
     case 'succeeded':
       return (
         <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          Succeeded
+          Published
         </span>
       );
     case 'queued':

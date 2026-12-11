@@ -1,26 +1,29 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { ClientHeader, ClientHomepage } from '~/components/ClientRouteComponents';
+import { loadExplorePage } from '~/lib/showcase-loaders';
 import { createSocialPageHead } from '~/lib/social-meta';
 import { TrustFooter } from '~/components/trust/TrustLinks';
 
 export const Route = createFileRoute('/')({
+  loader: () => loadExplorePage(),
   head: () =>
     createSocialPageHead({
-      title: 'CloudChef | Ship software to your own Cloudflare account',
+      title: 'CloudChef | Share the apps you build with AI',
       description:
-        'Build software locally with your coding agent, push with git to your own Cloudflare account, and share live apps anyone can try and fork.',
+        'Publish apps you built with AI to your own Cloudflare account, keep secrets safe, and let anyone try, comment, and remix them.',
       path: '/',
       imagePath: '/social-preview-home-v5.png',
-      imageAlt: 'CloudChef — ship software to your own Cloudflare account',
+      imageAlt: 'CloudChef — share the apps you build with AI',
     }),
   component: Index,
 });
 
 function Index() {
+  const feed = Route.useLoaderData();
   return (
     <div className="flex min-h-full flex-col bg-bolt-elements-background-depth-1">
       <ClientHeader />
-      <ClientHomepage />
+      <ClientHomepage initialFeed={feed} />
       <TrustFooter />
     </div>
   );

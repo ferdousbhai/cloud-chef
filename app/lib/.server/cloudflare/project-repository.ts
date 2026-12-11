@@ -22,6 +22,7 @@ import {
 } from './repository-wire';
 import { zipStream, type ZipEntry } from '~/lib/zip-archive';
 import { importedProjectRepo, MAIN_BRANCH, ProjectRepositoryError } from './project-repo-name';
+import { isSecretFilePath } from './secret-scanner';
 export { importedProjectRepo, MAIN_BRANCH, ProjectRepositoryError };
 
 /**
@@ -773,6 +774,60 @@ export class ProjectRepositories {
   }
 
   /**
+   * Restores `main` to the exact file snapshot of an older commit `commit` by creating a new forward commit on `main`
+   * whose tree matches `commit`'s tree (so history is never rewritten and local `git pull` stays fast-forward).
+   */
+  async restoreMainToCommit(args: {
+    repo: string;
+    commit: string;
+    author: RepositoryAuthor;
+    message: string;
+  }): Promise<
+    | { restored: { from: string; to: string; sourceCommit: string } }
+    | { already: true }
+    | { missing: true }
+    | { moved: true }
+  > {
+    const [head, target] = await Promise.all([
+      this.resolve(args.repo, MAIN_BRANCH),
+      this.resolve(args.repo, args.commit),
+    ]);
+    if (!head || !target) {
+      return { missing: true };
+    }
+    if (head.hash === target.hash) {
+      return { already: true };
+    }
+    const remote = await this.#pushRemote(args.repo);
+    try {
+      const store = await objectStore();
+      const restoredCommit = await writeCommit(store, {
+        tree: target.treeHash,
+        parents: [head.hash],
+        message: args.message,
+        author: args.author,
+      });
+      const pack = await packObjects(store, [restoredCommit]);
+      const result = await updateRemoteRef(
+        this.#fetch,
+        remote,
+        { ref: MAIN_REF, oldOid: head.hash, newOid: restoredCommit },
+        pack,
+      );
+      if (!result.ok) {
+        const now = (await readRemoteRefs(this.#fetch, remote)).get(MAIN_REF) ?? null;
+        if (now !== head.hash) {
+          return { moved: true };
+        }
+        throw new Error(`The repository refused the restore (${result.reason}).`);
+      }
+      return { restored: { from: head.hash, to: restoredCommit, sourceCommit: target.hash } };
+    } finally {
+      await this.#revokePushToken(args.repo, remote);
+    }
+  }
+
+  /**
    * Points the branch at `commit`, which the repository already holds (an offered change, for its preview), or
    * deletes the branch with `commit` null. False when the repository doesn't hold the commit.
    */
@@ -1313,11 +1368,6 @@ function importError(error: GitSourceError, authorized: boolean): ProjectReposit
         'unavailable',
       );
   }
-}
-
-/** `.env`, `.env.*`, `.dev.vars` and `.dev.vars.*` at any depth, except the example files projects keep. */
-function isSecretFilePath(path: string): boolean {
-  return /(^|\/)(\.env|\.dev\.vars)(\.[^/]*)?$/.test(path) && !/(^|\/)\.env\.(example|sample|template)$/.test(path);
 }
 
 /** The blob or tree at `path` in the tree `hash`, or null when it holds nothing there. */

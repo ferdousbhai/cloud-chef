@@ -114,6 +114,7 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
       state: deployment.state,
       attempt: deployment.attempt,
       restricted: deployment.restricted,
+      isPublic: project.visibility === 'public',
       repo: project.repo,
       workerName: project.deployWorkerName,
       slug: project.fullName?.split('/')[1] ?? null,

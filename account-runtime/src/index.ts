@@ -16,6 +16,8 @@ import {
   accountProjectDeployRetryAction,
   accountProjectImportAction,
   accountProjectReadAccessAction,
+  accountProjectRestoreAction,
+  accountProjectSafetyScanAction,
   accountProjectTreeAction,
   accountProjectUploadAction,
   accountRevokeReadAccessAction,
@@ -211,6 +213,12 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/deploy-log') {
       return accountProjectDeployLogAction({ url, env });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/safety-scan') {
+      return accountProjectSafetyScanAction({ url, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/restore') {
+      return accountProjectRestoreAction({ request, env, userId });
     }
     return Response.json({ error: 'Not found' }, { status: 404, headers: NO_STORE });
   },

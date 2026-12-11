@@ -4,7 +4,9 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { HomeHeroCopy } from '~/components/HomeHeroCopy';
 import { Loading } from '~/components/Loading';
+import { PostGrid } from '~/components/showcase/PostGrid';
 import { LinkButton } from '~/components/ui/LinkButton';
+import type { ExplorePageData } from '~/lib/showcase-loaders';
 
 type EmptyProps = Record<string, never>;
 
@@ -54,7 +56,24 @@ const getClientTelemetryPreference = createClientOnlyFn(() => LazyTelemetryPrefe
 
 export const ClientHeader = createClientComponent<EmptyProps>(getClientHeader, <HeaderLoadingFallback />);
 
-export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
+export function ClientHomepage({ initialFeed }: { initialFeed: ExplorePageData }) {
+  const fallback = <HomepageLoadingFallback initialFeed={initialFeed} />;
+  return (
+    <ClientOnly fallback={fallback}>
+      <HydratedHomepage initialFeed={initialFeed} fallback={fallback} />
+    </ClientOnly>
+  );
+}
+
+function HydratedHomepage({ initialFeed, fallback }: { initialFeed: ExplorePageData; fallback: ReactNode }) {
+  const Homepage = getClientHomepage();
+  return (
+    <Suspense fallback={fallback}>
+      {/* oxlint-disable-next-line react/static-components */}
+      <Homepage initialFeed={initialFeed} />
+    </Suspense>
+  );
+}
 
 export const ClientSettingsContent = createClientComponent<{ authorizationError?: string | null }>(
   getClientSettingsContent,
@@ -92,14 +111,15 @@ function HeaderLoadingFallback() {
   );
 }
 
-function HomepageLoadingFallback() {
+function HomepageLoadingFallback({ initialFeed }: { initialFeed: ExplorePageData }) {
   return (
     <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
-      <section className="cloudchef-home-copy mx-auto w-full max-w-6xl min-w-0" aria-labelledby="loading-intro">
-        <div className="grid max-w-2xl gap-3 py-4 sm:py-8">
+      <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-6 pb-12">
+        <section className="cloudchef-home-copy grid max-w-2xl gap-3 py-4 sm:py-6" aria-labelledby="loading-intro">
           <HomeHeroCopy headingId="loading-intro" pitch />
-        </div>
-      </section>
+        </section>
+        {initialFeed.posts.length > 0 ? <PostGrid posts={initialFeed.posts} showAuthor /> : null}
+      </div>
     </div>
   );
 }

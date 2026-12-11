@@ -77,14 +77,28 @@ function cursorQuery(cursor: ShowcaseCursor | null): string {
   return cursor ? `before=${cursor.shownAt}&beforeId=${encodeURIComponent(cursor.id)}` : '';
 }
 
-/** A page of Explore: everyone's posts, or with `following` only those of the people the person follows. */
-export function loadExplorePage(cursor: ShowcaseCursor | null, following = false, signal?: AbortSignal) {
-  return getJson(
-    `/api/showcase/explore?${following ? 'following=1&' : ''}${cursorQuery(cursor)}`,
-    postsPageSchema,
-    undefined,
-    signal,
-  );
+/** A page of Explore: everyone's posts or followed people's posts, with optional text query and `#hashtag` filter. */
+export function loadExplorePage(
+  cursor: ShowcaseCursor | null,
+  following = false,
+  signal?: AbortSignal,
+  filter?: { query?: string; tag?: string | null },
+) {
+  const params = new URLSearchParams();
+  if (following) {
+    params.set('following', '1');
+  }
+  if (cursor) {
+    params.set('before', String(cursor.shownAt));
+    params.set('beforeId', cursor.id);
+  }
+  if (filter?.query?.trim()) {
+    params.set('q', filter.query.trim());
+  }
+  if (filter?.tag) {
+    params.set('tag', filter.tag);
+  }
+  return getJson(`/api/showcase/explore?${params.toString()}`, postsPageSchema, undefined, signal);
 }
 
 export function loadPersonPage(username: string, cursor: ShowcaseCursor | null) {

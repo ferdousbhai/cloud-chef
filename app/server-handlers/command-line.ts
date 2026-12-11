@@ -24,6 +24,7 @@ import {
   listAccessibleProjects,
   listPublicProjects,
   renameProject,
+  requireManagedProject,
   setProjectVisibility,
   type ProjectVisibility,
 } from '~/lib/cloudflare/data/org-projects.server';
@@ -40,6 +41,7 @@ import {
 import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
+import { formatSecretFindingsSummary, type SecretFinding } from '~/lib/safety';
 import { usernameProblem } from '~/lib/usernames';
 import { forgetMediaOfPrivateProject, recordCopy } from '~/lib/cloudflare/data/posts.server';
 import { deleteGoneMediaBestEffort } from '~/lib/.server/showcase/media';
@@ -939,20 +941,100 @@ async function accountNamed(env: Env, userId: string, name: string) {
   return context;
 }
 
-const visibilitySchema = z.strictObject({ projectId: z.string().uuid(), visibility: z.enum(['private', 'public']) });
+const safetyScanResponseSchema = z.object({
+  commit: z.string().nullable(),
+  ok: z.boolean(),
+  findings: z.array(
+    z.object({
+      path: z.string(),
+      line: z.number().int().positive().nullable(),
+      kind: z.enum(['secret_file', 'secret_value']),
+      label: z.string(),
+    }),
+  ),
+});
 
 /**
- * A project its manager makes public or private; false when it isn't theirs. A project made private keeps its post for
- * the people who may view it, off its author's page, and the post's pictures are deleted.
+ * Runs the repository secret & `.env` scan in the project's account runtime. Returns `unavailable` if the project has
+ * no repository yet or its account runtime cannot be reached.
  */
-async function setVisibility(env: Env, userId: string, id: string, visibility: ProjectVisibility) {
+export async function scanProjectSafety(
+  request: Request,
+  env: Env,
+  userId: string,
+  project: { id: string; connectionId: string; repo: string | null },
+): Promise<{ status: 'ok' | 'warning' | 'unavailable'; findings: SecretFinding[] }> {
+  if (!project.repo) {
+    return { status: 'ok', findings: [] };
+  }
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
+  if ('refusal' in runtime) {
+    return { status: 'unavailable', findings: [] };
+  }
+  try {
+    const target = new URL('/v1/projects/safety-scan', runtime.endpoint);
+    target.searchParams.set('project', project.id);
+    const answer = await fetch(target, {
+      headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!answer.ok) {
+      return { status: 'unavailable', findings: [] };
+    }
+    const parsed = safetyScanResponseSchema.safeParse(await answer.json().catch(() => null));
+    if (!parsed.success) {
+      return { status: 'unavailable', findings: [] };
+    }
+    return {
+      status: parsed.data.findings.length === 0 ? 'ok' : 'warning',
+      findings: parsed.data.findings,
+    };
+  } catch {
+    return { status: 'unavailable', findings: [] };
+  }
+}
+
+const visibilitySchema = z.strictObject({ projectId: z.string().uuid(), visibility: z.enum(['private', 'public']) });
+
+type SetVisibilityOutcome =
+  { kind: 'ok' } | { kind: 'forbidden' } | { kind: 'blocked'; error: string; findings: SecretFinding[] };
+
+/**
+ * A project its manager makes public or private; blocks switching to public if the repository contains committed
+ * `.env` files or hardcoded secrets. A project made private keeps its post for members and deletes public media.
+ */
+async function setVisibility(
+  request: Request,
+  env: Env,
+  userId: string,
+  id: string,
+  visibility: ProjectVisibility,
+): Promise<SetVisibilityOutcome> {
+  if (visibility === 'public') {
+    let managed;
+    try {
+      managed = await requireManagedProject(env.DB, userId, id);
+    } catch {
+      return { kind: 'forbidden' };
+    }
+    if (managed.visibility !== 'public') {
+      const scan = await scanProjectSafety(request, env, userId, managed);
+      if (scan.status === 'warning' && scan.findings.length > 0) {
+        return {
+          kind: 'blocked',
+          error: `Can’t make this project public yet: ${formatSecretFindingsSummary(scan.findings)}`,
+          findings: scan.findings,
+        };
+      }
+    }
+  }
   if (!(await setProjectVisibility(env.DB, { userId, projectId: id, visibility }))) {
-    return false;
+    return { kind: 'forbidden' };
   }
   if (visibility === 'private' && (await forgetMediaOfPrivateProject(env.DB, id))) {
     await deleteGoneMediaBestEffort(env);
   }
-  return true;
+  return { kind: 'ok' };
 }
 
 /** `POST /api/projects/visibility`: the owner of a personal project, or a team's admin, makes it public or private. */
@@ -962,7 +1044,14 @@ export function setVisibilityAction({ request, env }: { request: Request; env: E
     if ('response' in body) {
       return body.response;
     }
-    return (await setVisibility(env, session.user.id, body.data.projectId, body.data.visibility))
+    const outcome = await setVisibility(request, env, session.user.id, body.data.projectId, body.data.visibility);
+    if (outcome.kind === 'blocked') {
+      return Response.json(
+        { error: outcome.error, code: 'secrets_detected', findings: outcome.findings },
+        { status: 409 },
+      );
+    }
+    return outcome.kind === 'ok'
       ? Response.json({ visibility: body.data.visibility })
       : Response.json(
           { error: 'Only its owner, or an admin of the space, can change who can see it.' },
@@ -986,7 +1075,14 @@ export async function commandLineVisibilityAction({ request, env }: { request: R
   if ('response' in body) {
     return body.response;
   }
-  return (await setVisibility(env, userId, body.data.project, body.data.visibility))
+  const outcome = await setVisibility(request, env, userId, body.data.project, body.data.visibility);
+  if (outcome.kind === 'blocked') {
+    return Response.json(
+      { error: outcome.error, code: 'secrets_detected', findings: outcome.findings },
+      { status: 409 },
+    );
+  }
+  return outcome.kind === 'ok'
     ? Response.json({ visibility: body.data.visibility })
     : Response.json({ error: 'Only its owner, or an admin of the space, can change who can see it.' }, { status: 403 });
 }

@@ -86,6 +86,39 @@ const projectDomainsResponseSchema = z.object({
 });
 export type ProjectDomainsResponse = z.infer<typeof projectDomainsResponseSchema>;
 
+const secretFindingSchema = z.object({
+  path: z.string(),
+  line: z.number().int().positive().nullable(),
+  kind: z.enum(['secret_file', 'secret_value']),
+  label: z.string(),
+});
+
+const projectHealthResponseSchema = z.object({
+  siteUrl: z.string().nullable(),
+  siteFrameable: z.boolean().nullable(),
+  isPublic: z.boolean(),
+  workerName: z.string().nullable(),
+  secretsCount: z.number().int().nonnegative().nullable(),
+  domains: z.array(z.string()),
+  safety: z.object({
+    status: z.enum(['ok', 'warning', 'unavailable']),
+    findings: z.array(secretFindingSchema),
+  }),
+  runtime: z.object({
+    status: z.enum(['ok', 'errors', 'unavailable']),
+    errorCount24h: z.number().int().nonnegative(),
+    recentErrors: z.array(
+      z.object({
+        timestamp: z.number(),
+        statusCode: z.number().nullable(),
+        outcome: z.string().nullable(),
+        message: z.string(),
+      }),
+    ),
+  }),
+});
+export type ProjectHealthResponse = z.infer<typeof projectHealthResponseSchema>;
+
 const createdProjectSchema = z.object({
   projectId: z.string(),
   initialId: z.string().optional(),
@@ -208,6 +241,29 @@ export async function deleteProjectDomain(projectId: string, domainId: string): 
     { domainId },
     z.object({ ok: z.literal(true) }),
     'The custom domain could not be removed.',
+  );
+}
+
+/** Reads the plain-English Safety & Health summary for a project (secrets scan, live runtime errors, domains). */
+export async function loadProjectHealth(projectId: string, signal?: AbortSignal): Promise<ProjectHealthResponse> {
+  return getJson(
+    projectApi(projectId, 'health'),
+    projectHealthResponseSchema,
+    'App health could not be loaded.',
+    signal,
+  );
+}
+
+/** Restores `main` to a previous commit snapshot as a new forward commit and triggers a live publish. */
+export async function restoreProjectVersion(
+  projectId: string,
+  commit: string,
+): Promise<{ oldCommit: string; newCommit: string; sourceCommit: string }> {
+  return postJson(
+    projectApi(projectId, 'restore'),
+    { commit },
+    z.object({ oldCommit: z.string(), newCommit: z.string(), sourceCommit: z.string() }),
+    'That version could not be restored. Try again.',
   );
 }
 

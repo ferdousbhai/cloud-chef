@@ -16,12 +16,14 @@ import {
   listFollowedPosts,
   listFollowPeople,
   listNotifications,
+  listPopularHashtags,
   mediaToServe,
   pendingMediaDeletions,
   recordCopy,
   recordPublication,
   setFollowing,
   setLiked,
+  setPostCaption,
   setPostShown,
   ShowcaseError,
 } from './posts.server';
@@ -375,5 +377,51 @@ describe('reports', () => {
     await decideReports(db, { postId, commentId: comment.id, operatorId: 'mira', decision: 'dismiss' });
     expect(database.prepare('SELECT status FROM post_comments').get()).toEqual({ status: 'visible' });
     expect(database.prepare('SELECT comment_count FROM posts').get()).toEqual({ comment_count: 1 });
+  });
+
+  it('filters Explore by text query and #hashtag, lists popular hashtags, and attaches public remix lineage', async () => {
+    const { db, database } = seeded();
+    await recordPublication(db, {
+      projectId: 'recipes',
+      commit: COMMIT_A,
+      by: 'sara',
+      siteUrl: 'https://recipes.example',
+      now: 100,
+    });
+    await setPostCaption(db, {
+      userId: 'sara',
+      postId: postOf(database, 'recipes')!.id,
+      caption: 'Family dinner planner #cooking #family',
+    });
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, name, slug, artifact_repo, created_from, copied_from, visibility, created_by, created_at)
+      VALUES ('remix-1', 'sara-account', 'Vegan Recipes', 'vegan-recipes', 'p-remix-1', 'copy', 'recipes', 'public', 'ben', 200);
+    `);
+    await recordPublication(db, {
+      projectId: 'remix-1',
+      commit: COMMIT_B,
+      by: 'ben',
+      siteUrl: 'https://vegan.example',
+      now: 200,
+    });
+    await setPostCaption(db, {
+      userId: 'ben',
+      postId: postOf(database, 'remix-1')!.id,
+      caption: 'Plant-based edition #cooking #vegan',
+    });
+
+    expect(await listPopularHashtags(db)).toEqual(['cooking', 'family', 'vegan']);
+
+    const byTag = await listExplorePosts(db, null, { tag: 'vegan' });
+    expect(byTag.posts).toHaveLength(1);
+    expect(byTag.posts[0]?.title).toBe('Vegan Recipes');
+    expect(byTag.posts[0]?.remixedFrom).toEqual({
+      title: 'Recipe Box',
+      path: '/sara/recipe-box',
+      username: 'sara',
+    });
+
+    const byQuery = await listExplorePosts(db, null, { query: 'planner' });
+    expect(byQuery.posts.map((post) => post.title)).toEqual(['Recipe Box']);
   });
 });

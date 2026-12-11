@@ -47,7 +47,8 @@ export function PostActions({
         <button
           type="button"
           className="showcase-icon-button"
-          aria-label={`Make a copy of ${post.title}`}
+          aria-label={`Remix ${post.title}`}
+          title="Remix this app"
           onClick={onCopy}
         >
           <CopyIcon className="size-6" />
@@ -69,10 +70,10 @@ export function PostActions({
             {' · '}
             {onCopies ? (
               <button type="button" className="hover:underline" onClick={onCopies}>
-                {countLabel(post.copyCount, 'copy', 'copies')}
+                {countLabel(post.copyCount, 'remix', 'remixes')}
               </button>
             ) : (
-              countLabel(post.copyCount, 'copy', 'copies')
+              countLabel(post.copyCount, 'remix', 'remixes')
             )}
           </span>
         ) : null}

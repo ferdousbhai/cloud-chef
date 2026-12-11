@@ -9,7 +9,7 @@ const SAMPLE_POST: PostView = {
   id: 'post-1',
   projectId: '11111111-1111-4111-8111-111111111111',
   title: 'Glossary',
-  caption: 'A searchable glossary.',
+  caption: 'A searchable glossary. #learning #tools',
   siteUrl: 'https://glossary.example.workers.dev',
   siteFrameable: true,
   path: '/ferdous/glossary',
@@ -19,6 +19,7 @@ const SAMPLE_POST: PostView = {
   likeCount: 3,
   commentCount: 2,
   copyCount: 1,
+  remixedFrom: { title: 'Starter Glossary', path: '/sara/starter-glossary', username: 'sara' },
   shownAt: Date.now() - 60_000,
   updated: false,
 };
@@ -30,8 +31,8 @@ async function renderInRouter(element: ReactNode): Promise<string> {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
-describe('unified tabbed project page', () => {
-  it('renders Overview, Code, Deploys, and Threads tabs for a published public project', async () => {
+describe('unified creator-first project page', () => {
+  it('renders App, Comments, Versions, Code tabs, Remix/Open in AI/Share actions, hashtags, and remix lineage', async () => {
     const markup = await renderInRouter(
       <PostPage
         post={SAMPLE_POST}
@@ -46,13 +47,17 @@ describe('unified tabbed project page', () => {
       />,
     );
     expect(markup).toContain('role="tablist"');
-    expect(markup).toContain('Overview');
+    expect(markup).toContain('App');
+    expect(markup).toContain('Comments');
+    expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
-    expect(markup).toContain('Deploys');
-    expect(markup).toContain('Threads');
     expect(markup).not.toContain('>Settings<');
     expect(markup).toContain('Open site');
-    expect(markup).toContain('Clone');
+    expect(markup).toContain('Open in AI');
+    expect(markup).toContain('Remix');
+    expect(markup).toContain('Share');
+    expect(markup).toContain('Remixed from');
+    expect(markup).toContain('/explore?tag=learning');
     expect(markup).toContain('A searchable glossary.');
   });
 
@@ -73,11 +78,12 @@ describe('unified tabbed project page', () => {
       />,
     );
     expect(markup).toContain('Private');
-    expect(markup).toContain('Overview');
+    expect(markup).toContain('App');
+    expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
-    expect(markup).toContain('Deploys');
     expect(markup).toContain('Settings');
-    expect(markup).not.toContain('>Threads<');
-    expect(markup).toContain('cloudchef repo clone ferdous/draft-app');
+    expect(markup).not.toContain('>Comments<');
+    expect(markup).toContain('Copy prompt for AI');
+    expect(markup).toContain('ferdous/draft-app');
   });
 });

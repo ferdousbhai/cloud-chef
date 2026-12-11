@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { getJson, postJson } from '~/lib/json-request';
+import { getJson, postJson, RequestError } from '~/lib/json-request';
+import type { SecretFinding } from '~/lib/safety';
 
 export const projectRoleSchema = z.enum(['view', 'edit']);
 export type ProjectRole = z.infer<typeof projectRoleSchema>;
@@ -74,13 +75,55 @@ export async function loadTeamProjects(signal?: AbortSignal): Promise<TeamProjec
   return (await getJson('/api/org-projects', teamProjectsSchema, undefined, signal)).projects;
 }
 
-/** Makes a project public or private; refused for someone who may not manage it. */
+const secretFindingSchema = z.object({
+  path: z.string(),
+  line: z.number().int().positive().nullable(),
+  kind: z.enum(['secret_file', 'secret_value']),
+  label: z.string(),
+});
+
+/** Thrown when switching a project from private to public is blocked because secrets were detected in its repository. */
+export class VisibilityBlockedError extends RequestError {
+  constructor(
+    message: string,
+    readonly findings: SecretFinding[],
+  ) {
+    super(message, 409, 'secrets_detected');
+    this.name = 'VisibilityBlockedError';
+  }
+}
+
+/** Makes a project public or private; refuses public when secrets or `.env` files are detected in the repo. */
 export async function setProjectVisibility(
   projectId: string,
   visibility: ProjectVisibility,
 ): Promise<ProjectVisibility> {
-  const schema = z.object({ visibility: projectVisibilitySchema });
-  return (await postJson('/api/projects/visibility', { projectId, visibility }, schema)).visibility;
+  const response = await fetch('/api/projects/visibility', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, visibility }),
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const blocked = z
+      .object({
+        error: z.string(),
+        code: z.literal('secrets_detected'),
+        findings: z.array(secretFindingSchema),
+      })
+      .safeParse(body);
+    if (blocked.success) {
+      throw new VisibilityBlockedError(blocked.data.error, blocked.data.findings);
+    }
+    const failure = z.object({ error: z.string().optional(), code: z.string().optional() }).safeParse(body);
+    throw new RequestError(
+      (failure.success ? failure.data.error : undefined) ?? 'Visibility could not be updated.',
+      response.status,
+      failure.success ? failure.data.code : undefined,
+    );
+  }
+  return z.object({ visibility: projectVisibilitySchema }).parse(body).visibility;
 }
 
 /** Renames a project's address slug (`owner/slug`); old addresses continue to redirect. */

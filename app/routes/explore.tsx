@@ -20,7 +20,7 @@ function ExploreRoute() {
   const data = Route.useLoaderData();
   return (
     <ShowcaseShell>
-      <ExplorePage posts={data.posts} next={data.next} />
+      <ExplorePage posts={data.posts} next={data.next} tags={data.tags} />
     </ShowcaseShell>
   );
 }

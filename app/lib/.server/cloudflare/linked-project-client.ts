@@ -333,6 +333,8 @@ const claimedDeploymentSchema = z.object({
   attempt: z.number().int().positive(),
   /** A collaborator's publish: it may use what the project's Worker already uses, and add nothing. */
   restricted: z.boolean().optional(),
+  /** Public projects fail closed if the pre-deploy safety scan detects committed secrets or `.env` files. */
+  isPublic: z.boolean().optional(),
   repo: z.string().min(1),
   workerName: z.string().nullable(),
   /** The project's name in addresses, which a CloudChef app's Worker is named after. */

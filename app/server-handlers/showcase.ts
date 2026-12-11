@@ -187,11 +187,15 @@ export const viewerAction: Handler = ({ request, env }) =>
  */
 export const explorePageAction: Handler = async ({ request, env }) => {
   const url = new URL(request.url);
+  const filter = {
+    query: url.searchParams.get('q'),
+    tag: url.searchParams.get('tag'),
+  };
   if (url.searchParams.get('following') !== '1') {
-    return json(await listExplorePosts(env.DB, cursorFrom(url)));
+    return json(await listExplorePosts(env.DB, cursorFrom(url), filter));
   }
   return signedInShowcase(request, env, async ({ session }) =>
-    json(await listFollowedPosts(env.DB, session.user.id, cursorFrom(url))),
+    json(await listFollowedPosts(env.DB, session.user.id, cursorFrom(url), Date.now(), filter)),
   );
 };
 

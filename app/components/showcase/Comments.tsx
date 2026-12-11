@@ -15,6 +15,7 @@ import { DotsHorizontalIcon, DrawingPinFilledIcon, LockClosedIcon } from '@radix
 import { Button } from '@ui/Button';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
 import { lazyToast } from '~/lib/lazy-toast';
+import { addressCommentPrompt } from '~/lib/ai-prompts';
 import { messageOf } from '~/lib/json-request';
 import {
   acceptOfferedChange,
@@ -266,7 +267,15 @@ function keepExpandedReplies(current: PostThread[] | null, next: PostThread[]): 
 
 export type ThreadsState = ReturnType<typeof useThreads>;
 
-export function ThreadList({ state, onReply }: { state: ThreadsState; onReply: () => void }) {
+export function ThreadList({
+  state,
+  onReply,
+  projectRef = null,
+}: {
+  state: ThreadsState;
+  onReply: () => void;
+  projectRef?: string | null;
+}) {
   const { threads, error } = state;
   const [reporting, setReporting] = useState<string | null>(null);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -318,6 +327,7 @@ export function ThreadList({ state, onReply }: { state: ThreadsState; onReply: (
                 key={thread.id}
                 thread={thread}
                 state={state}
+                projectRef={projectRef}
                 goTo={goTo}
                 onReply={() => {
                   state.setReplyingTo(thread);
@@ -405,6 +415,7 @@ function StateLine({ thread }: { thread: PostThread }) {
 function Thread({
   thread,
   state,
+  projectRef,
   goTo,
   onReply,
   onReport,
@@ -413,6 +424,7 @@ function Thread({
 }: {
   thread: PostThread;
   state: ThreadsState;
+  projectRef: string | null;
   goTo: (number: number) => void;
   onReply: () => void;
   onReport: (commentId: string) => void;
@@ -420,6 +432,22 @@ function Thread({
   onFold: (() => void) | null;
 }) {
   const hidden = thread.replyCount - thread.replies.length;
+  const copyAiPrompt = () => {
+    if (!projectRef) {
+      return;
+    }
+    const prompt = addressCommentPrompt({
+      projectRef,
+      threadNumber: thread.number,
+      author: thread.first.author.username ?? thread.first.author.name,
+      body: thread.first.body,
+      origin: window.location.origin,
+    });
+    void navigator.clipboard
+      .writeText(prompt)
+      .then(() => lazyToast.success(`Copied AI prompt for #${thread.number}.`))
+      .catch(() => lazyToast.error('Could not copy to clipboard.'));
+  };
   return (
     <li id={`thread-${thread.number}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 scroll-mt-3">
       <Comment
@@ -475,6 +503,11 @@ function Thread({
             {!thread.locked || thread.viewer?.canEdit ? (
               <button type="button" className="font-semibold hover:underline" onClick={onReply}>
                 Reply
+              </button>
+            ) : null}
+            {projectRef && thread.state === 'open' && thread.viewer?.canEdit ? (
+              <button type="button" className="hover:underline" onClick={copyAiPrompt}>
+                Copy prompt for AI
               </button>
             ) : null}
             {onFold ? (

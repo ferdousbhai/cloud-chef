@@ -52,10 +52,10 @@ export function CopiesDialog({
   };
 
   return (
-    <Modal onClose={onClose} title={`Copies of ${title}`}>
+    <Modal onClose={onClose} title={`Remixes of ${title}`}>
       <div className="grid gap-4 text-sm">
         {copies === null && !error ? <p role="status">Loading…</p> : null}
-        {copies?.length === 0 ? <p className="text-content-secondary">No public copies yet.</p> : null}
+        {copies?.length === 0 ? <p className="text-content-secondary">No public remixes yet.</p> : null}
         {copies && copies.length > 0 ? (
           <ul className="grid max-h-72 gap-2 overflow-y-auto">
             {copies.map((copy) => (
@@ -76,12 +76,12 @@ export function CopiesDialog({
             className="grid gap-2 border-t border-bolt-elements-borderColor pt-4"
             onSubmit={(event) => void suggest(event)}
           >
-            <p className="font-semibold text-content-primary">Suggest a change from your copy</p>
+            <p className="font-semibold text-content-primary">Suggest an improvement from your remix</p>
             {own.length > 1 ? (
               <select
                 value={from}
                 onChange={(event) => setFrom(event.target.value)}
-                aria-label="Your copy"
+                aria-label="Your remix"
                 className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2"
               >
                 {own.map((copy) => (
