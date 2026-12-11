@@ -794,6 +794,7 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
               updatedAt={null}
               updatedBy={null}
               siteUrl={project.siteUrl ?? null}
+              screenshotUrl={project.screenshotUrl ?? null}
               subtitle={project.ownerName ? `Shared by ${project.ownerName}` : null}
               isPublic={project.visibility === 'public'}
               badge={canEdit ? 'Can edit' : 'Can view'}

@@ -32,8 +32,8 @@ describe('a project card', () => {
   });
 
   it('renders a screenshot when available, and never frames the site', () => {
-    const markup = card('/media/shot-1');
-    expect(markup).toContain('src="/media/shot-1"');
+    const markup = card('/media/shot-1.webp');
+    expect(markup).toContain('src="/media/shot-1.webp"');
     expect(markup).not.toContain('<iframe');
   });
 

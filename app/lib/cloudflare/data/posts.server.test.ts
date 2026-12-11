@@ -17,6 +17,7 @@ import {
   listFollowPeople,
   listNotifications,
   listPopularHashtags,
+  listPublicProjectScreenshots,
   mediaToServe,
   pendingMediaDeletions,
   recordCopy,
@@ -143,6 +144,9 @@ describe('showing posts', () => {
     expect((await findPostByAddress(db, 'sara', 'recipe-box')).post?.screenshot?.url).toBe(
       '/media/00000000-0000-4000-8000-000000000001.webp',
     );
+    expect((await listPublicProjectScreenshots(db, ['recipes'])).get('recipes')).toBe(
+      '/media/00000000-0000-4000-8000-000000000001.webp',
+    );
     expect((await findPerson(db, 'sara'))?.posts).toBe(1);
     expect(await mediaToServe(db, '00000000-0000-4000-8000-000000000001')).not.toBeNull();
     // Nothing private about the person reaches the public view.
@@ -150,6 +154,7 @@ describe('showing posts', () => {
 
     database.exec(`UPDATE org_projects SET visibility = 'private' WHERE id = 'recipes'`);
     await forgetMediaOfPrivateProject(db, 'recipes');
+    expect((await listPublicProjectScreenshots(db, ['recipes'])).size).toBe(0);
     expect((await listExplorePosts(db)).posts).toEqual([]);
     expect((await findPerson(db, 'sara'))?.posts ?? 0).toBe(0);
     expect(await mediaToServe(db, '00000000-0000-4000-8000-000000000001')).toBeNull();

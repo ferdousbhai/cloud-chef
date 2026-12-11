@@ -46,7 +46,7 @@ const teamProjectsSchema = z.object({
       siteUrl: z.url({ protocol: /^https$/ }).nullish(),
       /** Whether the site lets CloudChef show it in a frame; unknown until checked. */
       siteFrameable: z.boolean().nullish(),
-      /** Public post screenshot URL (`/media/<id>`), when public and photographed. */
+      /** Public post screenshot URL (`/media/<id>.<ext>`), when public and photographed. */
       screenshotUrl: z.string().nullish(),
       /** When it was added to CloudChef. */
       createdAt: z.iso.datetime().nullish(),

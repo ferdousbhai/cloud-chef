@@ -76,6 +76,7 @@ const sharedWithMeSchema = z.object({
       repo: z.string().nullable(),
       siteUrl: z.url({ protocol: /^https$/ }).nullish(),
       siteFrameable: z.boolean().nullish(),
+      screenshotUrl: z.string().nullish(),
       fullName: z.string().nullish(),
       visibility: z.enum(['private', 'public']).nullish(),
       sharedAt: z.iso.datetime(),

@@ -880,6 +880,39 @@ export async function mediaToServe(
   return row ? { r2Key: row.r2_key, contentType: row.content_type } : null;
 }
 
+/**
+ * Ready screenshot URLs (`/media/<id>.<ext>`) for public, shown posts, keyed by project id, for project cards.
+ * Uses the same `POST_JOINS` + `PUBLIC` conditions and `mediaPath` format as `mediaToServe` so every returned URL
+ * resolves cleanly.
+ */
+export async function listPublicProjectScreenshots(
+  db: D1Database,
+  projectIds: readonly string[],
+): Promise<Map<string, string>> {
+  const screenshots = new Map<string, string>();
+  if (projectIds.length === 0) {
+    return screenshots;
+  }
+  const placeholders = projectIds.map(() => '?').join(', ');
+  const { results } = await db
+    .prepare(
+      `SELECT posts.project_id, media.id AS media_id, media.content_type
+       FROM posts ${POST_JOINS}
+       JOIN post_media AS media ON media.id = (
+         SELECT candidate.id FROM post_media AS candidate
+         WHERE candidate.post_id = posts.id AND candidate.state = 'ready' AND candidate.kind = 'screenshot'
+         ORDER BY candidate.created_at DESC LIMIT 1
+       )
+       WHERE posts.project_id IN (${placeholders}) AND ${PUBLIC}`,
+    )
+    .bind(...projectIds)
+    .all<{ project_id: string; media_id: string; content_type: string }>();
+  for (const row of results) {
+    screenshots.set(row.project_id, mediaPath({ id: row.media_id, contentType: row.content_type }));
+  }
+  return screenshots;
+}
+
 /** R2 objects whose media rows are gone, oldest first, for the maintenance to delete. */
 export async function pendingMediaDeletions(db: D1Database, limit = 100): Promise<string[]> {
   const { results } = await db

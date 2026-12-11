@@ -16,6 +16,7 @@ import {
   type Project,
   type ProjectScope,
 } from '~/lib/cloudflare/data/org-projects.server';
+import { listPublicProjectScreenshots } from '~/lib/cloudflare/data/posts.server';
 import { listProjectPeople } from '~/lib/cloudflare/data/project-shares.server';
 import { installedRepositories } from './github-projects';
 import { accountRuntimeFor, readerRuntime } from './command-line';
@@ -40,7 +41,7 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
       latestProductionDeployments(env.DB, projectIds),
       latestMainChanges(env.DB, projectIds),
       listProjectPeople(env.DB, projectIds),
-      publicProjectScreenshots(env.DB, projectIds),
+      listPublicProjectScreenshots(env.DB, projectIds),
     ]);
     return Response.json(
       {
@@ -83,33 +84,6 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
       { headers: NO_STORE },
     );
   });
-}
-
-/** Public posts' ready screenshots (`/media/<id>`), keyed by project id, for project cards. */
-async function publicProjectScreenshots(db: D1Database, projectIds: readonly string[]): Promise<Map<string, string>> {
-  const screenshots = new Map<string, string>();
-  if (projectIds.length === 0) {
-    return screenshots;
-  }
-  const placeholders = projectIds.map(() => '?').join(', ');
-  const { results } = await db
-    .prepare(
-      `SELECT posts.project_id,
-              (SELECT media.id FROM post_media AS media
-               WHERE media.post_id = posts.id AND media.state = 'ready' AND media.kind = 'screenshot'
-               ORDER BY media.created_at DESC LIMIT 1) AS media_id
-       FROM posts
-       JOIN org_projects AS projects ON projects.id = posts.project_id
-       WHERE posts.project_id IN (${placeholders}) AND projects.visibility = 'public'`,
-    )
-    .bind(...projectIds)
-    .all<{ project_id: string; media_id: string | null }>();
-  for (const row of results) {
-    if (row.media_id) {
-      screenshots.set(row.project_id, `/media/${encodeURIComponent(row.media_id)}`);
-    }
-  }
-  return screenshots;
 }
 
 /** What an import names: a repository by its address, and optionally the project's name. */
