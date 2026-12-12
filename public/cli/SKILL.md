@@ -22,7 +22,7 @@ owner's own Cloudflare account (`cloudflare.config.ts` + `cf`). The `cloudchef` 
   `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at the repository root.
 - `cloudchef repo list` lists the projects you can use: name, account, your role (view or edit), whether it is public
   or private, last publish, site.
-- `cloudchef repo clone ferdous/alberta-plan-glossary` clones one into `~/cloudchef.build/ferdous/alberta-plan-glossary`
+- `cloudchef repo clone ferdous/alberta-plan-glossary` clones one into `~/Code/ferdous/alberta-plan-glossary`
   (change the folder with `cloudchef config set clone-dir PATH`, or pass a folder as the second argument). Just the
   name works too when only one of your projects has it.
 - Git signs in through `cloudchef` (set up by `cloudchef auth login`), so plain `git pull` and `git push` work.

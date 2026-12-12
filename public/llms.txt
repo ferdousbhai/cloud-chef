@@ -21,7 +21,7 @@ Build locally with your coding agent, push with `git` and `cloudchef`, and share
 
 - A project is named `OWNER/NAME`, and its git address is `https://cloudchef.build/OWNER/NAME.git`. Plain `git clone`, `git pull` and `git push` work once `cloudchef auth login` has set up git.
 - Every deployable project has a `package.json` with a `build` script (running `cf build` or `vite build` with `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at its root.
-- `cloudchef repo list` lists the projects the person can use (`--public`: everyone's public projects); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones one into `~/cloudchef.build/OWNER/NAME`.
+- `cloudchef repo list` lists the projects the person can use (`--public`: everyone's public projects); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones one into `~/Code/OWNER/NAME`.
 - `cloudchef repo create NAME --push`, inside a git repository, makes a new project from it with its whole history and publishes it.
 - `cloudchef repo fork OWNER/NAME` copies a project, with its history, into a new project of the person's own.
 - `cloudchef repo edit OWNER/NAME --visibility public|private` makes a project public (anyone signed in to CloudChef can read and copy it) or private. Ask the person first.
