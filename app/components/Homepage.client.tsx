@@ -41,8 +41,8 @@ export function Homepage() {
                 1
               </span>
               <span>
-                <strong className="font-medium text-content-primary">Connect Cloudflare</strong> — your code and apps
-                stay in your own account.
+                <strong className="font-medium text-content-primary">Sign in</strong> — connect your Cloudflare account
+                for your own projects, or join a shared project with no Cloudflare needed.
               </span>
             </li>
             <li className="flex items-start gap-2.5">

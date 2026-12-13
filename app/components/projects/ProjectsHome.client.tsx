@@ -901,7 +901,7 @@ function EmptyProjectsOnboarding() {
   );
 }
 
-/** Shown on `/` right after signing in with Google/email before connecting Cloudflare. */
+/** Shown on `/` right after signing in with Google/email before connecting Cloudflare or receiving a share. */
 function FirstTimeSetup() {
   const { data: session } = authClient.useSession();
   const [connecting, setConnecting] = useState(false);
@@ -924,68 +924,58 @@ function FirstTimeSetup() {
   };
 
   return (
-    <section className="showcase-card grid max-w-xl gap-5 p-6 text-sm" aria-labelledby="get-started-heading">
+    <section className="grid max-w-3xl gap-4 text-sm" aria-labelledby="get-started-heading">
       <h2 id="get-started-heading" className="text-base font-semibold text-content-primary">
         Get started
       </h2>
-      <ol className="grid gap-4">
-        <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3">
-          <span
-            aria-hidden
-            className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full bg-content-primary text-xs font-semibold text-bolt-elements-background-depth-1"
-          >
-            1
-          </span>
-          <div className="grid gap-2">
-            <p className="font-medium text-content-primary">Connect your Cloudflare account</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="showcase-card flex flex-col gap-3 p-5">
+          <div className="grid gap-1">
+            <h3 className="font-semibold text-content-primary">Work on a shared project</h3>
             <p className="text-xs text-content-secondary">
-              Your code, builds, and shipped apps live in your own Cloudflare account (Workers Paid starts at $5/mo from
-              Cloudflare).
-            </p>
-            {error ? (
-              <p role="alert" className="text-xs text-content-error">
-                {error}
-              </p>
-            ) : null}
-            {reauthReason ? (
-              <Suspense fallback={null}>
-                <ReauthenticatePrompt
-                  className="text-xs text-content-secondary"
-                  reason={reauthReason}
-                  next="connect Cloudflare"
-                  onError={setError}
-                />
-              </Suspense>
-            ) : (
-              <div>
-                <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
-                  Connect Cloudflare
-                </Button>
-              </div>
-            )}
-          </div>
-        </li>
-        <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 opacity-60">
-          <span
-            aria-hidden
-            className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-xs font-semibold text-content-secondary"
-          >
-            2
-          </span>
-          <div className="grid gap-0.5">
-            <p className="font-medium text-content-primary">Connect Antigravity (or any AI coding agent)</p>
-            <p className="text-xs text-content-secondary">
-              Copy one prompt to build personalized projects, store code, and ship live.
+              No Cloudflare account needed—it runs in the project owner&apos;s account.
             </p>
           </div>
-        </li>
-      </ol>
-      {session?.user.email ? (
-        <p className="border-t border-bolt-elements-borderColor pt-3 text-xs text-content-tertiary">
-          Only joining someone else&apos;s project? Ask them to share it with{' '}
-          <span className="break-all text-content-secondary">{session.user.email}</span> — no Cloudflare account needed.
-        </p>
-      ) : null}
+          <p className="text-xs text-content-secondary">
+            Open an invite link someone sent you, or ask them to share their project with{' '}
+            <span className="break-all font-medium text-content-primary">
+              {session?.user.email ?? 'your email address'}
+            </span>
+            . Once shared, it appears right here with a 1-click <strong className="font-medium">With AI</strong> button.
+          </p>
+        </div>
+
+        <div className="showcase-card flex flex-col gap-3 p-5">
+          <div className="grid gap-1">
+            <h3 className="font-semibold text-content-primary">Build your own projects</h3>
+            <p className="text-xs text-content-secondary">
+              Connect Cloudflare so your code, builds, and shipped apps live in your own account (Workers Paid starts at
+              $5/mo from Cloudflare).
+            </p>
+          </div>
+          {error ? (
+            <p role="alert" className="text-xs text-content-error">
+              {error}
+            </p>
+          ) : null}
+          {reauthReason ? (
+            <Suspense fallback={null}>
+              <ReauthenticatePrompt
+                className="text-xs text-content-secondary"
+                reason={reauthReason}
+                next="connect Cloudflare"
+                onError={setError}
+              />
+            </Suspense>
+          ) : (
+            <div className="mt-auto pt-1">
+              <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
+                Connect Cloudflare
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

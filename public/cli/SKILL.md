@@ -20,8 +20,8 @@ machine-readable JSON.
 ## Setup (handle automatically)
 
 - If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
-- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened (and **Connect Cloudflare** if shown).
-- If creating a project fails because Cloudflare is not connected yet, send the user to `https://cloudchef.build/sign-in` to click **Connect Cloudflare** once, then retry.
+- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened.
+- Collaborators working on a project shared with them do **not** need a Cloudflare account of their own—edits, branches, and ships run in the project owner's Cloudflare account automatically. Only creating brand-new personal projects (or remixing into your own account) needs a connected Cloudflare account (`https://cloudchef.build/sign-in`).
 
 ## Storing code projects (and shipping live to Cloudflare)
 

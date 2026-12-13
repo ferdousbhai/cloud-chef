@@ -92,6 +92,7 @@ class FakeCloudChef {
   /** What a rewrite of main answers instead of moving it, when set. */
   rewriteRefusal: { status: number; error: string } | null = null;
   hasCloudflare = true;
+  hasSharedProjects = false;
   gitRoot: string;
 
   constructor(gitRoot: string) {
@@ -168,14 +169,25 @@ class FakeCloudChef {
       if (this.polls < 2) {
         return json(428, { error: 'pending' });
       }
-      return json(200, { token: TOKEN, user: { email: 'sara@example.com' }, hasCloudflare: this.hasCloudflare });
+      return json(200, {
+        token: TOKEN,
+        user: { email: 'sara@example.com' },
+        hasCloudflare: this.hasCloudflare,
+        hasSharedProjects: this.hasSharedProjects,
+      });
     }
 
     if (request.headers.authorization !== `Bearer ${TOKEN}`) {
       return json(401, { error: 'Use a command-line token from CloudChef Settings.' });
     }
     if (route === 'GET /api/command-line/user') {
-      return json(200, { id: 'u1', name: 'Sara', email: 'sara@example.com', hasCloudflare: this.hasCloudflare });
+      return json(200, {
+        id: 'u1',
+        name: 'Sara',
+        email: 'sara@example.com',
+        hasCloudflare: this.hasCloudflare,
+        hasSharedProjects: this.hasSharedProjects,
+      });
     }
     if (route === 'GET /api/command-line/projects') {
       if (url.searchParams.get('format') === 'tsv') {
@@ -576,18 +588,31 @@ describe('cloudchef auth', () => {
     expect(status.stdout).toContain(`Logged in to 127.0.0.1:${port} as sara@example.com`);
     expect(status.stdout).not.toContain('not connected');
 
-    // When Cloudflare isn't connected yet, auth login and status point straight to /sign-in.
+    // When neither Cloudflare nor shared projects exist yet, auth login/status mention /sign-in cleanly.
     fake.hasCloudflare = false;
+    fake.hasSharedProjects = false;
     try {
       const noCfLogin = await cli(makeHome(false), ['auth', 'login']);
       expect(noCfLogin.code).toBe(0);
       expect(noCfLogin.stdout).toContain(`${fake.host}/sign-in`);
+      expect(noCfLogin.stdout).toContain('not needed for projects shared with you');
 
       const noCfStatus = await cli(home, ['auth', 'status']);
       expect(noCfStatus.code).toBe(0);
       expect(noCfStatus.stdout).toContain(`Cloudflare: not connected (connect at ${fake.host}/sign-in`);
+
+      // Invited collaborators with shared projects aren't nagged to connect Cloudflare.
+      fake.hasSharedProjects = true;
+      const sharedLogin = await cli(makeHome(false), ['auth', 'login']);
+      expect(sharedLogin.code).toBe(0);
+      expect(sharedLogin.stdout).not.toContain('/sign-in');
+
+      const sharedStatus = await cli(home, ['auth', 'status']);
+      expect(sharedStatus.code).toBe(0);
+      expect(sharedStatus.stdout).toContain('no own Cloudflare account needed');
     } finally {
       fake.hasCloudflare = true;
+      fake.hasSharedProjects = false;
     }
   });
 

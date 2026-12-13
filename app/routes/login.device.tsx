@@ -23,8 +23,9 @@ const ReauthenticatePrompt = lazy(() =>
 );
 
 /**
- * Where `cloudchef auth login` sends the person: they approve the code, get a command-line token, and—if they
- * haven't connected Cloudflare yet—can finish that step right here instead of hitting an error on their first build.
+ * Where `cloudchef auth login` sends the person: they approve the code and get a command-line token. Invited
+ * collaborators who already have shared projects are done right away (no Cloudflare needed); brand-new users with
+ * neither Cloudflare nor shared projects can optionally connect Cloudflare right here.
  */
 export const Route = createFileRoute('/login/device')({
   head: () => createPrivatePageHead('Connect coding agent | CloudChef', 'Authorize the cloudchef CLI.'),
@@ -49,7 +50,7 @@ function DeviceLogin() {
   }
   return (
     <>
-      <Approve initialCode={code ?? ''} hasCloudflare={Boolean(session.context)} />
+      <Approve initialCode={code ?? ''} hasCloudflare={Boolean(session.context)} userEmail={session.user.email} />
       <Suspense fallback={null}>
         <ChooseUsernamePrompt />
       </Suspense>
@@ -57,10 +58,19 @@ function DeviceLogin() {
   );
 }
 
-function Approve({ initialCode, hasCloudflare }: { initialCode: string; hasCloudflare: boolean }) {
+function Approve({
+  initialCode,
+  hasCloudflare,
+  userEmail,
+}: {
+  initialCode: string;
+  hasCloudflare: boolean;
+  userEmail: string;
+}) {
   const [code, setCode] = useState(initialCode);
   const [label, setLabel] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'approved'>('idle');
+  const [readyToWork, setReadyToWork] = useState(hasCloudflare);
   const [connecting, setConnecting] = useState(false);
   const [reauthReason, setReauthReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,11 +101,16 @@ function Approve({ initialCode, hasCloudflare }: { initialCode: string; hasCloud
     setState('busy');
     setError(null);
     try {
-      await postJson(
+      const result = await postJson(
         '/api/command-line/login/approve',
         { userCode: code.trim() },
-        z.object({ approved: z.literal(true) }),
+        z.object({
+          approved: z.literal(true),
+          hasCloudflare: z.optional(z.boolean()),
+          hasSharedProjects: z.optional(z.boolean()),
+        }),
       );
+      setReadyToWork(hasCloudflare || result.hasCloudflare === true || result.hasSharedProjects === true);
       setState('approved');
     } catch (failure) {
       setError(messageOf(failure, 'Could not authorize the command line. Try again.'));
@@ -123,13 +138,13 @@ function Approve({ initialCode, hasCloudflare }: { initialCode: string; hasCloud
       <section className="app-card mx-auto grid w-full max-w-md gap-4 p-6" aria-labelledby="device-login-heading">
         <BrandLink />
         {state === 'approved' ? (
-          hasCloudflare ? (
+          readyToWork ? (
             <>
               <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
                 Connected.
               </h1>
               <p className="text-sm text-content-secondary">
-                Close this tab and go back to Antigravity or your terminal—you&apos;re ready to build and ship.
+                Close this tab and go back to Antigravity or your terminal—you&apos;re ready to work.
               </p>
               <div>
                 <LinkButton to="/" variant="neutral" size="sm">
@@ -140,36 +155,46 @@ function Approve({ initialCode, hasCloudflare }: { initialCode: string; hasCloud
           ) : (
             <>
               <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
-                Connected — one last step.
+                Connected.
               </h1>
               <p className="text-sm text-content-secondary">
-                Connect your Cloudflare account so your code and shipped apps live in your own account (Cloudflare
-                Workers Paid starts at $5/mo).
+                Close this tab and return to Antigravity—or finish choosing where your projects live:
               </p>
-              {error ? (
-                <p className="text-sm text-content-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              {reauthReason ? (
-                <Suspense fallback={null}>
-                  <ReauthenticatePrompt
-                    className="text-sm text-content-secondary"
-                    reason={reauthReason}
-                    next="connect Cloudflare"
-                    onError={setError}
-                  />
-                </Suspense>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
-                    Connect Cloudflare
-                  </Button>
+              <div className="grid gap-3 rounded-lg border border-bolt-elements-borderColor p-3.5 text-sm">
+                <div className="grid gap-1.5">
+                  <p className="font-medium text-content-primary">Building your own projects?</p>
+                  <p className="text-xs text-content-secondary">
+                    Connect Cloudflare so your code and shipped apps live in your own account (Workers Paid starts at
+                    $5/mo).
+                  </p>
+                  {error ? (
+                    <p className="text-xs text-content-error" role="alert">
+                      {error}
+                    </p>
+                  ) : null}
+                  {reauthReason ? (
+                    <Suspense fallback={null}>
+                      <ReauthenticatePrompt
+                        className="text-xs text-content-secondary"
+                        reason={reauthReason}
+                        next="connect Cloudflare"
+                        onError={setError}
+                      />
+                    </Suspense>
+                  ) : (
+                    <div>
+                      <Button variant="primary" size="xs" loading={connecting} onClick={() => void connectCloudflare()}>
+                        Connect Cloudflare
+                      </Button>
+                    </div>
+                  )}
                 </div>
-              )}
-              <p className="text-xs text-content-tertiary">
-                Only working on a project someone shared with you? Skip this and close the tab.
-              </p>
+                <div className="border-t border-bolt-elements-borderColor pt-2.5 text-xs text-content-secondary">
+                  <strong className="font-medium text-content-primary">Invited to someone else&apos;s project?</strong>{' '}
+                  No Cloudflare needed—open their invite link or have them share it with{' '}
+                  <span className="break-all text-content-primary">{userEmail}</span>.
+                </div>
+              </div>
             </>
           )
         ) : (

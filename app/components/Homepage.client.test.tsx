@@ -61,20 +61,23 @@ async function renderHome(session: CloudflareAuthSession | null) {
 }
 
 describe('Homepage', () => {
-  it('shows the sign-in card and 3-step overview on / when signed out, with no feed or Explore link', async () => {
+  it('shows the sign-in card and 3-step overview (covering both own Cloudflare and shared projects) when signed out', async () => {
     const text = await renderHome(null);
     expect(text).toContain('Sign in to CloudChef');
     expect(text).toContain('Continue with Google');
-    expect(text).toContain('Connect Cloudflare');
+    expect(text).toContain('no Cloudflare needed');
     expect(text).toContain('Antigravity');
     expect(text).not.toContain('Feed');
     expect(text).not.toContain('My apps');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 
-  it('goes straight to onboarding when signed in without Cloudflare, with no Feed tab', async () => {
+  it('shows both shared-project and own-Cloudflare onboarding paths when signed in with no projects yet', async () => {
     const text = await renderHome(signedInSession);
     expect(text).toContain('Get started');
+    expect(text).toContain('Work on a shared project');
+    expect(text).toContain('No Cloudflare account needed');
+    expect(text).toContain('Build your own projects');
     expect(text).toContain('Connect Cloudflare');
     expect(text).not.toContain('Sign in to CloudChef');
     expect(document.querySelector('[role="tablist"]')).toBeNull();

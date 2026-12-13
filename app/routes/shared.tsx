@@ -114,8 +114,8 @@ function Shared() {
   }
   const can =
     invited.role === 'edit'
-      ? 'You can view, update, and ship changes to this project.'
-      : 'You can inspect this project, read its history, and download it.';
+      ? 'You can view, update, and ship changes to this project—no Cloudflare account needed.'
+      : 'You can inspect this project, read its history, and download it—no Cloudflare account needed.';
   const title = `${invited.inviterName} shared ${invited.projectName} with you`;
   if (!session) {
     return (

@@ -816,8 +816,9 @@ cmd_auth_login() {
   done
   token="$(json_field token "$HTTP_BODY")"
   email="$(json_field email "$HTTP_BODY")"
-  local has_cf
+  local has_cf has_shared
   has_cf="$(json_field hasCloudflare "$HTTP_BODY")"
+  has_shared="$(json_field hasSharedProjects "$HTTP_BODY")"
   [ -n "$token" ] || die "The server didn't send a token."
   (
     umask 077
@@ -825,13 +826,13 @@ cmd_auth_login() {
   ) || die "Could not save the token to $TOKEN_FILE."
   cmd_auth_setup_git >/dev/null
   printf 'Logged in as %s\n' "${email:-your CloudChef account}"
-  if [ "$has_cf" = "false" ]; then
-    printf 'Next: connect your Cloudflare account at %s/sign-in to create and ship your own projects.\n' "$HOST"
+  if [ "$has_cf" = "false" ] && [ "$has_shared" != "true" ]; then
+    printf 'To create your own projects, connect Cloudflare at %s/sign-in (not needed for projects shared with you).\n' "$HOST"
   fi
 }
 
 cmd_auth_status() {
-  local token source email has_cf
+  local token source email has_cf has_shared
   token="$(read_token)"
   if [ -z "$token" ]; then
     printf 'Not logged in to %s. Run: cloudchef auth login\n' "$(host_display)"
@@ -847,10 +848,15 @@ cmd_auth_status() {
   http_ok
   email="$(json_field email "$HTTP_BODY")"
   has_cf="$(json_field hasCloudflare "$HTTP_BODY")"
+  has_shared="$(json_field hasSharedProjects "$HTTP_BODY")"
   printf 'Logged in to %s as %s\n' "$(host_display)" "$email"
   printf 'Token: %s\n' "$source"
   if [ "$has_cf" = "false" ]; then
-    printf 'Cloudflare: not connected (connect at %s/sign-in to create your own projects)\n' "$HOST"
+    if [ "$has_shared" = "true" ]; then
+      printf 'Cloudflare: working on shared projects (no own Cloudflare account needed)\n'
+    else
+      printf 'Cloudflare: not connected (connect at %s/sign-in to create your own projects; not needed for shared projects)\n' "$HOST"
+    fi
   fi
 }
 
@@ -2036,8 +2042,8 @@ machine-readable JSON.
 ## Setup (handle automatically)
 
 - If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
-- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened (and **Connect Cloudflare** if shown).
-- If creating a project fails because Cloudflare is not connected yet, send the user to `https://cloudchef.build/sign-in` to click **Connect Cloudflare** once, then retry.
+- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened.
+- Collaborators working on a project shared with them do **not** need a Cloudflare account of their own—edits, branches, and ships run in the project owner's Cloudflare account automatically. Only creating brand-new personal projects (or remixing into your own account) needs a connected Cloudflare account (`https://cloudchef.build/sign-in`).
 
 ## Storing code projects (and shipping live to Cloudflare)
 
