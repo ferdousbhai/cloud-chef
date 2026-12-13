@@ -295,7 +295,7 @@ export function InteractiveLivePreview({
                 <span className="max-w-full truncate font-display text-2xl font-bold tracking-tight drop-shadow-xs sm:text-4xl">
                   {name}
                 </span>
-                <span className="mt-3 rounded-full bg-black/30 px-3.5 py-1 font-mono text-xs text-white/95 backdrop-blur-md">
+                <span className="mt-3 max-w-full truncate rounded-full bg-black/30 px-3.5 py-1 font-mono text-xs text-white/95 backdrop-blur-md">
                   {hostOf(siteUrl)}
                 </span>
               </div>

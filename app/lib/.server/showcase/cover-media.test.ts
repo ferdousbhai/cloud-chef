@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlPlaneDatabase } from '~/test/control-plane-d1';
 import {
   captureProjectCover,
@@ -81,6 +81,19 @@ function seededEnv(screenshotBytes: Uint8Array<ArrayBuffer> | null = VALID_WEBP)
   return { database, r2, quickAction, env };
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(
+      async () => new Response('<!doctype html><h1>Live</h1>', { headers: { 'Content-Type': 'text/html' } }),
+    ),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('sniffCoverImageType', () => {
   it('detects valid PNG, JPEG, and WebP headers and rejects non-images or oversized payloads', () => {
     expect(sniffCoverImageType(VALID_PNG)).toBe('image/png');
@@ -100,6 +113,27 @@ describe('captureProjectCover and uploadProjectCover', () => {
     expect(await captureProjectCover(env, { projectId: PROJECT_ID, siteUrl: 'https://localhost:8787' })).toBeNull();
     expect(await captureProjectCover(env, { projectId: PROJECT_ID, siteUrl: 'https://127.0.0.1/app' })).toBeNull();
     expect(await captureProjectCover(env, { projectId: PROJECT_ID, siteUrl: 'https://169.254.169.254/' })).toBeNull();
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
+  it('skips Browser Rendering when the live site returns 404 or non-HTML content', async () => {
+    const { env, quickAction } = seededEnv();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(
+        async () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain' } }),
+      ),
+    );
+    expect(
+      await captureProjectCover(env, { projectId: PROJECT_ID, siteUrl: 'https://broken.example.workers.dev' }),
+    ).toBeNull();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => Response.json({ ok: true })),
+    );
+    expect(
+      await captureProjectCover(env, { projectId: PROJECT_ID, siteUrl: 'https://api-only.example.workers.dev' }),
+    ).toBeNull();
     expect(quickAction).not.toHaveBeenCalled();
   });
 

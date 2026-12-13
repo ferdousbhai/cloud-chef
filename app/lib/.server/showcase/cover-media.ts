@@ -3,6 +3,8 @@ import { findAccessibleProject } from '~/lib/cloudflare/data/org-projects.server
 
 const VIEWPORT = { width: 1280, height: 800 } as const;
 const NAVIGATION_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 5_000;
+const BACKFILL_RETRY_INTERVAL_MS = 24 * 60 * 60_000;
 const MAX_COVER_BYTES = 4 * 1024 * 1024;
 const HIDE_DIALOGS_CSS = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]{display:none!important}';
 const COVER_PATH = /^\/media\/covers\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(webp|png|jpeg)$/;
@@ -124,9 +126,28 @@ async function saveCoverObject(
   return key;
 }
 
+async function isLiveHtmlPage(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) {
+      return false;
+    }
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    return contentType.includes('text/html');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Captures a fresh 1280x800 WebP screenshot of `siteUrl` via Cloudflare Browser Rendering, saves it to
- * `SHOWCASE_MEDIA`, and updates `org_projects.cover_key`. Returns the cover URL or null if capture failed.
+ * `SHOWCASE_MEDIA`, and updates `org_projects.cover_key`. Returns the cover URL or null if capture failed
+ * or if the URL does not serve a live 2xx HTML document (avoiding 404/error page thumbnails).
  */
 export async function captureProjectCover(
   env: Env,
@@ -137,6 +158,9 @@ export async function captureProjectCover(
   }
   const targetUrl = isCapturableHttpsUrl(args.siteUrl);
   if (!targetUrl) {
+    return null;
+  }
+  if (!(await isLiveHtmlPage(targetUrl))) {
     return null;
   }
   try {
@@ -293,22 +317,33 @@ export async function serveProjectCover(request: Request, env: Env): Promise<Res
 
 /**
  * Scheduled 15-minute backfill: captures WebP cover screenshots for up to 4 live projects that don't have one yet,
- * prioritizing public projects first.
+ * prioritizing public projects first and backing off 24h on broken/non-HTML URLs so they never starve healthy sites.
  */
 export async function backfillMissingCoversBestEffort(env: Env): Promise<void> {
   if (!env.BROWSER || !env.SHOWCASE_MEDIA) {
     return;
   }
   try {
+    const now = Date.now();
+    const retryBefore = now - BACKFILL_RETRY_INTERVAL_MS;
     const { results } = await env.DB.prepare(
       `SELECT id, site_url
        FROM org_projects
        WHERE site_url IS NOT NULL AND cover_key IS NULL
+         AND (cover_updated_at IS NULL OR cover_updated_at < ?1)
        ORDER BY visibility = 'public' DESC, created_at DESC
        LIMIT 4`,
-    ).all<{ id: string; site_url: string }>();
+    )
+      .bind(retryBefore)
+      .all<{ id: string; site_url: string }>();
     for (const row of results) {
-      await captureProjectCover(env, { projectId: row.id, siteUrl: row.site_url });
+      const captured = await captureProjectCover(env, { projectId: row.id, siteUrl: row.site_url });
+      if (!captured) {
+        await env.DB.prepare('UPDATE org_projects SET cover_updated_at = ?2 WHERE id = ?1 AND cover_key IS NULL')
+          .bind(row.id, Date.now())
+          .run()
+          .catch(() => undefined);
+      }
     }
   } catch (error) {
     console.warn('[Cover] Backfill sweep failed', error instanceof Error ? error.message : 'unknown error');

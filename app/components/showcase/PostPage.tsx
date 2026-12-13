@@ -548,7 +548,7 @@ function TabPill({
       aria-selected={active}
       onClick={onClick}
       className={classNames(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+        'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3.5 sm:text-sm',
         active
           ? 'bg-content-primary text-bolt-elements-background-depth-1'
           : 'bg-bolt-elements-background-depth-1 text-content-secondary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',

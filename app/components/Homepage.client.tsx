@@ -87,10 +87,10 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
 function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
   const gridClass =
     projects.length === 1
-      ? 'mx-auto grid max-w-md gap-5'
+      ? 'mx-auto grid w-full max-w-md gap-5'
       : projects.length === 2
-        ? 'mx-auto grid max-w-3xl gap-5 sm:grid-cols-2'
-        : 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3';
+        ? 'mx-auto grid w-full max-w-3xl gap-5 sm:grid-cols-2'
+        : 'grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
     <section aria-label="Live on CloudChef" className="grid gap-5 border-t border-bolt-elements-borderColor pt-10">
