@@ -4,14 +4,14 @@ import { classNames } from '~/utils/classNames';
 
 /** Curated editorial studio gradients for project visual covers (deterministic per project name/slug). */
 const COVER_PALETTES = [
-  'from-rose-500/85 via-orange-400/75 to-amber-300/80',
-  'from-indigo-600/85 via-violet-500/75 to-fuchsia-400/80',
-  'from-emerald-600/85 via-teal-500/75 to-cyan-400/80',
-  'from-sky-600/85 via-blue-500/75 to-indigo-400/80',
-  'from-amber-500/85 via-rose-500/75 to-pink-500/80',
-  'from-slate-800/90 via-indigo-700/80 to-sky-500/75',
-  'from-fuchsia-600/85 via-purple-600/75 to-indigo-500/80',
-  'from-teal-600/85 via-emerald-500/75 to-lime-400/75',
+  'from-rose-500/90 via-orange-500/80 to-amber-400/85',
+  'from-indigo-600/90 via-violet-500/80 to-fuchsia-500/80',
+  'from-emerald-600/90 via-teal-500/80 to-cyan-400/85',
+  'from-sky-600/90 via-blue-600/80 to-indigo-500/85',
+  'from-amber-500/90 via-rose-500/80 to-pink-500/85',
+  'from-slate-800/95 via-indigo-700/85 to-sky-500/80',
+  'from-fuchsia-600/90 via-purple-600/80 to-indigo-500/85',
+  'from-teal-600/90 via-emerald-500/80 to-lime-400/80',
 ] as const;
 
 function paletteFor(seed: string): string {
@@ -67,20 +67,28 @@ export function ProjectPreviewTile({
         className,
       )}
     >
-      {/* Subtle dot grid texture over the cover gradient */}
+      {/* Subtle studio lighting sheen + fine dot texture */}
       <div
         aria-hidden
         className="absolute inset-0 opacity-20"
         style={{
-          backgroundImage: 'radial-gradient(rgba(255,255,255,0.65) 1px, transparent 1px)',
-          backgroundSize: '18px 18px',
+          backgroundImage: 'radial-gradient(rgba(255,255,255,0.7) 1px, transparent 1px)',
+          backgroundSize: '20px 20px',
+        }}
+      />
+      <div
+        aria-hidden
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(80% 65% at 50% 0%, rgba(255,255,255,0.22), transparent 65%), linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.28) 100%)',
         }}
       />
 
-      {/* Fallback / loading visual cover title */}
+      {/* Fallback / loading visual cover */}
       <div
         className={classNames(
-          'absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-white transition-opacity duration-300',
+          'absolute inset-0 flex flex-col items-center justify-center px-5 pb-3 pt-9 text-center text-white transition-opacity duration-300',
           canEmbed && frameLoaded ? 'opacity-0' : 'opacity-100',
         )}
       >
@@ -88,13 +96,13 @@ export function ProjectPreviewTile({
           {name}
         </span>
         {siteUrl ? (
-          <span className="mt-1 max-w-full truncate rounded-full bg-black/25 px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-xs">
+          <span className="mt-2 max-w-[92%] truncate rounded-full bg-black/30 px-3 py-1 font-mono text-[11px] text-white/95 backdrop-blur-md">
             {hostOf(siteUrl)}
           </span>
         ) : null}
       </div>
 
-      {/* Live scaled preview iframe when the project has a live URL */}
+      {/* Live scaled preview iframe when the project has a live, frameable URL */}
       {canEmbed && siteUrl ? (
         <iframe
           src={siteUrl}
@@ -111,7 +119,7 @@ export function ProjectPreviewTile({
         />
       ) : null}
 
-      {/* Top status pills */}
+      {/* Top glass status pills */}
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
         {shipping ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
@@ -169,6 +177,7 @@ export function InteractiveLivePreview({
 }) {
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [reloadKey, setReloadKey] = useState(0);
+  const [loaded, setLoaded] = useState(false);
 
   if (siteFrameable === false) {
     return (
@@ -178,9 +187,7 @@ export function InteractiveLivePreview({
             <RocketIcon className="size-4 text-emerald-500" aria-hidden />
             Live at {hostOf(siteUrl)}
           </p>
-          <p className="text-xs text-content-secondary">
-            This app prefers opening in its own tab rather than an inline frame.
-          </p>
+          <p className="text-xs text-content-secondary">This app opens in its own tab rather than an inline frame.</p>
         </div>
         <a
           href={siteUrl}
@@ -199,7 +206,7 @@ export function InteractiveLivePreview({
     <div className="showcase-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/70 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
             Live
           </span>
@@ -223,9 +230,9 @@ export function InteractiveLivePreview({
               aria-pressed={viewport === 'desktop'}
               onClick={() => setViewport('desktop')}
               className={classNames(
-                'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                'rounded-md px-2.5 py-0.5 text-[11px] font-medium transition-colors',
                 viewport === 'desktop'
-                  ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                  ? 'bg-bolt-elements-background-depth-3 text-content-primary'
                   : 'text-content-secondary hover:text-content-primary',
               )}
             >
@@ -236,9 +243,9 @@ export function InteractiveLivePreview({
               aria-pressed={viewport === 'mobile'}
               onClick={() => setViewport('mobile')}
               className={classNames(
-                'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                'rounded-md px-2.5 py-0.5 text-[11px] font-medium transition-colors',
                 viewport === 'mobile'
-                  ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                  ? 'bg-bolt-elements-background-depth-3 text-content-primary'
                   : 'text-content-secondary hover:text-content-primary',
               )}
             >
@@ -247,7 +254,10 @@ export function InteractiveLivePreview({
           </div>
           <button
             type="button"
-            onClick={() => setReloadKey((count) => count + 1)}
+            onClick={() => {
+              setLoaded(false);
+              setReloadKey((count) => count + 1);
+            }}
             className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 py-1 text-xs font-medium text-content-secondary hover:text-content-primary"
           >
             Reload
@@ -263,15 +273,22 @@ export function InteractiveLivePreview({
           </a>
         </div>
       </div>
-      <div className="flex justify-center bg-bolt-elements-background-depth-2/40 p-0 sm:p-4">
+      <div className="relative flex justify-center bg-bolt-elements-background-depth-2/40 p-0 sm:p-4">
+        {!loaded ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 sm:inset-4 animate-pulse rounded-none bg-bolt-elements-background-depth-3/50 sm:rounded-xl"
+          />
+        ) : null}
         <iframe
           key={reloadKey}
           src={siteUrl}
           title={`${name} live app`}
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
           referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(true)}
           className={classNames(
-            'h-[70vh] min-h-[420px] max-h-[760px] border-0 bg-white transition-all duration-200',
+            'relative h-[70vh] min-h-[420px] max-h-[760px] border-0 bg-white transition-all duration-200',
             viewport === 'mobile'
               ? 'w-[390px] max-w-full rounded-2xl border border-bolt-elements-borderColor shadow-md'
               : 'w-full sm:rounded-xl sm:border sm:border-bolt-elements-borderColor',

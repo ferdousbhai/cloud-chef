@@ -8,6 +8,7 @@
 @import './variables.css' layer(utilities);
 @import './home.css' layer(utilities);
 @import './app-shell.css' layer(utilities);
+@import './showcase.css';
 @import 'tailwindcss' source(none);
 
 @source '../components/**/*.{ts,tsx}';
@@ -16,17 +17,17 @@
 @source not '../**/*.spec.{ts,tsx}';
 
 @theme {
-  --font-display: var(--cc-font-mono);
-  --font-sans: var(--cc-font-mono);
+  --font-display: var(--cc-font-sans);
+  --font-sans: var(--cc-font-sans);
   --font-mono: var(--cc-font-mono);
 
   --radius: var(--cc-radius);
   --radius-sm: var(--cc-radius-sm);
   --radius-md: var(--cc-radius);
   --radius-lg: var(--cc-radius-lg);
-  --radius-xl: var(--cc-radius-lg);
-  --radius-2xl: var(--cc-radius-lg);
-  --radius-3xl: var(--cc-radius-lg);
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-3xl: 24px;
 
   --shadow-raised: var(--cc-shadow-raised);
   --shadow-panel: var(--cc-shadow-panel);

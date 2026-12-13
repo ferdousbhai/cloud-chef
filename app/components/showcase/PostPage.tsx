@@ -112,7 +112,8 @@ function ProjectPageContent({
   const [canManageFromAddress, setCanManageFromAddress] = useState(initialPermissions?.canManage === true);
   const [canEditFromAddress, setCanEditFromAddress] = useState(initialPermissions?.canEdit === true);
   const hasLiveSite = Boolean(project.siteUrl);
-  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(hasLiveSite));
+  const canInlinePreview = hasLiveSite && project.siteFrameable !== false;
+  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(canInlinePreview));
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -141,9 +142,9 @@ function ProjectPageContent({
 
   const canManage = manages(project.id) || canManageFromAddress;
   const canEdit = canManage || edits(project.id) || canEditFromAddress;
-  const defaultTab: ProjectTab = hasLiveSite ? 'preview' : 'code';
+  const defaultTab: ProjectTab = canInlinePreview ? 'preview' : 'code';
   const effectiveTab: ProjectTab =
-    tab === 'settings' && !canManage ? defaultTab : tab === 'preview' && !hasLiveSite ? 'code' : tab;
+    tab === 'settings' && !canManage ? defaultTab : tab === 'preview' && !canInlinePreview ? 'code' : tab;
 
   const selectTab = (next: ProjectTab) => {
     setTab(next);
@@ -186,12 +187,14 @@ function ProjectPageContent({
               <Avatar name={project.owner.name} image={project.owner.image} size={40} />
             </PersonLink>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-base leading-tight">
-                <PersonLink username={owner} className="font-medium text-content-secondary hover:underline">
+              <div className="flex flex-wrap items-center gap-1.5 text-sm leading-tight sm:text-base">
+                <PersonLink username={owner} className="font-mono font-medium text-content-secondary hover:underline">
                   @{owner}
                 </PersonLink>
                 <span className="text-content-tertiary">/</span>
-                <h1 className="truncate font-display text-lg font-bold text-content-primary">{project.name}</h1>
+                <h1 className="truncate font-display text-lg font-bold tracking-tight text-content-primary sm:text-xl">
+                  {project.name}
+                </h1>
                 {!project.isPublic ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
                     <LockClosedIcon className="size-3" aria-hidden />
@@ -209,29 +212,43 @@ function ProjectPageContent({
               ) : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {project.siteUrl ? (
               <a
                 href={project.siteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-medium text-white no-underline hover:bg-emerald-500"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-semibold text-white no-underline shadow-xs transition-colors hover:bg-emerald-500"
               >
+                <span className="size-1.5 rounded-full bg-emerald-200" aria-hidden />
                 Open live
                 <ExternalLinkIcon className="size-3.5" aria-hidden />
               </a>
             ) : null}
-            <Button size="xs" variant="primary" icon={<DesktopIcon />} onClick={() => setShowOpenAi(true)}>
+            <Button
+              size="xs"
+              variant={project.siteUrl ? 'neutral' : 'primary'}
+              className="min-h-8 rounded-full! px-3!"
+              icon={<DesktopIcon />}
+              onClick={() => setShowOpenAi(true)}
+            >
               Open with AI
             </Button>
             {project.isPublic || canManage ? (
-              <Button size="xs" variant="neutral" icon={<CopyIcon />} onClick={copy.start}>
+              <Button
+                size="xs"
+                variant="neutral"
+                className="min-h-8 rounded-full! px-3!"
+                icon={<CopyIcon />}
+                onClick={copy.start}
+              >
                 Remix
               </Button>
             ) : null}
             <Button
               size="xs"
               variant="subtle"
+              className="min-h-8 rounded-full! px-2.5!"
               icon={sharedLink ? <CheckIcon /> : <Share2Icon />}
               onClick={() => void sharePage()}
             >
@@ -243,6 +260,7 @@ function ProjectPageContent({
                   variant: 'subtle',
                   size: 'xs',
                   inline: true,
+                  className: 'min-h-8 rounded-full!',
                   title: 'More actions',
                   icon: <DotsHorizontalIcon />,
                 }}
@@ -262,8 +280,12 @@ function ProjectPageContent({
         ) : null}
       </header>
 
-      <nav role="tablist" aria-label="Project sections" className="mb-5 flex items-center gap-1.5 overflow-x-auto pb-1">
-        {hasLiveSite ? (
+      <nav
+        role="tablist"
+        aria-label="Project sections"
+        className="no-scrollbar mb-5 flex items-center gap-1 overflow-x-auto pb-1 sm:gap-1.5"
+      >
+        {canInlinePreview ? (
           <TabPill
             active={effectiveTab === 'preview'}
             icon={<EyeOpenIcon className="size-3.5" aria-hidden />}
@@ -446,10 +468,10 @@ function TabPill({
       aria-selected={active}
       onClick={onClick}
       className={classNames(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
         active
           ? 'bg-content-primary text-bolt-elements-background-depth-1'
-          : 'bg-bolt-elements-background-depth-2/70 text-content-secondary hover:bg-bolt-elements-background-depth-2 hover:text-content-primary',
+          : 'bg-bolt-elements-background-depth-1 text-content-secondary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
       )}
     >
       {icon}

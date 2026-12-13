@@ -26,8 +26,7 @@
 
 .cloudchef-brand-name {
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: -0.025em;
 }
 
 /* One layout for every state of the home — loading, signed out, signed in with projects below, and a project's

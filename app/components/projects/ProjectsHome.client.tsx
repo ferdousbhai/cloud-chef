@@ -211,12 +211,50 @@ function download(projectId: string, name: string) {
 }
 
 function OwnProjects({ action, onDialog }: { action: ReactNode; onDialog: (dialog: OpenDialog) => void }) {
+  const { data: session } = authClient.useSession();
+  const username = session?.user.username ?? null;
   const added = useConnectionProjects(onDialog);
-  const projects = [...(added.projects ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const [query, setQuery] = useState('');
+  const sorted = [...(added.projects ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const normalizedQuery = query.trim().toLowerCase();
+  const projects = normalizedQuery
+    ? sorted.filter(
+        (project) =>
+          project.name.toLowerCase().includes(normalizedQuery) ||
+          (project.fullName?.toLowerCase().includes(normalizedQuery) ?? false) ||
+          (project.description?.toLowerCase().includes(normalizedQuery) ?? false),
+      )
+    : sorted;
+  const hasPublicProfile = sorted.some((project) => project.visibility === 'public');
 
   return (
     <section aria-labelledby="my-projects" className="grid gap-4">
-      <SectionHeading id="my-projects" action={action}>
+      <SectionHeading
+        id="my-projects"
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {sorted.length >= 4 ? (
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Filter projects…"
+                aria-label="Filter projects"
+                className="h-7 w-40 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 text-xs text-content-primary placeholder:text-content-tertiary focus:border-content-accent focus:outline-hidden sm:w-52"
+              />
+            ) : null}
+            {username && hasPublicProfile ? (
+              <a
+                href={`/${username}`}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 font-mono text-xs text-content-secondary no-underline transition-colors hover:border-content-secondary/40 hover:text-content-primary"
+              >
+                @{username}
+              </a>
+            ) : null}
+            {action}
+          </div>
+        }
+      >
         My projects
       </SectionHeading>
       {added.loadFailed ? (
@@ -233,8 +271,10 @@ function OwnProjects({ action, onDialog }: { action: ReactNode; onDialog: (dialo
           </p>
           <ProjectCardSkeletons />
         </>
-      ) : projects.length === 0 ? (
+      ) : sorted.length === 0 ? (
         <EmptyProjectsOnboarding />
+      ) : projects.length === 0 ? (
+        <p className="py-8 text-center text-sm text-content-secondary">No projects matching “{query.trim()}”.</p>
       ) : (
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (

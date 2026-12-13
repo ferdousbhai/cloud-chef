@@ -1,9 +1,6 @@
 :root {
-  line-height: 1.55;
-  font-family: var(--cc-font-mono);
-  font-synthesis: none;
-  /* Deliberate for a coding face: no `!=`/`=>` ligatures anywhere. */
-  font-variant-ligatures: none;
+  line-height: 1.5;
+  font-family: var(--cc-font-sans);
 }
 
 html {
@@ -107,12 +104,16 @@ button,
 }
 
 .cloudchef-header {
+  position: sticky;
+  top: 0;
   z-index: 30;
   height: var(--header-height);
   min-height: var(--header-height);
   flex-shrink: 0;
   border-bottom: 1px solid var(--cc-border-transparent);
-  background: var(--cc-background-primary);
+  background: color-mix(in srgb, var(--cc-background-primary) 86%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--cc-content-primary);
 }
 
@@ -150,7 +151,7 @@ button,
   gap: 10px;
   color: var(--cc-content-primary);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 
@@ -162,10 +163,10 @@ button,
   max-width: 760px;
   margin: 12px 0 0;
   color: var(--cc-content-primary);
-  font-size: 36px;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 40px;
-  letter-spacing: -0.02em;
+  line-height: 36px;
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 

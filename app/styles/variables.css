@@ -1,85 +1,84 @@
 /*
- * CloudChef retro terminal palette.
+ * CloudChef modern studio palette.
  *
- * Ramps below are the Tokyo Night family: a low-chroma slate ground with
- * saturated terminal accents. Dark is Tokyo Night Storm, light is Tokyo Night
- * Day. Token names are unchanged so every component inherits the new theme.
+ * Clean neutral charcoal dark mode and crisp gallery light mode with a warm
+ * coral-orange studio accent. Token names stay stable across all components.
  */
 :root {
-  --cc-neutral-2: rgb(192, 202, 245);
-  --cc-neutral-12: rgb(22, 22, 30);
+  --cc-neutral-2: rgb(244, 245, 249);
+  --cc-neutral-12: rgb(15, 16, 21);
 }
 
 :root,
 html.light {
-  --cc-accent: rgb(156, 64, 12);
+  --cc-accent: rgb(234, 88, 12);
   --cc-accent-ink: rgb(255, 255, 255);
-  --cc-background-primary: rgb(220, 222, 229);
+  --cc-background-primary: rgb(247, 248, 250);
   --cc-background-secondary: rgb(255, 255, 255);
-  --cc-background-tertiary: rgb(206, 210, 224);
-  --cc-background-highlight: rgb(194, 199, 218);
-  --cc-background-success: rgb(219, 243, 194);
-  --cc-background-warning: rgb(245, 227, 181);
-  --cc-background-error: rgb(255, 218, 224);
-  --cc-content-primary: rgb(51, 53, 91);
-  --cc-content-secondary: rgb(97, 114, 176);
-  --cc-content-tertiary: rgb(132, 140, 181);
-  --cc-content-accent: rgb(156, 64, 12);
-  --cc-content-success: rgb(88, 117, 57);
-  --cc-content-warning: rgb(177, 92, 0);
-  --cc-content-error: rgb(197, 32, 76);
-  --cc-content-error-secondary: rgb(245, 42, 101);
-  --cc-content-link: rgb(46, 125, 233);
-  --cc-border-transparent: rgba(51, 53, 91, 0.2);
-  --cc-border-selected: rgb(156, 64, 12);
+  --cc-background-tertiary: rgb(238, 240, 244);
+  --cc-background-highlight: rgb(229, 233, 240);
+  --cc-background-success: rgb(220, 252, 231);
+  --cc-background-warning: rgb(254, 243, 199);
+  --cc-background-error: rgb(255, 228, 230);
+  --cc-content-primary: rgb(17, 19, 24);
+  --cc-content-secondary: rgb(88, 96, 112);
+  --cc-content-tertiary: rgb(132, 141, 158);
+  --cc-content-accent: rgb(217, 78, 11);
+  --cc-content-success: rgb(21, 128, 61);
+  --cc-content-warning: rgb(180, 83, 9);
+  --cc-content-error: rgb(190, 18, 60);
+  --cc-content-error-secondary: rgb(225, 29, 72);
+  --cc-content-link: rgb(37, 99, 235);
+  --cc-border-transparent: rgba(17, 19, 24, 0.1);
+  --cc-border-selected: rgb(234, 88, 12);
   --background-primary: var(--cc-background-primary);
-  --background-primary-rgb: 220 222 229;
-  --background-secondary-rgb: 236 237 241;
+  --background-primary-rgb: 247 248 250;
+  --background-secondary-rgb: 255 255 255;
   --content-primary: var(--cc-content-primary);
-  --content-primary-rgb: 51 53 91;
+  --content-primary-rgb: 17 19 24;
   --content-secondary: var(--cc-content-secondary);
-  --content-secondary-rgb: 97 114 176;
+  --content-secondary-rgb: 88 96 112;
   --content-tertiary: var(--cc-content-tertiary);
-  --content-tertiary-rgb: 132 140 181;
+  --content-tertiary-rgb: 132 141 158;
   --content-link: var(--cc-content-link);
   --border-transparent: var(--cc-border-transparent);
-  --border-transparent-rgb: 51 53 91 / 0.2;
+  --border-transparent-rgb: 17 19 24 / 0.1;
 }
 
 :root,
 html.dark {
-  --cc-accent: rgb(255, 173, 112);
-  --cc-accent-ink: rgb(26, 27, 38);
-  --cc-background-primary: rgb(26, 27, 38);
-  --cc-background-secondary: rgb(36, 40, 59);
-  --cc-background-tertiary: rgb(41, 46, 66);
-  --cc-background-highlight: rgb(52, 58, 82);
-  --cc-background-success: rgb(45, 63, 30);
-  --cc-background-warning: rgb(84, 58, 24);
-  --cc-background-error: rgb(74, 25, 38);
-  --cc-content-primary: rgb(192, 202, 245);
-  --cc-content-secondary: rgb(169, 177, 214);
-  --cc-content-tertiary: rgb(122, 132, 176);
-  --cc-content-accent: rgb(255, 173, 112);
-  --cc-content-success: rgb(158, 206, 106);
-  --cc-content-warning: rgb(224, 175, 104);
-  --cc-content-error: rgb(255, 154, 172);
-  --cc-content-error-secondary: rgb(247, 118, 142);
-  --cc-content-link: rgb(125, 207, 255);
-  --cc-border-transparent: rgba(192, 202, 245, 0.16);
-  --cc-border-selected: rgb(255, 173, 112);
+  --cc-accent: rgb(255, 146, 84);
+  --cc-accent-ink: rgb(17, 18, 23);
+  --cc-background-primary: rgb(13, 14, 18);
+  --cc-background-secondary: rgb(21, 23, 30);
+  --cc-background-tertiary: rgb(30, 33, 43);
+  --cc-background-highlight: rgb(40, 44, 58);
+  --cc-background-success: rgb(20, 48, 34);
+  --cc-background-warning: rgb(62, 43, 16);
+  --cc-background-error: rgb(68, 22, 34);
+  --cc-content-primary: rgb(244, 245, 249);
+  --cc-content-secondary: rgb(163, 170, 188);
+  --cc-content-tertiary: rgb(113, 121, 142);
+  --cc-content-accent: rgb(255, 158, 102);
+  --cc-content-success: rgb(74, 222, 128);
+  --cc-content-warning: rgb(251, 191, 36);
+  --cc-content-error: rgb(253, 164, 175);
+  --cc-content-error-secondary: rgb(251, 113, 133);
+  --cc-content-link: rgb(125, 211, 252);
+  --cc-border-transparent: rgba(255, 255, 255, 0.1);
+  --cc-border-selected: rgb(255, 146, 84);
   --background-primary: var(--cc-background-primary);
-  --background-primary-rgb: 26 27 38;
-  --background-secondary-rgb: 36 40 59;
+  --background-primary-rgb: 13 14 18;
+  --background-secondary-rgb: 21 23 30;
   --content-primary: var(--cc-content-primary);
-  --content-primary-rgb: 192 202 245;
+  --content-primary-rgb: 244 245 249;
   --content-secondary: var(--cc-content-secondary);
-  --content-secondary-rgb: 169 177 214;
+  --content-secondary-rgb: 163 170 188;
   --content-tertiary: var(--cc-content-tertiary);
-  --content-tertiary-rgb: 122 132 176;
+  --content-tertiary-rgb: 113 121 142;
   --content-link: var(--cc-content-link);
   --border-transparent: var(--cc-border-transparent);
-  --border-transparent-rgb: 192 202 245 / 0.16;
+  --border-transparent-rgb: 255 255 255 / 0.1;
 }
 
 :root {
@@ -91,27 +90,21 @@ html.dark {
 }
 
 :root {
-  --header-height: 48px;
+  --header-height: 56px;
 
-  /* Retro chrome primitives. Square-ish corners and a stacked drop shadow
-     stand in for the soft blurred surfaces the previous theme used. */
+  --cc-font-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
   --cc-font-mono:
     'Geist Mono Variable', 'Geist Mono', 'Geist Mono Fallback', ui-monospace, SFMono-Regular, 'SF Mono', Menlo,
     Consolas, monospace;
-  --cc-radius-sm: 4px;
-  --cc-radius: 6px;
-  --cc-radius-lg: 8px;
-  --cc-tracking-label: 0.12em;
-  /* One motion curve for the whole app: decelerates into place. Colour and
-     opacity take --cc-duration-fade, anything that moves takes
-     --cc-duration-move. */
+  --cc-radius-sm: 6px;
+  --cc-radius: 10px;
+  --cc-radius-lg: 14px;
+  --cc-tracking-label: 0.08em;
   --cc-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --cc-duration-fade: 300ms;
-  --cc-duration-move: 500ms;
-  /* Three layers, not six: at -12px spread and tighter the shadow rect is
-     inside the border box, so the extra blurs rasterise under an opaque
-     element. This renders identically for half the blur work. */
-  --cc-shadow-raised:
-    0 1px 0 0 rgba(0, 0, 0, 0.1), 0 3px 18px -6px rgba(0, 0, 0, 0.2), 0 6px 30px -12px rgba(0, 0, 0, 0.3);
-  --cc-shadow-panel: 0 2px 0 0 rgba(0, 0, 0, 0.12), 0 18px 48px -24px rgba(0, 0, 0, 0.55);
+  --cc-duration-fade: 200ms;
+  --cc-duration-move: 320ms;
+  --cc-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.14), 0 6px 20px -8px rgba(0, 0, 0, 0.32);
+  --cc-shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 20px 50px -24px rgba(0, 0, 0, 0.55);
 }

@@ -19,6 +19,7 @@ export function SignInPrompt({
   initialError = null,
   returnTo,
   showBrand = true,
+  embedded = false,
 }: {
   title: string;
   description?: string;
@@ -26,20 +27,22 @@ export function SignInPrompt({
   /** Where signing in returns to; this page by default. */
   returnTo?: string;
   showBrand?: boolean;
+  /** Render directly as an inline card (e.g. inside the signed-out Homepage) without a full-screen page shell. */
+  embedded?: boolean;
 }) {
   const { data: session, error: sessionError } = authClient.useSession();
 
   if (!session && sessionError) {
     return (
-      <PromptCard title={title} showBrand={showBrand}>
+      <PromptCard title={title} showBrand={showBrand} embedded={embedded}>
         <SessionCheckError className="mt-4" />
       </PromptCard>
     );
   }
   if (session) {
     return (
-      <PromptCard title="You’re signed in" showBrand={showBrand}>
-        <p className="app-page-lede">Your space is ready.</p>
+      <PromptCard title="You’re signed in" showBrand={showBrand} embedded={embedded}>
+        <p className="mt-2 text-sm text-content-secondary">Your space is ready.</p>
         <Suspense fallback={null}>
           <ChooseUsernamePrompt />
         </Suspense>
@@ -47,9 +50,9 @@ export function SignInPrompt({
     );
   }
   return (
-    <PromptCard title={title} showBrand={showBrand}>
-      {description ? <p className="app-page-lede wrap-break-word">{description}</p> : null}
-      <GoogleSignInButton initialError={initialError} returnTo={returnTo} />
+    <PromptCard title={title} showBrand={showBrand} embedded={embedded}>
+      {description ? <p className="mt-2 text-sm text-content-secondary text-pretty">{description}</p> : null}
+      <GoogleSignInButton initialError={initialError} returnTo={returnTo} compact={!title && !description} />
     </PromptCard>
   );
 }
@@ -58,7 +61,15 @@ function returnURLFor(returnTo: string | undefined): string {
   return returnTo ? new URL(returnTo, window.location.origin).href : window.location.href;
 }
 
-function GoogleSignInButton({ initialError = null, returnTo }: { initialError?: string | null; returnTo?: string }) {
+function GoogleSignInButton({
+  initialError = null,
+  returnTo,
+  compact = false,
+}: {
+  initialError?: string | null;
+  returnTo?: string;
+  compact?: boolean;
+}) {
   const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
 
@@ -74,7 +85,7 @@ function GoogleSignInButton({ initialError = null, returnTo }: { initialError?: 
   };
 
   return (
-    <div className="mt-5 grid gap-3">
+    <div className={classNames('grid gap-3', compact ? 'mt-0' : 'mt-6')}>
       {error ? (
         <p className="text-sm text-content-error" role="alert">
           {error}
@@ -82,15 +93,15 @@ function GoogleSignInButton({ initialError = null, returnTo }: { initialError?: 
       ) : null}
       <Button
         size="lg"
-        variant="primary"
-        className="w-full justify-center gap-2.5 rounded-xl py-3 font-medium"
+        variant="neutral"
+        className="w-full justify-center gap-2.5 rounded-xl border border-black/15! bg-white! py-3 text-sm font-semibold text-[#111318]! shadow-sm hover:bg-neutral-100!"
         loading={busy}
         onClick={() => void continueWithGoogle()}
       >
         <GoogleMark />
         Continue with Google
       </Button>
-      <p className="text-center text-xs text-content-tertiary">
+      <p className="text-center text-xs leading-relaxed text-content-tertiary">
         One account for your code, live apps, and local AI coding agents.
       </p>
     </div>
@@ -136,14 +147,34 @@ export function SessionCheckError({ className }: { className?: string }) {
   );
 }
 
-function PromptCard({ title, showBrand, children }: { title: string; showBrand: boolean; children: ReactNode }) {
-  return (
-    <div className="app-page-shell flex min-h-full items-center px-4 py-6">
-      <div className="app-card mx-auto w-full max-w-md rounded-2xl p-6 shadow-sm">
-        {showBrand ? <BrandLink className="mb-6" /> : null}
-        <h1 className="app-page-title mt-0!">{title}</h1>
-        {children}
-      </div>
+function PromptCard({
+  title,
+  showBrand,
+  embedded,
+  children,
+}: {
+  title: string;
+  showBrand: boolean;
+  embedded: boolean;
+  children: ReactNode;
+}) {
+  const card = (
+    <div className="showcase-card mx-auto w-full max-w-md p-6 text-center shadow-panel sm:p-7">
+      {showBrand ? (
+        <div className="mb-5 flex justify-center">
+          <BrandLink />
+        </div>
+      ) : null}
+      {title ? (
+        <h1 className="font-display text-2xl font-bold tracking-tight text-content-primary text-balance">{title}</h1>
+      ) : null}
+      {children}
     </div>
   );
+
+  if (embedded) {
+    return card;
+  }
+
+  return <div className="app-page-shell studio-hero-glow flex min-h-full items-center px-4 py-8">{card}</div>;
 }

@@ -96,4 +96,12 @@ describe('visual project page', () => {
     expect(markup).not.toContain('Ask Gemini');
     expect(markup).not.toContain('>Settings<');
   });
+
+  it('skips the empty Preview tab and defaults to Code when a live site blocks inline framing', async () => {
+    const markup = await renderInRouter(<PostPage project={{ ...SAMPLE_PROJECT, siteFrameable: false }} />);
+    expect(markup).toContain('Open live');
+    expect(markup).toContain('Code');
+    expect(markup).not.toContain('>Preview<');
+    expect(markup).not.toContain('<iframe');
+  });
 });
