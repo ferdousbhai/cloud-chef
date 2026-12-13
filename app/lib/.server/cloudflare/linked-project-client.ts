@@ -336,6 +336,10 @@ const claimedDeploymentSchema = z.object({
   attempt: z.int().check(z.positive()),
   /** A collaborator's publish: it may use what the project's Worker already uses, and add nothing. */
   restricted: z.optional(z.boolean()),
+  /** Enforce strict per-project multi-tenant isolation on shared platform hosting. */
+  managedIsolation: z.optional(z.boolean()),
+  /** Optional custom wildcard base domain configured for live hosted apps. */
+  appBaseDomain: z.optional(z.nullable(z.string())),
   /** Public projects fail closed if the pre-deploy safety scan detects committed secrets or `.env` files. */
   isPublic: z.optional(z.boolean()),
   repo: z.string().check(z.minLength(1)),

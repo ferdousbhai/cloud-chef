@@ -158,6 +158,10 @@ export async function unusedCloudflareAuthorization(db: D1Database, accountId: s
          AND NOT EXISTS (
            SELECT 1 FROM cloudflare_connections AS connections
            WHERE connections.account_id = authorizations.account_id AND connections.status = 'active'
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM platform_hosting_backends AS backends
+           WHERE backends.account_id = authorizations.account_id
          )`,
     )
     .bind(accountId)
@@ -170,7 +174,9 @@ export function deleteUnusedCloudflareAuthorization(db: D1Database, accountId: s
   return db
     .prepare(
       `DELETE FROM cloudflare_authorizations
-       WHERE account_id = ?1 AND NOT EXISTS (SELECT 1 FROM cloudflare_connections WHERE account_id = ?1)`,
+       WHERE account_id = ?1
+         AND NOT EXISTS (SELECT 1 FROM cloudflare_connections WHERE account_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM platform_hosting_backends WHERE account_id = ?1)`,
     )
     .bind(accountId);
 }

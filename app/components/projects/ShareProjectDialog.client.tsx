@@ -261,8 +261,8 @@ export function ShareProjectDialog({
       </div>
       <p className="mt-4 text-xs text-content-tertiary">
         {sharing?.team
-          ? 'Their builds and deploys run in this project’s Cloudflare account and can’t add new Cloudflare resources.'
-          : 'Their builds and deploys run in your Cloudflare account and can’t add new Cloudflare resources.'}
+          ? 'Collaborators can push code and ship updates, but only an admin can add new databases or storage.'
+          : 'Collaborators can push code and ship updates, but only the project owner can add new databases or storage.'}
       </p>
     </Modal>
   );

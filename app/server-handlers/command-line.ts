@@ -1,9 +1,5 @@
 import * as z from 'zod/mini';
-import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
-import { findAccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
-import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
-import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
-import { isCurrentAccountRuntime } from '~/workflows/account-runtime-provisioning';
+import { ensureManagedUserSpace, getHostingProvider } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import {
@@ -17,7 +13,7 @@ import {
   startCommandLineLogin,
   TooManyCommandLineTokensError,
 } from '~/lib/cloudflare/data/command-line-tokens.server';
-import { canUseConnection, listWorkspaceContexts } from '~/lib/cloudflare/data/organization-access.server';
+import { listWorkspaceContexts } from '~/lib/cloudflare/data/organization-access.server';
 import {
   findAccessibleProject,
   findReadableProject,
@@ -30,9 +26,7 @@ import {
 } from '~/lib/cloudflare/data/org-projects.server';
 import { getAuthSession } from '~/lib/.server/auth';
 import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
-import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
 import { sharedCapabilitySubject } from '~/lib/.server/cloudflare/shared-project';
-import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
 import { formatSecretFindingsSummary, type SecretFinding } from '~/lib/safety';
@@ -118,8 +112,8 @@ export async function tokenUser(request: Request, env: Env): Promise<string | nu
 }
 
 /**
- * The connected account's single thin runtime (`account_runtimes`) and a signed capability for it.
- * If the account runtime is not ready yet or is behind the current build, triggers background provisioning.
+ * Resolves the hosting runtime endpoint and signed capability for a project's connection via the internal
+ * HostingProvider abstraction.
  */
 export async function accountRuntimeFor(
   request: Request,
@@ -128,42 +122,14 @@ export async function accountRuntimeFor(
   connectionId: string,
   options: { subject?: string; requireMember?: boolean } = {},
 ): Promise<{ endpoint: string; token: string } | { refusal: string; status: number }> {
-  const connection = await findActiveCloudflareConnection(env.DB, connectionId);
-  if (!connection) {
-    return { refusal: 'You no longer have access to this project’s account.', status: 403 };
-  }
-  const requireMember = options.requireMember !== false;
-  if (requireMember && !(await canUseConnection(env.DB, userId, connection))) {
-    return { refusal: 'You no longer have access to this project’s account.', status: 403 };
-  }
-  const accountRuntime = await findAccountRuntime(env.DB, connection.id).catch(() => null);
-  if (
-    accountRuntime &&
-    accountRuntime.connectionGeneration === connection.generation &&
-    accountRuntime.protocolVersion === ACCOUNT_RUNTIME_PROTOCOL_VERSION &&
-    env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY
-  ) {
-    if (!isCurrentAccountRuntime(accountRuntime)) {
-      await prepareAccountRuntimeInBackground(env, connection);
-    }
-    const secret = await deriveAccountRuntimeSecret({
-      encryptionKeyBase64: env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY,
-      accountId: connection.accountId,
-      connectionId: connection.id,
-      connectionGeneration: connection.generation,
-    });
-    const capability = await mintRuntimeCapability({
-      secret,
-      subject: options.subject ?? userId,
-      origin: publicOrigin(request),
-    });
-    return { endpoint: accountRuntime.endpoint, token: capability.token };
-  }
-  await prepareAccountRuntimeInBackground(env, connection);
-  return {
-    refusal: 'This project’s account runtime is being prepared. Try again in a moment.',
-    status: 503,
-  };
+  return getHostingProvider('cloudflare').resolveRuntime({
+    request,
+    env,
+    userId,
+    connectionId,
+    subject: options.subject,
+    requireMember: options.requireMember,
+  });
 }
 
 /** `/git/<project id>.git/…`: git from the person's own computer, sent on to their runtime's git proxy. */
@@ -820,8 +786,13 @@ export function copyProjectAction({ request, env }: { request: Request; env: Env
     if ('response' in body) {
       return body.response;
     }
-    if (!session.context) {
-      return Response.json({ error: 'Connect Cloudflare first, to have an account to copy it into.' }, { status: 409 });
+    let connectionId = session.context?.connectionId ?? null;
+    if (!connectionId) {
+      const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
+      connectionId = ensured?.connectionId ?? null;
+    }
+    if (!connectionId) {
+      return Response.json({ error: 'CloudChef hosting is not ready yet. Try again shortly.' }, { status: 503 });
     }
     const source = await findReadable(env.DB, { id: body.data.projectId }, session.user.id);
     if (!source) {
@@ -830,7 +801,7 @@ export function copyProjectAction({ request, env }: { request: Request; env: Env
     const copied = await copyReadable(request, env, {
       userId: session.user.id,
       source,
-      connectionId: session.context.connectionId,
+      connectionId,
       name: body.data.name || source.name,
     });
     return 'refusal' in copied
@@ -910,10 +881,11 @@ export async function commandLineCopyProjectAction({
 }
 
 /**
- * An account the user can create or remix projects into (`Personal`, or a space where they're an admin). If they
- * haven't connected their own Cloudflare account yet (e.g. an invited collaborator), point straight to `/sign-in`.
+ * Resolves the space where the user can create or remix projects (`Personal`, or a named team space).
+ * Automatically provisions the user's managed personal space on first use.
  */
-async function creatableAccountNamed(request: Request, env: Env, userId: string, name: string) {
+async function creatableAccountNamed(_request: Request, env: Env, userId: string, name: string) {
+  await ensureManagedUserSpace(env.DB, env, userId);
   const contexts = await listWorkspaceContexts(env.DB, userId);
   const creatable = contexts.filter((option) => option.role === 'admin');
   const context = creatable.find((option) => workspaceName(option) === name);
@@ -921,14 +893,13 @@ async function creatableAccountNamed(request: Request, env: Env, userId: string,
     return context;
   }
   if (creatable.length === 0) {
-    const origin = publicOrigin(request);
     return {
-      status: 409,
-      error: `Connect your own Cloudflare account at ${origin}/sign-in to create or remix your own projects (projects shared with you keep working as they are).`,
+      status: 503,
+      error: 'CloudChef hosting is warming up. Try again in a moment.',
     };
   }
   const names = creatable.map((option) => workspaceName(option));
-  return { status: 404, error: `No account named ${name}. Yours: ${names.join(', ')}.` };
+  return { status: 404, error: `No space named ${name}. Yours: ${names.join(', ')}.` };
 }
 
 const safetyScanResponseSchema = z.object({

@@ -6,6 +6,7 @@ import { foldPublishes, type PublishOutcome, type PublishState } from '~/lib/.se
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { getAuthSession } from '~/lib/.server/auth';
+import { ensureManagedUserSpace } from '~/lib/.server/hosting';
 import {
   findAccessibleProject,
   findReadableProject,
@@ -315,13 +316,18 @@ const createProjectBodySchema = z.strictObject({
   description: z.optional(z.string().check(z.maxLength(DESCRIPTION_MAX))),
 });
 
-/** `POST /api/projects/create`: creates an empty project directly from the browser in the active Cloudflare account. */
+/** `POST /api/projects/create`: creates an empty project directly from the browser in the user's managed space. */
 export function createProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
-    if (!session.context || session.context.role !== 'admin') {
+    let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
+    if (!connectionId) {
+      const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
+      connectionId = ensured?.connectionId ?? null;
+    }
+    if (!connectionId) {
       return Response.json(
-        { error: 'Connect your Cloudflare account first to create a project.' },
-        { status: 409, headers: NO_STORE },
+        { error: 'CloudChef hosting is warming up. Try again in a moment.' },
+        { status: 503, headers: NO_STORE },
       );
     }
     const body = await readJsonRequest(request, createProjectBodySchema, 'Give the project a name.');
@@ -333,7 +339,7 @@ export function createProjectAction({ request, env }: { request: Request; env: E
     if (problem) {
       return Response.json({ error: problem }, { status: 400, headers: NO_STORE });
     }
-    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    const runtime = await accountRuntimeFor(request, env, session.user.id, connectionId);
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }
@@ -560,11 +566,19 @@ const browserImportSchema = z.strictObject({
   name: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(80))),
 });
 
-/** `POST /api/projects/import`: imports a GitHub repository through the signed-in account's runtime. */
+/** `POST /api/projects/import`: imports a GitHub repository through CloudChef's hosting runtime. */
 export function importProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
-    if (!session.context) {
-      return Response.json({ error: 'Connect Cloudflare first.' }, { status: 409, headers: NO_STORE });
+    let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
+    if (!connectionId) {
+      const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
+      connectionId = ensured?.connectionId ?? null;
+    }
+    if (!connectionId) {
+      return Response.json(
+        { error: 'CloudChef hosting is warming up. Try again shortly.' },
+        { status: 503, headers: NO_STORE },
+      );
     }
     const body = await readJsonRequest(
       request,
@@ -574,7 +588,7 @@ export function importProjectAction({ request, env }: { request: Request; env: E
     if ('response' in body) {
       return body.response;
     }
-    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    const runtime = await accountRuntimeFor(request, env, session.user.id, connectionId);
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }
@@ -591,15 +605,23 @@ export function importProjectAction({ request, env }: { request: Request; env: E
   });
 }
 
-/** `POST /api/projects/upload?name=<name>`: uploads a ZIP through the signed-in account's runtime. */
+/** `POST /api/projects/upload?name=<name>`: uploads a ZIP through CloudChef's hosting runtime. */
 export function uploadProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
-    if (!session.context) {
-      return Response.json({ error: 'Connect Cloudflare first.' }, { status: 409, headers: NO_STORE });
+    let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
+    if (!connectionId) {
+      const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
+      connectionId = ensured?.connectionId ?? null;
+    }
+    if (!connectionId) {
+      return Response.json(
+        { error: 'CloudChef hosting is warming up. Try again shortly.' },
+        { status: 503, headers: NO_STORE },
+      );
     }
     const url = new URL(request.url);
     const name = (url.searchParams.get('name') ?? '').trim().slice(0, 80) || 'Uploaded project';
-    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    const runtime = await accountRuntimeFor(request, env, session.user.id, connectionId);
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }

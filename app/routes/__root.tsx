@@ -1,7 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
-import { ProveAddressAfterCloudflare } from '~/components/ProveAddressAfterCloudflare';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { THEME_KEY, themeStore, useTheme } from '~/lib/theme';
 import globalStyles from '~/styles/index.css?url';
@@ -56,7 +55,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'Build software locally with your coding agent, push with git to your own Cloudflare account, and share live apps anyone can try and fork.',
+          'A visual, friendly home for your code and live apps—built with your local AI coding agents and shared in one tap.',
       },
       { name: 'application-name', content: 'CloudChef' },
       { name: 'color-scheme', content: 'light dark' },
@@ -105,7 +104,6 @@ function RootDocument({ children }: { children: ReactNode }) {
 function RootComponent() {
   return (
     <Layout>
-      <ProveAddressAfterCloudflare />
       <Outlet />
     </Layout>
   );

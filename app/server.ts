@@ -82,17 +82,7 @@ import { healthAction } from './server-handlers/health';
 import { versionAction } from './server-handlers/version';
 
 export { AccountRuntimeProvisioningWorkflow } from './workflows/account-runtime-provisioning';
-import {
-  cloudflareConnectionStatusAction,
-  completeCloudflareConnectionAction,
-  startCloudflareConnectionAction,
-} from './server-handlers/cloudflare-integration';
 import { authSessionAction, signOutAction } from './server-handlers/auth';
-import {
-  completeEmailSignInAction,
-  describeEmailSignInAction,
-  startEmailSignInAction,
-} from './server-handlers/email-auth';
 import {
   listOrganizationsAction,
   deleteOrganizationAction,
@@ -184,6 +174,7 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
         "media-src 'self' blob:",
         "font-src 'self' data:",
         "connect-src 'self'",
+        'frame-src https:',
         "worker-src 'self' blob:",
         "manifest-src 'self'",
         APPLICATION_CSP_BASELINE,
@@ -200,7 +191,7 @@ function withApplicationSecurityHeaders(response: Response, pathname: string, no
   headers.set('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE_SECONDS}`);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
-  if (pathname === '/connect/return' || pathname === GOOGLE_RETURN_PATH || pathname === GITHUB_RETURN_PATH) {
+  if (pathname === GOOGLE_RETURN_PATH || pathname === GITHUB_RETURN_PATH) {
     headers.set('Cache-Control', 'no-store');
     headers.set('Pragma', 'no-cache');
   } else if (isHtml) {
@@ -227,9 +218,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/health': ['GET', healthAction],
     '/api/auth/session': ['GET', authSessionAction],
     '/api/auth/sign-out': ['POST', signOutAction],
-    '/api/auth/email/start': ['POST', startEmailSignInAction],
-    '/api/auth/email/describe': ['POST', describeEmailSignInAction],
-    '/api/auth/email/complete': ['POST', completeEmailSignInAction],
     '/api/auth/google/start': ['POST', startGoogleSignInAction],
     '/api/organizations/github/start': ['POST', startGitHubInstallAction],
     '/api/organizations/github/reuse': ['POST', startGitHubAccountReuseAction],
@@ -289,9 +277,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [GOOGLE_RETURN_PATH]: ['GET', completeGoogleSignInAction],
     '/api/account/delete': ['POST', deleteAccountAction],
     '/api/account/export': ['POST', exportAccountAction],
-    '/api/cloudflare/connection': ['GET', cloudflareConnectionStatusAction],
-    '/api/cloudflare/connection/start': ['POST', startCloudflareConnectionAction],
-    '/connect/return': ['GET', completeCloudflareConnectionAction],
     '/api/version': ['GET', versionAction],
     '/api/command-line/projects': ['GET', commandLineProjectsAction],
     '/api/command-line/projects/create': ['POST', commandLineCreateProjectAction],

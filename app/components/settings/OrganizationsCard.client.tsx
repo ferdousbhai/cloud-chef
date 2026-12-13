@@ -3,11 +3,11 @@ import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
 import { MenuItem, MenuSeparator } from '@ui/Menu';
 import { Modal } from '@ui/Modal';
-import { authClient, createCloudflareReturnURL, signInWithCloudflare } from '~/lib/auth-client';
+import { authClient } from '~/lib/auth-client';
 import { errorFeedback, FeedbackLine, type Feedback } from './Feedback';
 import { GitHubConnection, orgGitHubSchema, orgProjectSchema } from './OrgProjectsSection.client';
 import { Avatar } from '~/components/showcase/Avatar';
-import { getJson, messageOf, postJson, RequestError, runRequest } from '~/lib/json-request';
+import { getJson, messageOf, postJson, RequestError } from '~/lib/json-request';
 import { ReauthenticatePrompt } from './ReauthenticatePrompt';
 import { gitHubReturnMessageText } from '~/lib/github-return-messages';
 import { MoreMenu, SettingsCard, StatusBadge } from './SettingsLayout';
@@ -141,7 +141,9 @@ export function OrganizationsCard() {
         </p>
       ) : null}
       {organizations?.length === 0 ? (
-        <p className="mt-4 text-sm text-content-secondary">Connect your Cloudflare account under Account first.</p>
+        <p className="mt-4 text-sm text-content-secondary">
+          Nobody else yet. Share any project from its Settings tab to collaborate with someone.
+        </p>
       ) : null}
       <div className="mt-4 grid min-w-0 gap-3">
         {organizations?.map((organization) => (
@@ -159,14 +161,6 @@ export function OrganizationsCard() {
   );
 }
 
-/**
- * What the Cloudflare line calls the connected account: the name it has there, unless that is the one Cloudflare
- * makes from an email address, which says nothing the person doesn't know and shows an address on the page.
- */
-function accountLabel(accountName: string | null): string {
-  return accountName && !accountName.includes('@') ? accountName : 'Connected';
-}
-
 function OrganizationRow({
   organization,
   name,
@@ -180,52 +174,11 @@ function OrganizationRow({
   onChanged: () => Promise<void>;
 }) {
   const [peopleFeedback, setPeopleFeedback] = useState<Feedback>(null);
-  const [connectFeedback, setConnectFeedback] = useState<Feedback>(null);
   const [dialog, setDialog] = useState<'delete' | 'leave' | null>(null);
   const admin = organization.role === 'admin' && organization.pausedAt === null;
-  const connection = organization.connection;
   const projects = organization.projects;
-  // Made for this person: it is theirs, whoever else is in it.
-  const mine = myUserId !== null && organization.ownerUserId === myUserId;
-
-  const connectCloudflare = () =>
-    void runRequest(
-      async () => {
-        await signInWithCloudflare(createCloudflareReturnURL(window.location.href), {
-          organizationId: organization.orgId,
-        });
-      },
-      (message) => setConnectFeedback(errorFeedback(message)),
-    );
-
   const others = (organization.members ?? []).filter((member) => member.userId !== myUserId);
-  const cloudflare = (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-      <span className="text-content-secondary">Cloudflare</span>
-      {connection === null ? (
-        <StatusBadge tone="warning">Not connected</StatusBadge>
-      ) : connection.active ? (
-        <StatusBadge tone="success">{accountLabel(connection.accountName)}</StatusBadge>
-      ) : (
-        <StatusBadge tone="warning">Needs reconnecting</StatusBadge>
-      )}
-      <span className="ml-auto flex items-center gap-1">
-        {!connection?.active ? (
-          <Button size="xs" variant="primary" onClick={connectCloudflare}>
-            Connect Cloudflare
-          </Button>
-        ) : null}
-        <MoreMenu title="More for Cloudflare">
-          {/* Reconnecting is how CloudChef is given permissions it later needs. */}
-          {connection?.active ? <MenuItem action={connectCloudflare}>Reconnect</MenuItem> : null}
-          <MenuSeparator />
-          <MenuItem danger action={() => setDialog('delete')}>
-            {mine ? 'Disconnect Cloudflare' : 'Delete'}
-          </MenuItem>
-        </MoreMenu>
-      </span>
-    </div>
-  );
+
   return (
     <div className="min-w-0">
       {admin ? (
@@ -249,9 +202,9 @@ function OrganizationRow({
             </ul>
           )}
           <FeedbackLine feedback={peopleFeedback} className="" />
-          <div className="mt-5 border-t border-bolt-elements-borderColor pt-4">{cloudflare}</div>
-          <FeedbackLine feedback={connectFeedback} />
-          <GitHubConnection orgId={organization.orgId} github={organization.github} onChanged={onChanged} />
+          <div className="mt-5 border-t border-bolt-elements-borderColor pt-4">
+            <GitHubConnection orgId={organization.orgId} github={organization.github} onChanged={onChanged} />
+          </div>
         </>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-bolt-elements-borderColor pt-4">
@@ -413,14 +366,10 @@ function DeleteTeam({
     <Modal title={`Delete ${orgName}?`} onClose={deleting ? undefined : onCancel}>
       <div className="grid min-w-0 gap-3 text-sm text-content-secondary">
         {intro ? <p className="text-content-primary">{intro}</p> : null}
+        <p>Its members and project records are removed from CloudChef. This can&apos;t be undone.</p>
         <p>
-          Its CloudChef runtime Worker is deleted from the Cloudflare account, its members and projects are removed from
-          CloudChef, and CloudChef&apos;s access to the Cloudflare account is revoked unless someone else still uses it.
-          This can&apos;t be undone.
-        </p>
-        <p>
-          What stays: each project&apos;s code and history in Artifacts, deployed Workers with their databases and
-          storage in the Cloudflare account, and CloudChef&apos;s GitHub App on GitHub.
+          Delete any live projects you want taken down first before removing the space. GitHub App installations on
+          GitHub remain untouched.
         </p>
         {reauthenticate ? (
           <ReauthenticatePrompt

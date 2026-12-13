@@ -5,7 +5,6 @@ import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
 import type { ProjectDeletionPreview } from '~/lib/cloudflare/org-projects.client';
 import { messageOf } from '~/lib/json-request';
-import { CloudflareReauthorizePrompt, needsCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 
 /**
  * Deletes a project for good, after saying what goes with it and having the person type its name. With `preview`,
@@ -35,8 +34,6 @@ export function DeleteProjectDialog({
   const [typed, setTyped] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Deleting what a project made in Cloudflare can need permissions to approve again first.
-  const [reauthorize, setReauthorize] = useState(false);
 
   // Read once per try: the parent may render again (its list refreshes) with a new function for the same project.
   const previewRef = useRef(preview);
@@ -71,7 +68,6 @@ export function DeleteProjectDialog({
       await onDelete();
       onDeleted();
     } catch (cause) {
-      setReauthorize(cause instanceof Error && needsCloudflareReauthorization(cause));
       setError(messageOf(cause, `${name} couldn’t be deleted. Try again.`));
       setDeleting(false);
     }
@@ -113,9 +109,7 @@ export function DeleteProjectDialog({
             onChange={(event) => setTyped(event.target.value)}
           />
         </label>
-        {reauthorize ? (
-          <CloudflareReauthorizePrompt blocked={`delete ${name}`} />
-        ) : error !== null ? (
+        {error !== null ? (
           <p role="alert" className="text-bolt-elements-icon-error wrap-anywhere">
             {error}
           </p>
@@ -135,15 +129,15 @@ export function DeleteProjectDialog({
 
 function PreviewList({ preview }: { preview: ProjectDeletionPreview }) {
   const removed = [
-    ...preview.sites.map((site) => `Site ${site}`),
-    ...preview.workers.map((worker) => `Worker ${worker}, with its versions and previews`),
+    ...preview.sites.map((site) => `Live site ${site}`),
+    ...preview.workers.map((worker) => `Deployment ${worker}, with its versions and previews`),
     ...preview.resources.map(resourceLabel),
-    ...(preview.repository ? ['Its code, with every version'] : []),
+    ...(preview.repository ? ['Its code and full version history'] : []),
   ];
   return (
     <div className="grid gap-2 text-content-secondary">
       <div>
-        <p className="text-content-primary">Deleted from the Cloudflare account:</p>
+        <p className="text-content-primary">Permanently deleted:</p>
         <ul className="ml-4 list-disc wrap-anywhere">
           {removed.map((item) => (
             <li key={item}>{item}</li>

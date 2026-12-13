@@ -4,19 +4,18 @@ import type * as RuntimeProjects from './server-handlers/runtime-projects';
 const tanstackFetch = vi.hoisted(() => vi.fn<(request: Request, env: Env) => Promise<Response>>());
 const getAuthSession = vi.hoisted(() => vi.fn());
 const healthAction = vi.hoisted(() => vi.fn());
-const completeCloudflareConnectionAction = vi.hoisted(() => vi.fn());
-const cloudflareConnectionStatusAction = vi.hoisted(() => vi.fn());
-const startCloudflareConnectionAction = vi.hoisted(() => vi.fn());
+const completeGoogleSignInAction = vi.hoisted(() => vi.fn());
+const startGoogleSignInAction = vi.hoisted(() => vi.fn());
 const pruneCloudflareAuthDataBestEffort = vi.hoisted(() => vi.fn());
 const runtimeOpenProjectAction = vi.hoisted(() => vi.fn());
 
 vi.mock('@tanstack/react-start/server-entry', () => ({ default: { fetch: tanstackFetch } }));
 vi.mock('./lib/.server/auth', () => ({ getAuthSession }));
 vi.mock('./server-handlers/auth', () => ({ authSessionAction: vi.fn(), signOutAction: vi.fn() }));
-vi.mock('./server-handlers/cloudflare-integration', () => ({
-  cloudflareConnectionStatusAction,
-  completeCloudflareConnectionAction,
-  startCloudflareConnectionAction,
+vi.mock('./server-handlers/google-auth', () => ({
+  GOOGLE_RETURN_PATH: '/api/auth/google/callback',
+  completeGoogleSignInAction,
+  startGoogleSignInAction,
 }));
 vi.mock('./server-handlers/health', () => ({ healthAction }));
 vi.mock('./server-handlers/version', () => ({ versionAction: vi.fn() }));
@@ -47,14 +46,13 @@ describe('server Agent routing boundary', () => {
     tanstackFetch.mockResolvedValue(new Response('application', { headers: { 'Content-Type': 'text/html' } }));
     getAuthSession.mockReset();
     healthAction.mockReset().mockResolvedValue(Response.json({ status: 'ok' }));
-    completeCloudflareConnectionAction.mockReset().mockImplementation(async () => {
+    completeGoogleSignInAction.mockReset().mockImplementation(async () => {
       const headers = new Headers({ Location: 'https://cloudchef.build/' });
       headers.append('Set-Cookie', 'cloudchef_session=session; Path=/; HttpOnly; Secure');
-      headers.append('Set-Cookie', 'cloudchef_oauth_state=; Path=/connect/return; Max-Age=0');
+      headers.append('Set-Cookie', 'cloudchef_google_state=; Path=/api/auth/google/callback; Max-Age=0');
       return new Response(null, { status: 303, headers });
     });
-    cloudflareConnectionStatusAction.mockReset().mockResolvedValue(Response.json({ connected: true }));
-    startCloudflareConnectionAction
+    startGoogleSignInAction
       .mockReset()
       .mockResolvedValue(Response.json({ error: 'Invalid request.' }, { status: 400 }));
     pruneCloudflareAuthDataBestEffort.mockReset().mockResolvedValue(undefined);
@@ -193,7 +191,9 @@ describe('server Agent routing boundary', () => {
 
   it('marks OAuth callback redirects no-store without losing either cookie', async () => {
     const response = await server.fetch(
-      new Request('https://cloudchef.build/connect/return?state=00000000-0000-4000-8000-000000000001&code=code'),
+      new Request(
+        'https://cloudchef.build/api/auth/google/callback?state=00000000-0000-4000-8000-000000000001&code=code',
+      ),
       testEnv(),
     );
 
@@ -202,16 +202,16 @@ describe('server Agent routing boundary', () => {
     expect(response.headers.get('Pragma')).toBe('no-cache');
     expect(response.headers.getSetCookie()).toEqual([
       'cloudchef_session=session; Path=/; HttpOnly; Secure',
-      'cloudchef_oauth_state=; Path=/connect/return; Max-Age=0',
+      'cloudchef_google_state=; Path=/api/auth/google/callback; Max-Age=0',
     ]);
-    expect(completeCloudflareConnectionAction).toHaveBeenCalledOnce();
+    expect(completeGoogleSignInAction).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ['connection status', '/api/cloudflare/connection', 'GET'],
-    ['OAuth start errors', '/api/cloudflare/connection/start', 'POST'],
-  ])('marks Cloudflare %s responses no-store', async (_label, pathname, method) => {
-    const response = await server.fetch(new Request(`https://cloudchef.build${pathname}`, { method }), testEnv());
+  it('marks Google OAuth start responses no-store', async () => {
+    const response = await server.fetch(
+      new Request('https://cloudchef.build/api/auth/google/start', { method: 'POST' }),
+      testEnv(),
+    );
 
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });

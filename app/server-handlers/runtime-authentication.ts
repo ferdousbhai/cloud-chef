@@ -7,6 +7,7 @@ import {
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
+import { isPlatformHostConnection, isPlatformHostingAccount } from '~/lib/.server/hosting';
 import { readRuntimeIdentityHeaders, type RuntimeIdentity } from '~/lib/.server/cloudflare/runtime-identity-headers';
 
 type AuthenticatedRuntimeRequest<T> = {
@@ -14,7 +15,27 @@ type AuthenticatedRuntimeRequest<T> = {
   identity: RuntimeIdentity;
   connection: CloudflareConnection;
   credentialHandle: string;
+  isPlatformHost: boolean;
 };
+
+/**
+ * Verifies that `projectConnectionId` belongs to the authenticated runtime's own hosting account, returning
+ * the project's connection (so permission & collaboration checks run against the project's own space).
+ */
+export async function connectionMatchesRuntimeAccount(
+  db: D1Database,
+  runtimeConnection: CloudflareConnection,
+  projectConnectionId: string,
+): Promise<CloudflareConnection | null> {
+  if (projectConnectionId === runtimeConnection.id) {
+    return runtimeConnection;
+  }
+  const projectConnection = await findActiveCloudflareConnection(db, projectConnectionId);
+  if (!projectConnection || projectConnection.accountId !== runtimeConnection.accountId) {
+    return null;
+  }
+  return projectConnection;
+}
 
 /**
  * A runtime route's request, once the account runtime has proven who it is. The runtime names itself in
@@ -71,7 +92,7 @@ async function authenticateRuntime(
   request: Request,
   identity: RuntimeIdentity,
   options: { allowAccountPublicReader?: boolean } = {},
-): Promise<{ connection: CloudflareConnection; credentialHandle: string } | Response> {
+): Promise<{ connection: CloudflareConnection; credentialHandle: string; isPlatformHost: boolean } | Response> {
   const encryptionKey = env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY;
   const bearer = readBearerToken(request);
   if (!encryptionKey || !bearer || identity.runtimeKind !== 'account') {
@@ -91,15 +112,22 @@ async function authenticateRuntime(
     });
   } catch {
     console.error('Unable to derive the runtime credential');
-    return credentialResponse({ error: 'Cloudflare connection is unavailable.' }, 503);
+    return credentialResponse({ error: 'Hosting runtime is unavailable.' }, 503);
   }
   if (!constantTimeEqual(bearer, expected)) {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
-  if (options.allowAccountPublicReader !== true && !(await canUseConnection(env.DB, identity.userId, connection))) {
+  const isPlatformHost =
+    (await isPlatformHostConnection(env.DB, connection.id)) ||
+    (await isPlatformHostingAccount(env.DB, connection.accountId));
+  if (
+    options.allowAccountPublicReader !== true &&
+    !isPlatformHost &&
+    !(await canUseConnection(env.DB, identity.userId, connection))
+  ) {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
-  return { connection, credentialHandle: connection.credentialHandle };
+  return { connection, credentialHandle: connection.credentialHandle, isPlatformHost };
 }
 
 function readBearerToken(request: Request): string | null {

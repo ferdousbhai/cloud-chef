@@ -189,33 +189,6 @@ export function useUnreadNotifications(signedIn: boolean): number {
   return unread;
 }
 
-export async function waitForCopy(projectId: string, name: string): Promise<void> {
-  await postJson('/api/showcase/copies/wait', { projectId, name }, z.unknown());
-}
-
-export async function loadWaitingCopies(signal?: AbortSignal) {
-  return (
-    await getJson(
-      '/api/showcase/copies',
-      z.object({ copies: z.array(z.object({ projectId: z.string(), name: z.string(), sourceName: z.string() })) }),
-      undefined,
-      signal,
-    )
-  ).copies;
-}
-
-export async function makeWaitingCopy(projectId: string) {
-  return postJson(
-    '/api/showcase/copies/make',
-    { projectId },
-    z.object({ projectId: z.string(), fullName: z.nullable(z.string()) }),
-  );
-}
-
-export async function forgetWaitingCopy(projectId: string): Promise<void> {
-  await postJson('/api/showcase/copies/forget', { projectId }, z.unknown());
-}
-
 const projectAtAddressSchema = z.object({
   project: z.custom<PublicProjectView>((value) => recordWith('id').safeParse(value).success),
   canManage: z.boolean(),

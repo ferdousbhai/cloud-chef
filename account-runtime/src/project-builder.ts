@@ -7,7 +7,11 @@ import {
   collaboratorRefusal,
   deployApiDecision,
   deployBindingsCheck,
+  deployTenantIsolationCheck,
   isCloudChefResourceName,
+  isDatabaseAllowedForProject,
+  isProjectScopedResourceName,
+  managedWorkerName,
   workerSettingsSchema,
   type BindingLookups,
 } from '../../app/lib/.server/cloudflare/deploy-api-policy';
@@ -56,6 +60,9 @@ import {
   publishedAddress,
   publishedAddressReads,
   publishFolderCommand,
+  scopeConfigResourcesForProject,
+  sealServerAppCommand,
+  sealStaticAssetsCommand,
   writeWorkerConfigCommand,
 } from './cf-deploy';
 import { lookedUpField, sentPastRefusals } from './resource-lookup';
@@ -167,12 +174,14 @@ type Job = {
    * account, and adds nothing.
    */
   restricted: boolean;
+  /** Enforces strict per-project multi-tenant isolation on shared managed hosting. */
+  managedIsolation: boolean;
   /** Whether the project is public (public projects block deploy on detected secrets; private projects warn). */
   isPublic: boolean;
 };
 
 /** A job as the deploy gate and the token are asked about it. */
-type JobRef = Pick<Job, 'deploymentId' | 'orgProjectId' | 'userId' | 'restricted'>;
+type JobRef = Pick<Job, 'deploymentId' | 'orgProjectId' | 'userId' | 'restricted' | 'managedIsolation'>;
 
 type JobRow = {
   deployment_id: string;
@@ -194,6 +203,7 @@ type JobRow = {
   migrated: number;
   project_slug: string | null;
   restricted: number;
+  managed_isolation: number;
   is_public: number;
 };
 
@@ -211,9 +221,20 @@ const jobSchema = z.object({
 
 const planSchema = z.looseObject({
   deployable: z.literal(true),
+  mode: z.catch(z.optional(z.enum(['cloudflare', 'static-raw', 'static-build', 'server-build'])), 'cloudflare'),
   packageManager: z.enum(['npm', 'pnpm', 'yarn', 'bun']),
-  install: z.string(),
-  build: z.string(),
+  install: z.nullable(z.string()),
+  build: z.nullable(z.string()),
+  outputDir: z.optional(z.nullable(z.string())),
+  entry: z.optional(z.nullable(z.string())),
+  spa: z.optional(z.boolean()),
+  addons: z.optional(
+    z.object({
+      database: z.optional(z.boolean()),
+      storage: z.optional(z.boolean()),
+      kv: z.optional(z.boolean()),
+    }),
+  ),
   workerName: z.string(),
   migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.optional(z.string()) })),
 });
@@ -287,10 +308,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       created_at INTEGER NOT NULL,
       project_slug TEXT,
       restricted INTEGER NOT NULL DEFAULT 0,
+      managed_isolation INTEGER NOT NULL DEFAULT 1,
       is_public INTEGER NOT NULL DEFAULT 0
     )`);
     try {
       ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Column already exists on fresh or upgraded objects.
+    }
+    try {
+      ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN managed_isolation INTEGER NOT NULL DEFAULT 1');
     } catch {
       // Column already exists on fresh or upgraded objects.
     }
@@ -421,6 +448,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
+      managedIsolation: claimed.managedIsolation !== false,
       isPublic: claimed.isPublic === true,
     });
     return { queued: true };
@@ -455,6 +483,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       recordedWorker: claimed.workerName,
       slug: claimed.slug,
       restricted: claimed.restricted === true,
+      managedIsolation: claimed.managedIsolation !== false,
       isPublic: claimed.isPublic === true,
     });
     return { deploymentId: retried.deploymentId };
@@ -486,18 +515,20 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       | 'recordedWorker'
       | 'slug'
       | 'restricted'
+      | 'managedIsolation'
       | 'isPublic'
     >,
   ): Promise<void> {
     this.ctx.storage.sql.exec(
       `INSERT INTO builder_jobs (deployment_id, org_project_id, user_id, repo, branch, commit_sha, kind, recorded_worker, status,
-         created_at, project_slug, restricted, is_public)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+         created_at, project_slug, restricted, managed_isolation, is_public)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
        ON CONFLICT(deployment_id) DO UPDATE SET user_id = excluded.user_id, repo = excluded.repo,
          recorded_worker = excluded.recorded_worker,
          status = 'pending', step = 'prepare', restarts = 0, waits = 0, plan = NULL, worker_name = NULL,
          name_taken = 0, deploy_config = NULL, migrated = 0, created_at = excluded.created_at,
-         project_slug = excluded.project_slug, restricted = excluded.restricted, is_public = excluded.is_public`,
+         project_slug = excluded.project_slug, restricted = excluded.restricted,
+         managed_isolation = excluded.managed_isolation, is_public = excluded.is_public`,
       job.deploymentId,
       job.orgProjectId,
       job.userId,
@@ -509,6 +540,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       Date.now(),
       job.slug,
       job.restricted ? 1 : 0,
+      job.managedIsolation ? 1 : 0,
       job.isPublic ? 1 : 0,
     );
     await this.schedule(0, 'runNext', {});
@@ -624,14 +656,20 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     switch (job.step) {
       case 'install':
-        await this.expectRecorded(this.report(job, { state: 'building', step: 'installing' }));
-        await this.whileReporting(job, 'building', () =>
-          this.asBuildUser(job, 'install', plan.install, INSTALL_TIMEOUT_MS),
-        );
-        return { next: 'build' };
+        if (plan.install) {
+          await this.expectRecorded(this.report(job, { state: 'building', step: 'installing' }));
+          await this.whileReporting(job, 'building', () =>
+            this.asBuildUser(job, 'install', plan.install!, INSTALL_TIMEOUT_MS),
+          );
+        }
+        return { next: plan.build ? 'build' : 'seal' };
       case 'build':
-        await this.expectRecorded(this.report(job, { state: 'building', step: 'building' }));
-        await this.whileReporting(job, 'building', () => this.asBuildUser(job, 'build', plan.build, BUILD_TIMEOUT_MS));
+        if (plan.build) {
+          await this.expectRecorded(this.report(job, { state: 'building', step: 'building' }));
+          await this.whileReporting(job, 'building', () =>
+            this.asBuildUser(job, 'build', plan.build!, BUILD_TIMEOUT_MS),
+          );
+        }
         return { next: 'seal' };
       case 'seal':
         await this.whileReporting(job, 'building', () => this.seal(job, plan));
@@ -675,33 +713,108 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       await this.asBuildUser(job, 'install', fetchCommand(job), SHORT_TIMEOUT_MS);
       await this.command(`touch ${jobMarker(job)}`, SHORT_TIMEOUT_MS);
     });
-    return { next: 'install' };
+    return { next: plan.install ? 'install' : plan.build ? 'build' : 'seal' };
   }
 
   /**
    * Ends the build: every process of the build user is stopped, the files are taken from it, and the history and
-   * local secrets are removed. The project's built Worker and settings (Build Output) are moved to the publish folder
-   * without the addresses a publish never changes (`cfBuiltWorker`), and the plan learns the Worker's name and any D1
-   * database whose migrations apply.
+   * local secrets are removed. Depending on `plan.mode`, moves Build Output, packages auto-detected static assets,
+   * or bundles a `cloudchef.json` server entrypoint into Build Output `v1`.
    */
   private async seal(job: Job, plan: DeployablePlan): Promise<void> {
     await this.root(job, 'build', endBuildPhase(), SHORT_TIMEOUT_MS);
-    const read = await this.command(cfBuiltCommand(), SHORT_TIMEOUT_MS).catch((error: Error) => {
+    const defaultWorker = job.recordedWorker ?? managedWorkerName(job.slug, job.orgProjectId);
+    const mode = plan.mode ?? 'cloudflare';
+
+    if (mode === 'cloudflare' || mode === 'static-build') {
+      const cfRead = await this.command(cfBuiltCommand(), SHORT_TIMEOUT_MS).catch((error: Error) => {
+        if (mode === 'cloudflare') {
+          this.appendLog(job, failedCommandLog(error));
+          throw new StepFailure('config', 'CloudChef couldn’t read the built output for this project.');
+        }
+        return null;
+      });
+      const firstLine = cfRead?.stdout.trim().split('\n')[0];
+      if (cfRead && (mode === 'cloudflare' || firstLine !== 'no-worker')) {
+        const built = cfBuiltWorker(cfRead.stdout);
+        if ('reason' in built) {
+          throw new StepFailure(built.stage, built.reason);
+        }
+        await this.command(publishFolderCommand(built.version, built.config), SHORT_TIMEOUT_MS);
+        for (const note of built.notes) {
+          this.appendLog(job, `\n${note}\n`);
+        }
+        const settled: DeployablePlan = {
+          ...plan,
+          workerName: built.workerName,
+          migrations: built.migrations,
+        };
+        this.ctx.storage.sql.exec(
+          'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
+          JSON.stringify(settled),
+          PUBLISH_WORKER_CONFIG,
+          job.deploymentId,
+        );
+        return;
+      }
+    }
+
+    if (mode === 'server-build' && plan.entry) {
+      const server = sealServerAppCommand({
+        entry: plan.entry,
+        outputDir: plan.outputDir ?? null,
+        workerName: defaultWorker,
+        projectId: job.orgProjectId,
+        spa: plan.spa ?? false,
+        addons: plan.addons,
+      });
+      const sealed = await this.command(server.command, BUILD_TIMEOUT_MS).catch((error: Error) => {
+        this.appendLog(job, failedCommandLog(error));
+        throw new StepFailure('build', `CloudChef couldn’t bundle ${plan.entry}.`);
+      });
+      if (sealed.stdout.trim() === 'missing-entry') {
+        throw new StepFailure('config', `Entry file "${plan.entry}" from cloudchef.json was not found.`);
+      }
+      const hasMigrations = sealed.stdout.includes('migrations=yes');
+      const settled: DeployablePlan = {
+        ...plan,
+        workerName: defaultWorker,
+        migrations: hasMigrations ? server.migrations : [],
+      };
+      this.ctx.storage.sql.exec(
+        'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
+        JSON.stringify(settled),
+        PUBLISH_WORKER_CONFIG,
+        job.deploymentId,
+      );
+      return;
+    }
+
+    const staticResult = await this.command(
+      sealStaticAssetsCommand({
+        outputDir: plan.outputDir ?? null,
+        workerName: defaultWorker,
+        spa: plan.spa ?? false,
+        allowRootFallback: mode === 'static-raw',
+      }),
+      SHORT_TIMEOUT_MS,
+    ).catch((error: Error) => {
       this.appendLog(job, failedCommandLog(error));
-      throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for its Worker.');
+      throw new StepFailure('build', 'CloudChef couldn’t prepare the static files for publishing.');
     });
-    const built = cfBuiltWorker(read.stdout);
-    if ('reason' in built) {
-      throw new StepFailure(built.stage, built.reason);
+    if (staticResult.stdout.trim() === 'no-output') {
+      throw new StepFailure(
+        'config',
+        plan.outputDir
+          ? `Build output folder "${plan.outputDir}" was not found. Check "output" in cloudchef.json.`
+          : 'No built web output folder (dist, build, out, public, or _site) was found. Add cloudchef.json with "output" set to your build folder.',
+      );
     }
-    await this.command(publishFolderCommand(built.version, built.config), SHORT_TIMEOUT_MS);
-    for (const note of built.notes) {
-      this.appendLog(job, `\n${note}\n`);
-    }
+    this.appendLog(job, `[sealed static site: ${staticResult.stdout.trim()}]\n`);
     const settled: DeployablePlan = {
       ...plan,
-      workerName: built.workerName,
-      migrations: built.migrations,
+      workerName: defaultWorker,
+      migrations: [],
     };
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
@@ -786,7 +899,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     this.openGate(job, workerName);
     const alias = previewAlias(job.branch);
     const url = await this.whileReporting(job, 'deploying', async () => {
-      await this.nameSealedWorker(workerName);
+      await this.nameSealedWorker(job, workerName);
       const args = cfPublishArgs(job.kind, alias, !job.restricted);
       this.appendLog(job, `\n$ cf ${args}\n`);
       await this.runCf(job, 'deploy', args);
@@ -827,12 +940,19 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return 'done';
   }
 
-  /** Writes the Worker CloudChef publishes to into a `cf` project's sealed settings, which carry the config's name. */
-  private async nameSealedWorker(workerName: string): Promise<void> {
+  /** Writes the Worker CloudChef publishes to into the sealed settings, scoping managed resources to this project. */
+  private async nameSealedWorker(job: Job, workerName: string): Promise<void> {
     const sealed = await this.command(`cat ${shellQuote(PUBLISH_WORKER_CONFIG)}`, SHORT_TIMEOUT_MS);
-    const config = namedWorkerConfig(sealed.stdout, workerName);
+    let config = namedWorkerConfig(sealed.stdout, workerName);
     if (!config) {
-      throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for its Worker.');
+      throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for this project.');
+    }
+    if (job.managedIsolation) {
+      const live = await this.liveSettings(job, workerName).catch(() => null);
+      const liveBindingNames = new Set(
+        (live?.bindings ?? []).map((binding) => binding.name).filter((name): name is string => Boolean(name)),
+      );
+      config = scopeConfigResourcesForProject(config, job.orgProjectId, liveBindingNames);
     }
     await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
   }
@@ -951,7 +1071,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     for (const file of files) {
       const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
       if (name) {
-        contents[name] = /lock|yarnrc|cloudflare\.config/.test(name)
+        contents[name] = /lock|yarnrc|cloudflare\.config|index\.html/.test(name)
           ? ''
           : new TextDecoder().decode(await repositories.readBlob(job.repo, file.oid));
       }
@@ -1047,13 +1167,19 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     plan: DeployablePlan,
     held: string | null,
   ): Promise<{ name: string; nameTaken: boolean }> {
+    if (job.managedIsolation) {
+      return {
+        name: held ?? managedWorkerName(job.slug, job.orgProjectId),
+        nameTaken: false,
+      };
+    }
     if (held) {
       return { name: held, nameTaken: held !== plan.workerName };
     }
     const response = await this.cloudflare(job, `/workers/services/${plan.workerName}`);
     await response.body?.cancel().catch(() => undefined);
     if (response.status !== 200 && response.status !== 404) {
-      throw new StepFailure('deploy', `CloudChef couldn’t check whether a Worker named ${plan.workerName} exists.`);
+      throw new StepFailure('deploy', `CloudChef couldn’t check whether a deployment named ${plan.workerName} exists.`);
     }
     return deployWorkerName({
       recorded: null,
@@ -1154,10 +1280,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         worker_name: string;
         user_id: string | null;
         restricted: number | null;
+        managed_isolation: number | null;
       }>(
         `SELECT deployment_id, org_project_id, worker_name,
            (SELECT user_id FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS user_id,
-           (SELECT restricted FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS restricted
+           (SELECT restricted FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS restricted,
+           (SELECT managed_isolation FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS managed_isolation
          FROM builder_gate WHERE singleton = 1`,
       ),
     );
@@ -1169,6 +1297,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           workerName: gate.worker_name,
           // A gate whose job is gone is held to the stricter rule.
           restricted: gate.restricted !== 0,
+          managedIsolation: gate.managed_isolation !== 0,
         }
       : null;
   }
@@ -1205,6 +1334,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       orgProjectId: gate.orgProjectId,
       userId: gate.userId,
       restricted: gate.restricted,
+      managedIsolation: gate.managedIsolation,
     };
     const headers = new Headers(request.headers);
     for (const name of ['host', 'content-length', 'cf-connecting-ip', 'x-forwarded-for']) {
@@ -1224,19 +1354,33 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return this.sendWithToken(job, upstream, request.method, headers, await wholeBody(request));
       case 'check_database': {
         const databaseId = url.pathname.split('/').at(-2) ?? '';
-        const refusal = await this.resourceRefusal(job, { databases: [databaseId], namespaces: [] });
-        if (refusal) {
-          return DEPLOY_REFUSED(refusal);
+        const lookedUp = await this.lookupResources(job, { databases: [databaseId], namespaces: [] });
+        if ('refusal' in lookedUp) {
+          return DEPLOY_REFUSED(lookedUp.refusal);
         }
-        if (job.restricted) {
+        if (job.managedIsolation || job.restricted) {
           const live = await this.liveSettings(job, gate.workerName);
           if (live === undefined) {
             return DEPLOY_REFUSED(LIVE_SETTINGS_UNREAD);
           }
-          if (!boundDatabases(live).has(databaseId)) {
+          if (
+            job.managedIsolation &&
+            !isDatabaseAllowedForProject({
+              databaseId,
+              databaseName: lookedUp.databaseNames.get(databaseId) ?? null,
+              projectId: gate.orgProjectId,
+              liveSettings: live,
+            })
+          ) {
             return this.refuseCollaborator(
               job,
-              `This version changes the D1 database ${databaseId}, which the project doesn’t use yet. Its creator, or an admin of its space, publishes a version that does.`,
+              'Managed hosting isolation refused this database operation: databases must belong to this project.',
+            );
+          }
+          if (job.restricted && !boundDatabases(live).has(databaseId)) {
+            return this.refuseCollaborator(
+              job,
+              `This version changes the database ${databaseId}, which the project doesn’t use yet. Its owner publishes a version that adds it.`,
             );
           }
         }
@@ -1260,14 +1404,20 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         if (!named || isCloudChefResourceName(resourceName)) {
           return DEPLOY_REFUSED('A project can’t make resources with CloudChef’s names.');
         }
+        if (job.managedIsolation && !isProjectScopedResourceName(resourceName, gate.orgProjectId)) {
+          return this.refuseCollaborator(
+            job,
+            'Managed hosting isolation refused creating an unscoped resource. Declare resources through cloudchef.json or project-scoped names.',
+          );
+        }
         if (job.restricted) {
           const kind = url.pathname.endsWith('/d1/database')
-            ? 'D1 database'
+            ? 'database'
             : url.pathname.endsWith('/r2/buckets')
-              ? 'R2 bucket'
+              ? 'storage bucket'
               : url.pathname.endsWith('/queues')
-                ? 'Queue'
-                : 'KV namespace';
+                ? 'queue'
+                : 'KV store';
           return this.refuseCollaborator(job, collaboratorRefusal([`a new ${kind}, ${resourceName || 'unnamed'},`]));
         }
         return this.sendWithToken(job, upstream, request.method, headers, text);
@@ -1280,7 +1430,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         );
         const targetWorker = consumer?.script ?? consumer?.service;
         if (!consumer || targetWorker !== gate.workerName) {
-          return DEPLOY_REFUSED('A project can only attach queue consumers to its own Worker.');
+          return DEPLOY_REFUSED('A project can only attach queue consumers to its own deployment.');
         }
         if (job.restricted) {
           return this.refuseCollaborator(job, collaboratorRefusal(['a queue consumer']));
@@ -1297,10 +1447,22 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           (line) => this.appendLog(job, `[looking up /queues/${queueId}: ${line}]\n`),
         );
         if (queueName === undefined) {
-          return DEPLOY_REFUSED('CloudChef couldn’t look up a queue the Worker consumes.');
+          return DEPLOY_REFUSED('CloudChef couldn’t look up a queue the project consumes.');
         }
         if (isCloudChefResourceName(queueName)) {
-          return DEPLOY_REFUSED('The project’s Worker can’t consume CloudChef’s own queues.');
+          return DEPLOY_REFUSED('The project can’t consume CloudChef’s own queues.');
+        }
+        if (job.managedIsolation && !isProjectScopedResourceName(queueName, gate.orgProjectId)) {
+          const live = await this.liveSettings(job, gate.workerName);
+          const hasQueue = (live?.bindings ?? []).some(
+            (binding) => binding.type === 'queue' && binding.queue_name?.toLowerCase() === queueName.toLowerCase(),
+          );
+          if (!hasQueue) {
+            return this.refuseCollaborator(
+              job,
+              'Managed hosting isolation refused attaching a consumer to a queue not owned by this project.',
+            );
+          }
         }
         return this.sendWithToken(job, upstream, request.method, headers, text);
       }
@@ -1308,10 +1470,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const text = await request.text();
         const workflow = parseJson(text, z.looseObject({ script_name: z.optional(z.string()) }));
         if (!workflow || workflow.script_name !== gate.workerName) {
-          return DEPLOY_REFUSED('A project can only register Workflows for its own Worker.');
+          return DEPLOY_REFUSED('A project can only register Workflows for its own deployment.');
         }
         const workflowName = url.pathname.split('/').at(-1) ?? '';
-        if (job.restricted) {
+        if (job.managedIsolation || job.restricted) {
           const live = await this.liveSettings(job, gate.workerName);
           if (live === undefined) {
             return DEPLOY_REFUSED(LIVE_SETTINGS_UNREAD);
@@ -1322,7 +1484,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
               binding.workflow_name === workflowName &&
               (binding.script_name === undefined || binding.script_name === gate.workerName),
           );
-          if (!hasWorkflow) {
+          if (job.managedIsolation && !hasWorkflow && !isProjectScopedResourceName(workflowName, gate.orgProjectId)) {
+            return this.refuseCollaborator(job, 'Managed hosting isolation refused registering an unscoped workflow.');
+          }
+          if (job.restricted && !hasWorkflow) {
             return this.refuseCollaborator(job, collaboratorRefusal([`the Workflow ${workflowName}`]));
           }
         }
@@ -1331,16 +1496,33 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       case 'check_bindings': {
         const checked = await this.checkedWorkerUpload(job, request, gate.workerName);
         if ('refusal' in checked) {
-          return DEPLOY_REFUSED(checked.refusal);
+          return this.refuseCollaborator(job, checked.refusal);
         }
-        if (job.restricted) {
+        if (job.managedIsolation || job.restricted) {
           const live = await this.liveSettings(job, gate.workerName);
           if (live === undefined) {
             return DEPLOY_REFUSED(LIVE_SETTINGS_UNREAD);
           }
-          const added = new Set(checked.settings.flatMap((value) => addedResources(value, live, gate.workerName)));
-          if (added.size > 0) {
-            return this.refuseCollaborator(job, collaboratorRefusal([...added]));
+          if (job.managedIsolation) {
+            for (const value of checked.settings) {
+              const isolated = deployTenantIsolationCheck({
+                settings: value,
+                workerName: gate.workerName,
+                projectId: gate.orgProjectId,
+                liveSettings: live,
+                databaseNames: checked.databaseNames,
+                namespaceTitles: checked.namespaceTitles,
+              });
+              if (isolated) {
+                return this.refuseCollaborator(job, isolated.refusal);
+              }
+            }
+          }
+          if (job.restricted) {
+            const added = new Set(checked.settings.flatMap((value) => addedResources(value, live, gate.workerName)));
+            if (added.size > 0) {
+              return this.refuseCollaborator(job, collaboratorRefusal([...added]));
+            }
           }
         }
         if (checked.body instanceof FormData) {
@@ -1357,8 +1539,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     job: JobRef,
     request: Request,
     workerName: string,
-  ): Promise<{ refusal: string } | { body: BodyInit | null; settings: WorkerSettings[] }> {
-    const unreadable = { refusal: 'CloudChef couldn’t read the Worker’s settings.' };
+  ): Promise<
+    | { refusal: string }
+    | {
+        body: BodyInit | null;
+        settings: WorkerSettings[];
+        databaseNames: Map<string, string>;
+        namespaceTitles: Map<string, string>;
+      }
+  > {
+    const unreadable = { refusal: 'CloudChef couldn’t read the deployment settings.' };
     const type = (request.headers.get('content-type') ?? '').toLowerCase();
     const settings: WorkerSettings[] = [];
     // What goes on is what was checked: the settings as parsed here, written out again.
@@ -1410,19 +1600,36 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       lookups.databases.push(...checked.lookups.databases);
       lookups.namespaces.push(...checked.lookups.namespaces);
     }
-    const refusal = await this.resourceRefusal(job, lookups);
-    return refusal ? { refusal } : { body, settings };
+    const lookedUp = await this.lookupResources(job, lookups);
+    return 'refusal' in lookedUp
+      ? lookedUp
+      : { body, settings, databaseNames: lookedUp.databaseNames, namespaceTitles: lookedUp.namespaceTitles };
   }
 
-  /** Why a D1 database or KV namespace, by id, can't be used: it is CloudChef's, or couldn't be looked up. */
-  private async resourceRefusal(job: JobRef, lookups: BindingLookups): Promise<string | null> {
+  /** Looks up bound D1 database names and KV namespace titles by id, refusing CloudChef's own resources. */
+  private async lookupResources(
+    job: JobRef,
+    lookups: BindingLookups,
+  ): Promise<{ refusal: string } | { databaseNames: Map<string, string>; namespaceTitles: Map<string, string> }> {
+    const databaseNames = new Map<string, string>();
+    const namespaceTitles = new Map<string, string>();
     const checks = [
-      ...lookups.databases.map((id) => ({ path: `/d1/database/${id}`, field: 'name' as const })),
-      ...lookups.namespaces.map((id) => ({ path: `/storage/kv/namespaces/${id}`, field: 'title' as const })),
+      ...lookups.databases.map((id) => ({
+        id,
+        kind: 'database' as const,
+        path: `/d1/database/${id}`,
+        field: 'name' as const,
+      })),
+      ...lookups.namespaces.map((id) => ({
+        id,
+        kind: 'namespace' as const,
+        path: `/storage/kv/namespaces/${id}`,
+        field: 'title' as const,
+      })),
     ];
     for (const check of checks) {
       if (!/^\/[a-z0-9/-]+$/i.test(check.path)) {
-        return 'CloudChef couldn’t look up a resource the Worker uses.';
+        return { refusal: 'CloudChef couldn’t look up a resource the project uses.' };
       }
       const name = await lookedUpField(
         check.field,
@@ -1430,13 +1637,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         (line) => this.appendLog(job, `[looking up ${check.path}: ${line}]\n`),
       );
       if (name === undefined) {
-        return 'CloudChef couldn’t look up a resource the Worker uses.';
+        return { refusal: 'CloudChef couldn’t look up a resource the project uses.' };
       }
       if (isCloudChefResourceName(name)) {
-        return 'The project’s Worker can’t use CloudChef’s own databases or storage.';
+        return { refusal: 'This project can’t use CloudChef’s own databases or storage.' };
+      }
+      if (check.kind === 'database') {
+        databaseNames.set(check.id, name);
+      } else {
+        namespaceTitles.set(check.id, name);
       }
     }
-    return null;
+    return { databaseNames, namespaceTitles };
   }
 
   /**
@@ -1551,13 +1763,14 @@ function toJob(row: JobRow): Job {
     step: row.step,
     restarts: row.restarts,
     waits: row.waits,
-    plan: plan ?? null,
+    plan: plan ? { ...plan, mode: plan.mode ?? 'cloudflare' } : null,
     workerName: row.worker_name,
     nameTaken: row.name_taken === 1,
     deployConfig: row.deploy_config,
     migrated: row.migrated,
     slug: row.project_slug,
     restricted: row.restricted === 1,
+    managedIsolation: row.managed_isolation !== 0,
     isPublic: row.is_public === 1,
   };
 }
@@ -1595,7 +1808,7 @@ function seconds(ms: number): string {
 /** How many requests `cf` or Wrangler sent Cloudflare through the deploy proxy, how long they took, the slowest. */
 function requestTallyLine(tally: RequestTally): string {
   const slowest = tally.slowest ? `, slowest ${tally.slowest.line} in ${seconds(tally.slowest.ms)}` : '';
-  return `\n[${tally.count} requests to Cloudflare, ${seconds(tally.ms)} in all${slowest}]\n`;
+  return `\n[${tally.count} hosting requests, ${seconds(tally.ms)} in all${slowest}]\n`;
 }
 
 /** A request's body read in full, or null for none. */
@@ -1652,7 +1865,7 @@ function failureSentence(stage: string): string {
     case 'migrations':
       return "Applying the project's database migrations failed, so the new version isn't live.";
     default:
-      return 'Publishing to Cloudflare failed.';
+      return 'Publishing failed.';
   }
 }
 

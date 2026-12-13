@@ -1,7 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { lazyToast } from '~/lib/lazy-toast';
 import {
-  CheckIcon,
   CopyIcon,
   CounterClockwiseClockIcon,
   DesktopIcon,
@@ -18,12 +17,7 @@ import {
 import { Button, buttonClassNames } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Menu, MenuItem } from '@ui/Menu';
-import {
-  authClient,
-  createCloudflareReturnURL,
-  ReauthenticationRequiredError,
-  signInWithCloudflare,
-} from '~/lib/auth-client';
+import { authClient } from '~/lib/auth-client';
 import { switchAccount } from '~/lib/account-actions.client';
 import {
   deleteProject,
@@ -35,8 +29,6 @@ import {
   type TeamProject,
 } from '~/lib/cloudflare/org-projects.client';
 import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/lib/cloudflare/projects.client';
-import { useCloudflareReauthorizationRequired } from '~/lib/cloudflare/reauthorization';
-import { CloudflareReauthorizePrompt, noteCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
 import { messageOf } from '~/lib/json-request';
 import { StartWithAiPrompt } from './AntigravityWalkthrough';
@@ -52,10 +44,6 @@ import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { ShipAppDialog } from './ShipAppDialog.client';
 import { UploadZipDialog } from './UploadZipDialog.client';
 
-const ReauthenticatePrompt = lazy(() =>
-  import('~/components/settings/ReauthenticatePrompt').then((module) => ({ default: module.ReauthenticatePrompt })),
-);
-
 type OpenDialog =
   | { kind: 'new' }
   | { kind: 'history'; projectId: string; name: string }
@@ -66,18 +54,10 @@ type OpenDialog =
   | { kind: 'copy'; project: { id: string; name: string } }
   | { kind: 'make-public'; name: string; makePublic: () => void }
   | { kind: 'delete'; project: TeamProject; connection: ConnectionProjects }
-  | { kind: 'deploy-log'; orgProjectId: string; deploymentId: string; name: string; live?: boolean }
-  | {
-      kind: 'use-wanted-worker';
-      project: TeamProject;
-      deploymentId: string;
-      workerName: string;
-      connection: ConnectionProjects;
-    };
+  | { kind: 'deploy-log'; orgProjectId: string; deploymentId: string; name: string; live?: boolean };
 
 /**
- * The signed-in home's projects: the projects of the connected Cloudflare account plus any projects shared with
- * the user.
+ * Signed-in Home: visual grid of the user's own projects plus any projects shared with them.
  */
 export function ProjectsHome() {
   const { data: session } = authClient.useSession();
@@ -103,9 +83,7 @@ export function ProjectsHome() {
     }
   }, []);
 
-  const reauthorize = useCloudflareReauthorizationRequired();
   const addProject = canImport ? <AddProjectMenu onDialog={setDialog} /> : null;
-  const collaboratorWithoutOwnCloudflare = session !== null && context !== null && !canImport && own === null;
 
   return (
     <div className="mx-auto mt-1 grid w-full max-w-6xl gap-10 pb-10">
@@ -116,15 +94,15 @@ export function ProjectsHome() {
             admin={team.role === 'admin'}
             heading="Projects"
             action={addProject}
-            reauthorization={reauthorize ? 'prompt' : null}
             onDialog={setDialog}
           />
         ) : (
-          <OwnProjects action={addProject} reauthorization={reauthorize ? 'prompt' : null} onDialog={setDialog} />
+          <OwnProjects action={addProject} onDialog={setDialog} />
         )
-      ) : null}
+      ) : (
+        <EmptyProjectsOnboarding />
+      )}
       <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
-      {collaboratorWithoutOwnCloudflare ? <OwnProjectsFooter onConnect={() => setDialog({ kind: 'new' })} /> : null}
       {dialog?.kind === 'new' ? <ShipAppDialog initialMethod="blank" onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
         <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
@@ -157,22 +135,6 @@ export function ProjectsHome() {
           onClose={() => setDialog(null)}
         />
       ) : null}
-      {dialog?.kind === 'use-wanted-worker' ? (
-        <ConfirmationDialog
-          onClose={() => setDialog(null)}
-          onConfirm={() => {
-            setDialog(null);
-            void dialog.connection.retry(dialog.project, dialog.deploymentId, { toWantedWorker: true });
-          }}
-          confirmText="Replace it"
-          dialogTitle={`Publish ${dialog.project.name} to ${dialog.workerName}?`}
-          dialogBody={
-            <p>
-              {`Whatever the Worker named ${dialog.workerName} runs now is replaced with this project, and the project publishes there from then on. The copy it published under the other name stays in your Cloudflare account until you delete it there.`}
-            </p>
-          }
-        />
-      ) : null}
       {dialog?.kind === 'copy' ? (
         <CopyProjectDialog project={dialog.project} onOpenProject={openProjectPage} onClose={() => setDialog(null)} />
       ) : null}
@@ -187,8 +149,8 @@ export function ProjectsHome() {
           dialogTitle={`Make ${dialog.name} public?`}
           dialogBody={
             <p>
-              Anyone on the web can view this project on your profile, read its code, and remix their own copy. Only
-              people you invite can change it.
+              Anyone can view this project on your profile, inspect its code, and remix their own copy. Only people you
+              invite can edit yours.
             </p>
           }
         />
@@ -211,8 +173,6 @@ export function ProjectsHome() {
     </div>
   );
 }
-
-type Reauthorization = 'prompt' | null;
 
 function AddProjectMenu({ onDialog }: { onDialog: (dialog: OpenDialog) => void }) {
   return (
@@ -250,35 +210,23 @@ function download(projectId: string, name: string) {
   );
 }
 
-function OwnProjects({
-  action,
-  reauthorization,
-  onDialog,
-}: {
-  action: ReactNode;
-  reauthorization: Reauthorization;
-  onDialog: (dialog: OpenDialog) => void;
-}) {
+function OwnProjects({ action, onDialog }: { action: ReactNode; onDialog: (dialog: OpenDialog) => void }) {
   const added = useConnectionProjects(onDialog);
   const projects = [...(added.projects ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  const blocked = reauthorization !== null;
-  const failed = !blocked && added.loadFailed;
 
   return (
     <section aria-labelledby="my-projects" className="grid gap-4">
       <SectionHeading id="my-projects" action={action}>
         My projects
       </SectionHeading>
-      {failed ? (
+      {added.loadFailed ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-content-secondary">
           <span>Projects could not be loaded.</span>
           <Button size="xs" variant="neutral" onClick={added.reload}>
             Try again
           </Button>
         </div>
-      ) : null}
-      {reauthorization === 'prompt' ? <CloudflareReauthorizePrompt /> : null}
-      {blocked || failed ? null : added.projects === null ? (
+      ) : added.projects === null ? (
         <>
           <p className="text-sm text-content-tertiary" role="status">
             Loading projects…
@@ -288,13 +236,12 @@ function OwnProjects({
       ) : projects.length === 0 ? (
         <EmptyProjectsOnboarding />
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
             <ConnectionProjectCard
               key={project.id}
               project={project}
               canEdit={project.role === 'edit'}
-              ownsAccount
               badge={null}
               connection={added}
               onDialog={onDialog}
@@ -312,7 +259,7 @@ function PublicAndCopyItems({
   onChangeVisibility,
   onDialog,
 }: {
-  project: { id: string; name: string; fullName?: string | null };
+  project: { id: string; name: string; fullName: string | null };
   visibility: ProjectVisibility;
   onChangeVisibility?: (visibility: ProjectVisibility) => void;
   onDialog: (dialog: OpenDialog) => void;
@@ -328,7 +275,11 @@ function PublicAndCopyItems({
         ) : (
           <MenuItem
             action={() =>
-              onDialog({ kind: 'make-public', name: project.name, makePublic: () => onChangeVisibility('public') })
+              onDialog({
+                kind: 'make-public',
+                name: project.name,
+                makePublic: () => onChangeVisibility('public'),
+              })
             }
           >
             <LockOpen1Icon />
@@ -336,13 +287,7 @@ function PublicAndCopyItems({
           </MenuItem>
         )
       ) : null}
-      {project.fullName ? (
-        <MenuItem action={() => window.location.assign(`/${project.fullName}`)}>
-          <EyeOpenIcon />
-          View project
-        </MenuItem>
-      ) : null}
-      <MenuItem action={() => onDialog({ kind: 'copy', project })}>
+      <MenuItem action={() => onDialog({ kind: 'copy', project: { id: project.id, name: project.name } })}>
         <CopyIcon />
         Remix
       </MenuItem>
@@ -350,133 +295,124 @@ function PublicAndCopyItems({
   );
 }
 
-async function changeVisibilityOf(
-  project: { id: string; name: string },
-  visibility: ProjectVisibility,
-): Promise<ProjectVisibility | null> {
-  try {
-    const changed = await setProjectVisibility(project.id, visibility);
-    lazyToast.success(
-      changed === 'public'
-        ? `${project.name} is now public and listed on your profile.`
-        : `${project.name} is private again.`,
-    );
-    return changed;
-  } catch (error) {
-    lazyToast.error(
-      messageOf(error, `${project.name} could not be made ${visibility === 'public' ? 'public' : 'private'}.`),
-    );
-    return null;
-  }
-}
+type ConnectionProjects = ReturnType<typeof useConnectionProjects>;
 
-type ConnectionProjects = {
-  projects: TeamProject[] | null;
-  loadFailed: boolean;
-  reload: () => void;
-  retrying: string | null;
-  retry: (project: TeamProject, deploymentId: string, options?: { toWantedWorker?: true }) => Promise<void>;
-  changeVisibility: (project: TeamProject, visibility: ProjectVisibility) => Promise<void>;
-  forget: (project: TeamProject) => void;
-};
-
-function useConnectionProjects(
-  onDialog: (dialog: OpenDialog) => void,
-  orgId: string | null = null,
-): ConnectionProjects {
+function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: string) {
   const [projects, setProjects] = useState<TeamProject[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState<string | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const shown = useRef<TeamProject[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loaded = useRef<TeamProject[]>([]);
+  const mounted = useRef(true);
   useEffect(() => {
-    shown.current = projects;
-  }, [projects]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadTeamProjects(controller.signal)
-      .then((listed) => {
-        setProjects(listed);
-        setLoadFailed(false);
-      })
-      .catch((error) => {
+    loadTeamProjects(controller.signal).then(
+      (listed) => {
         if (!controller.signal.aborted) {
-          noteCloudflareReauthorization(error);
+          loaded.current = listed;
+          setLoadFailed(false);
+          setProjects(listed);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) {
           setLoadFailed(true);
         }
-      });
+      },
+    );
     return () => controller.abort();
-  }, [orgId, attempt]);
+  }, [key, attempt]);
 
-  const publishing = projects?.some((project) => deployInProgress(project.deployment?.state));
+  const publishing = (projects ?? []).some((project) => deployInProgress(project.deployment?.state));
   useEffect(() => {
     if (!publishing) {
       return undefined;
     }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      loadTeamProjects(controller.signal)
-        .then((next) => {
-          announceFinishedPublishes(shown.current ?? [], next, onDialog);
-          setProjects(next);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setRefresh((count) => count + 1);
+    const timer = window.setInterval(() => {
+      loadTeamProjects(controller.signal).then(
+        (listed) => {
+          if (controller.signal.aborted) {
+            return;
           }
-        });
+          announceFinishedPublishes(loaded.current, listed, onDialog);
+          loaded.current = listed;
+          setProjects(listed);
+        },
+        () => undefined,
+      );
     }, PUBLISHING_REFRESH_MS);
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
+      window.clearInterval(timer);
     };
-  }, [publishing, projects, refresh, onDialog]);
+  }, [publishing, onDialog]);
 
-  const retry = async (project: TeamProject, deploymentId: string, options: { toWantedWorker?: true } = {}) => {
+  const reload = () => {
+    setLoadFailed(false);
+    setAttempt((count) => count + 1);
+  };
+
+  const retry = async (project: TeamProject, deploymentId: string) => {
     setRetrying(project.id);
     try {
-      const id = await retryProjectDeploy(project.id, deploymentId, options);
-      setProjects(
-        (current) =>
-          current?.map((listed) =>
-            listed.id === project.id
-              ? {
-                  ...listed,
-                  deployment: { id, state: 'queued', failureStage: null, reason: null, updatedAt: Date.now() },
-                }
-              : listed,
-          ) ?? null,
+      await retryProjectDeploy(project.id, deploymentId);
+      if (!mounted.current) {
+        return;
+      }
+      setProjects((current) =>
+        current
+          ? current.map((row) =>
+              row.id === project.id && row.deployment
+                ? { ...row, deployment: { ...row.deployment, state: 'queued', reason: null } }
+                : row,
+            )
+          : current,
       );
     } catch (error) {
-      lazyToast.error(messageOf(error, `${project.name} could not be published again. Try again.`));
+      if (mounted.current) {
+        lazyToast.error(messageOf(error, 'The deploy could not be retried.'));
+      }
     } finally {
-      setRetrying(null);
+      if (mounted.current) {
+        setRetrying(null);
+      }
     }
   };
 
   const changeVisibility = async (project: TeamProject, visibility: ProjectVisibility) => {
-    const changed = await changeVisibilityOf(project, visibility);
-    if (changed) {
-      setProjects(
-        (current) =>
-          current?.map((listed) => (listed.id === project.id ? { ...listed, visibility: changed } : listed)) ?? null,
+    try {
+      await setProjectVisibility(project.id, visibility);
+      if (!mounted.current) {
+        return;
+      }
+      setProjects((current) =>
+        current ? current.map((row) => (row.id === project.id ? { ...row, visibility } : row)) : current,
       );
+      lazyToast.success(visibility === 'public' ? `${project.name} is now public.` : `${project.name} is now private.`);
+    } catch (error) {
+      if (mounted.current) {
+        lazyToast.error(messageOf(error, 'Visibility could not be updated.'));
+      }
     }
   };
 
-  const forget = (project: TeamProject) =>
-    setProjects((current) => current?.filter((listed) => listed.id !== project.id) ?? null);
+  const forget = (project: TeamProject) => {
+    setProjects((current) => (current ? current.filter((row) => row.id !== project.id) : current));
+  };
 
   return {
     projects,
     loadFailed,
-    reload: () => {
-      setLoadFailed(false);
-      setAttempt((count) => count + 1);
-    },
     retrying,
+    reload,
     retry,
     changeVisibility,
     forget,
@@ -486,68 +422,49 @@ function useConnectionProjects(
 function ConnectionProjectCard({
   project,
   canEdit,
-  ownsAccount,
   badge,
   connection,
   onDialog,
 }: {
   project: TeamProject;
   canEdit: boolean;
-  ownsAccount: boolean;
   badge: string | null;
   connection: ConnectionProjects;
   onDialog: (dialog: OpenDialog) => void;
 }) {
   const othersOn = useOthersOn();
   const deployment = project.deployment ?? null;
-  const wantedWorker = deployment?.state === 'succeeded' ? deployment.wantedWorkerName : null;
   const deploy: CardDeploy =
-    deployment && wantedWorker && wantedWorker !== deployment.workerName
+    deployment?.state !== 'failed'
       ? {
-          state: deployment.state,
-          reason: deployment.reason ?? null,
-          retrying: connection.retrying === project.id,
-          onUseWantedWorker: ownsAccount
+          state: deployment?.state ?? null,
+          reason: deployment?.reason ?? null,
+          step: deployment?.step ?? null,
+          stepStartedAt: deployment?.stepStartedAt ?? null,
+          onShowProgress: deployment
             ? () =>
                 onDialog({
-                  kind: 'use-wanted-worker',
-                  project,
+                  kind: 'deploy-log',
+                  orgProjectId: project.id,
                   deploymentId: deployment.id,
-                  workerName: wantedWorker,
-                  connection,
+                  name: project.name,
+                  live: true,
                 })
             : undefined,
         }
-      : deployment?.state !== 'failed'
-        ? {
-            state: deployment?.state ?? null,
-            reason: deployment?.reason ?? null,
-            step: deployment?.step ?? null,
-            stepStartedAt: deployment?.stepStartedAt ?? null,
-            onShowProgress: deployment
-              ? () =>
-                  onDialog({
-                    kind: 'deploy-log',
-                    orgProjectId: project.id,
-                    deploymentId: deployment.id,
-                    name: project.name,
-                    live: true,
-                  })
-              : undefined,
-          }
-        : {
-            state: deployment.state,
-            reason: deployment.reason ?? null,
-            onRetry: canEdit ? () => void connection.retry(project, deployment.id) : undefined,
-            retrying: connection.retrying === project.id,
-            onShowLog: () =>
-              onDialog({
-                kind: 'deploy-log',
-                orgProjectId: project.id,
-                deploymentId: deployment.id,
-                name: project.name,
-              }),
-          };
+      : {
+          state: deployment.state,
+          reason: deployment.reason ?? null,
+          onRetry: canEdit ? () => void connection.retry(project, deployment.id) : undefined,
+          retrying: connection.retrying === project.id,
+          onShowLog: () =>
+            onDialog({
+              kind: 'deploy-log',
+              orgProjectId: project.id,
+              deploymentId: deployment.id,
+              name: project.name,
+            }),
+        };
 
   const primary = project.fullName ? (
     <>
@@ -596,6 +513,7 @@ function ConnectionProjectCard({
       updatedAt={project.lastChange?.at ?? project.createdAt ?? null}
       updatedBy={project.lastChange?.by ?? null}
       siteUrl={project.siteUrl ?? null}
+      siteFrameable={project.siteFrameable ?? null}
       subtitle={project.fullName}
       isPublic={project.visibility === 'public'}
       badge={badge ?? undefined}
@@ -667,14 +585,12 @@ function TeamProjects({
   admin,
   heading,
   action,
-  reauthorization,
   onDialog,
 }: {
   orgId: string;
   admin: boolean;
   heading: string;
   action: ReactNode;
-  reauthorization: Reauthorization;
   onDialog: (dialog: OpenDialog) => void;
 }) {
   const connection = useConnectionProjects(onDialog, orgId);
@@ -685,8 +601,7 @@ function TeamProjects({
       <SectionHeading id="team-projects" action={action}>
         {heading}
       </SectionHeading>
-      {reauthorization === 'prompt' ? <CloudflareReauthorizePrompt /> : null}
-      {connection.loadFailed && reauthorization !== null ? null : connection.loadFailed ? (
+      {connection.loadFailed ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-content-secondary">
           <span>{heading} could not be loaded.</span>
           <Button size="xs" variant="neutral" onClick={connection.reload}>
@@ -701,11 +616,13 @@ function TeamProjects({
           <ProjectCardSkeletons />
         </>
       ) : projects.length === 0 ? (
-        <p className="text-sm text-content-secondary">
-          {admin ? `No ${heading.toLowerCase()} yet.` : `No ${heading.toLowerCase()} are shared with you yet.`}
-        </p>
+        admin ? (
+          <EmptyProjectsOnboarding />
+        ) : (
+          <p className="text-sm text-content-secondary">No projects are shared with you yet.</p>
+        )
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => {
             const canEdit = admin || project.role === 'edit';
             return (
@@ -713,8 +630,7 @@ function TeamProjects({
                 key={project.id}
                 project={project}
                 canEdit={canEdit}
-                ownsAccount={admin}
-                badge={admin ? 'Owner' : canEdit ? 'Can edit' : 'Can view'}
+                badge={admin ? null : canEdit ? 'Can edit' : 'Can view'}
                 connection={connection}
                 onDialog={onDialog}
               />
@@ -742,17 +658,14 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
     return hasContext ? null : <ProjectCardSkeletons count={3} />;
   }
   if (shared.projects.length === 0) {
-    if (hasContext) {
-      return null;
-    }
-    return <FirstTimeSetup />;
+    return null;
   }
   return (
     <section aria-labelledby="shared-with-you" className="grid gap-4">
       <SectionHeading id="shared-with-you" action={null}>
         Shared with you
       </SectionHeading>
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {shared.projects.map((project) => {
           const canEdit = project.role === 'edit';
           const primary = project.fullName ? (
@@ -843,24 +756,6 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
           );
         })}
       </ul>
-      {!hasContext ? <OwnProjectsFooter onConnect={() => onDialog({ kind: 'new' })} /> : null}
-    </section>
-  );
-}
-
-function OwnProjectsFooter({ onConnect }: { onConnect: () => void }) {
-  return (
-    <section
-      aria-label="Create your own projects"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/40 px-4 py-3 text-sm"
-    >
-      <p className="text-content-secondary">
-        <strong className="font-medium text-content-primary">Want to build your own projects?</strong> Connect your
-        Cloudflare account—projects shared with you stay right here.
-      </p>
-      <Button size="xs" variant="neutral" onClick={onConnect}>
-        Connect Cloudflare
-      </Button>
     </section>
   );
 }
@@ -884,7 +779,7 @@ function announceFinishedPublishes(
     } else if (now.state === 'failed') {
       lazyToast.error(`${project.name} didn’t publish.`, {
         action: {
-          label: 'Show what happened',
+          label: 'View log',
           onClick: () =>
             onDialog({ kind: 'deploy-log', orgProjectId: project.id, deploymentId: now.id, name: project.name }),
         },
@@ -901,7 +796,7 @@ function useOthersOn(): (people: readonly ProjectPerson[] | undefined) => Projec
 function SectionHeading({ id, action, children }: { id: string; action: ReactNode; children: string }) {
   return (
     <div className="flex min-h-7 flex-wrap items-center justify-between gap-3">
-      <h2 id={id} className="text-sm font-semibold text-content-primary">
+      <h2 id={id} className="text-base font-semibold tracking-tight text-content-primary">
         {children}
       </h2>
       {action}
@@ -909,97 +804,11 @@ function SectionHeading({ id, action, children }: { id: string; action: ReactNod
   );
 }
 
-/** Shown on `/` when Cloudflare is connected and the user has no projects yet. */
 function EmptyProjectsOnboarding() {
   return (
     <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-semibold text-content-primary">Start your first project</p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          <CheckIcon className="size-3" aria-hidden />
-          Cloudflare connected
-        </span>
-      </div>
+      <p className="font-semibold text-content-primary">Start your first project</p>
       <StartWithAiPrompt />
     </div>
-  );
-}
-
-/** Shown on `/` right after signing in with Google/email before connecting Cloudflare or receiving a share. */
-function FirstTimeSetup() {
-  const { data: session } = authClient.useSession();
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [reauthReason, setReauthReason] = useState<string | null>(null);
-
-  const connectCloudflare = async () => {
-    setConnecting(true);
-    setError(null);
-    try {
-      await signInWithCloudflare(createCloudflareReturnURL(window.location.href));
-    } catch (failure) {
-      if (failure instanceof ReauthenticationRequiredError) {
-        setReauthReason(failure.message);
-      } else {
-        setError(messageOf(failure, 'Unable to connect Cloudflare. Try again.'));
-      }
-      setConnecting(false);
-    }
-  };
-
-  return (
-    <section className="grid max-w-3xl gap-4 text-sm" aria-labelledby="get-started-heading">
-      <h2 id="get-started-heading" className="text-base font-semibold text-content-primary">
-        Get started
-      </h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="showcase-card flex flex-col gap-3 p-5">
-          <div className="grid gap-1">
-            <h3 className="font-semibold text-content-primary">Work on a shared project</h3>
-            <p className="text-xs text-content-secondary">
-              No Cloudflare account needed—it runs in the project owner&apos;s account.
-            </p>
-          </div>
-          <p className="text-xs text-content-secondary">
-            Open an invite link someone sent you, or ask them to share their project with{' '}
-            <span className="break-all font-medium text-content-primary">
-              {session?.user.email ?? 'your email address'}
-            </span>
-            . Once shared, it appears right here with a 1-click <strong className="font-medium">With AI</strong> button.
-          </p>
-        </div>
-
-        <div className="showcase-card flex flex-col gap-3 p-5">
-          <div className="grid gap-1">
-            <h3 className="font-semibold text-content-primary">Build your own projects</h3>
-            <p className="text-xs text-content-secondary">
-              Connect Cloudflare so your code, builds, and shipped apps live in your own account (Workers Paid starts at
-              $5/mo from Cloudflare).
-            </p>
-          </div>
-          {error ? (
-            <p role="alert" className="text-xs text-content-error">
-              {error}
-            </p>
-          ) : null}
-          {reauthReason ? (
-            <Suspense fallback={null}>
-              <ReauthenticatePrompt
-                className="text-xs text-content-secondary"
-                reason={reauthReason}
-                next="connect Cloudflare"
-                onError={setError}
-              />
-            </Suspense>
-          ) : (
-            <div className="mt-auto pt-1">
-              <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
-                Connect Cloudflare
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
   );
 }

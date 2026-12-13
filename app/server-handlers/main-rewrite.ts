@@ -10,7 +10,7 @@ import {
 } from '~/lib/cloudflare/data/org-projects.server';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { accountRuntimeFor, tokenUser } from './command-line';
-import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
+import { connectionMatchesRuntimeAccount, readAuthenticatedRuntimeRequest } from './runtime-authentication';
 import { json } from './runtime-projects';
 
 /**
@@ -119,8 +119,13 @@ async function managedProject<T extends { orgProjectId: string }>(
   const userId = authenticated.identity.userId;
   try {
     const project = await requireManagedProject(args.env.DB, userId, authenticated.body.orgProjectId);
-    if (project.connectionId !== authenticated.connection.id) {
-      return json({ error: 'That project isn’t in this account.' }, 403);
+    const projectConnection = await connectionMatchesRuntimeAccount(
+      args.env.DB,
+      authenticated.connection,
+      project.connectionId,
+    );
+    if (!projectConnection) {
+      return json({ error: 'That project isn’t in this hosting backend.' }, 403);
     }
     return { project, body: authenticated.body, userId };
   } catch (error) {

@@ -20,9 +20,10 @@ import {
 } from '~/lib/cloudflare/data/org-projects.server';
 import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repo-name';
+import { ensureManagedUserSpace } from '~/lib/.server/hosting';
 import { registerGitHubImport } from './projects';
 import { answeringOrganizationErrors } from './signed-in';
-import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
+import { connectionMatchesRuntimeAccount, readAuthenticatedRuntimeRequest } from './runtime-authentication';
 
 /**
  * A member's workspace runtime working on a project kept in Artifacts. The runtime reads and writes the
@@ -76,10 +77,13 @@ export async function runtimeOpenProjectAction(args: {
   if (authenticated instanceof Response) {
     return authenticated;
   }
-  const { body, identity, connection } = authenticated;
+  const { body, identity, connection, isPlatformHost } = authenticated;
   if (body.readOnly === true && identity.runtimeKind === 'account') {
     const readable = await findReadableProject(args.env.DB, { id: body.orgProjectId }, identity.userId);
-    if (!readable || readable.connectionId !== connection.id) {
+    const projectConnection = readable
+      ? await connectionMatchesRuntimeAccount(args.env.DB, connection, readable.connectionId)
+      : null;
+    if (!readable || !projectConnection) {
       return json({ error: 'This project is not available to you.' }, 403);
     }
     return json(
@@ -96,19 +100,26 @@ export async function runtimeOpenProjectAction(args: {
       200,
     );
   }
-  if (identity.runtimeKind === 'account' && !(await canUseConnection(args.env.DB, identity.userId, connection))) {
+  if (
+    !isPlatformHost &&
+    identity.runtimeKind === 'account' &&
+    !(await canUseConnection(args.env.DB, identity.userId, connection))
+  ) {
     return json({ error: 'Unauthorized.' }, 401);
   }
   const project = await findAccessibleProject(args.env.DB, body.orgProjectId, identity.userId);
   if (!project && (await deletedProjectIds(args.env.DB, [body.orgProjectId])).length > 0) {
     return json({ code: 'project_deleted', error: PROJECT_DELETED_MESSAGE }, 404);
   }
-  if (!project || project.connectionId !== connection.id) {
+  const projectConnection = project
+    ? await connectionMatchesRuntimeAccount(args.env.DB, connection, project.connectionId)
+    : null;
+  if (!project || !projectConnection || !(await canUseConnection(args.env.DB, identity.userId, projectConnection))) {
     return json({ error: 'This project is not available to you.' }, 403);
   }
   const [member, collaborator] = await Promise.all([
     memberIdentity(args.env.DB, identity.userId),
-    publishesAsCollaborator(args.env.DB, project, connection.orgId, [identity.userId]),
+    publishesAsCollaborator(args.env.DB, project, projectConnection.orgId, [identity.userId]),
   ]);
   const answer = {
     orgProjectId: project.id,
@@ -251,11 +262,19 @@ export async function runtimeRegisterImportAction(args: {
   if (authenticated instanceof Response) {
     return authenticated;
   }
-  const { body, identity, connection } = authenticated;
+  const { body, identity, connection, isPlatformHost } = authenticated;
   return answeringOrganizationErrors(async () => {
-    const scope = await requireProjectScope(args.env.DB, identity.userId, connection.orgId);
-    if (scope.connectionId !== connection.id) {
-      return json({ error: "This workspace can't open projects in that account." }, 403);
+    if (isPlatformHost) {
+      await ensureManagedUserSpace(args.env.DB, args.env, identity.userId);
+    }
+    const scope = await requireProjectScope(
+      args.env.DB,
+      identity.userId,
+      isPlatformHost ? undefined : connection.orgId,
+    );
+    const scopeConnection = await connectionMatchesRuntimeAccount(args.env.DB, connection, scope.connectionId);
+    if (!scopeConnection) {
+      return json({ error: "This runtime can't import projects in that space." }, 403);
     }
     const app = args.app === undefined ? gitHubAppFromEnv(args.env) : args.app;
     const registered = await registerGitHubImport(args.env, {
@@ -320,14 +339,22 @@ export async function runtimeRegisterUploadAction(args: { request: Request; env:
   if (authenticated instanceof Response) {
     return authenticated;
   }
-  const { body, identity, connection } = authenticated;
+  const { body, identity, connection, isPlatformHost } = authenticated;
   if (body.repo !== importedProjectRepo(body.orgProjectId)) {
     return json({ error: 'That is not where this project is kept.' }, 409);
   }
   return answeringOrganizationErrors(async () => {
-    const scope = await requireProjectScope(args.env.DB, identity.userId, connection.orgId);
-    if (scope.connectionId !== connection.id) {
-      return json({ error: "This runtime can't add projects in that account." }, 403);
+    if (isPlatformHost) {
+      await ensureManagedUserSpace(args.env.DB, args.env, identity.userId);
+    }
+    const scope = await requireProjectScope(
+      args.env.DB,
+      identity.userId,
+      isPlatformHost ? undefined : connection.orgId,
+    );
+    const scopeConnection = await connectionMatchesRuntimeAccount(args.env.DB, connection, scope.connectionId);
+    if (!scopeConnection) {
+      return json({ error: "This runtime can't add projects in that space." }, 403);
     }
     if (body.copiedFrom && !(await findReadableProject(args.env.DB, { id: body.copiedFrom }, identity.userId))) {
       return json({ error: 'That project is no longer one you can copy.' }, 403);
@@ -387,10 +414,17 @@ export async function runtimeAbandonImportAction(args: { request: Request; env: 
     return authenticated;
   }
   const { body, identity, connection } = authenticated;
+  const project = await findAccessibleProject(args.env.DB, body.orgProjectId, identity.userId);
+  const projectConnection = project
+    ? await connectionMatchesRuntimeAccount(args.env.DB, connection, project.connectionId)
+    : null;
+  if (!projectConnection) {
+    return json({ removed: false }, 200);
+  }
   const removed = await abandonImport(args.env.DB, {
     projectId: body.orgProjectId,
     userId: identity.userId,
-    connectionId: connection.id,
+    connectionId: projectConnection.id,
   });
   return json({ removed }, 200);
 }
@@ -456,10 +490,13 @@ export async function openProject<T extends z.infer<typeof projectSchema>>(
   if (!project && (await deletedProjectIds(args.env.DB, [body.orgProjectId])).length > 0) {
     return json({ code: 'project_deleted', error: PROJECT_DELETED_MESSAGE }, 404);
   }
-  if (!project || project.connectionId !== connection.id) {
+  const projectConnection = project
+    ? await connectionMatchesRuntimeAccount(args.env.DB, connection, project.connectionId)
+    : null;
+  if (!project || !projectConnection || !(await canUseConnection(args.env.DB, identity.userId, projectConnection))) {
     return json({ error: 'This project is not available to you.' }, 403);
   }
-  return { project, body, connection, identity, credentialHandle };
+  return { project, body, connection: projectConnection, identity, credentialHandle };
 }
 
 const INVALID_REQUEST = 'Invalid account runtime project request.';

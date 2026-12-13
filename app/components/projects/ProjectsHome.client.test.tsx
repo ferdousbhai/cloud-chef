@@ -7,11 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareAuthSession, WorkspaceContext } from '~/lib/.server/auth';
 import type { TeamProject } from '~/lib/cloudflare/org-projects.client';
 import { refreshSession } from '~/lib/auth-client';
-import { cloudflareReauthorizationRequiredStore } from '~/lib/cloudflare/reauthorization';
-import {
-  ASK_ADMIN_TO_REAUTHORIZE_MESSAGE,
-  REAUTHORIZE_CLOUDFLARE_MESSAGE,
-} from '~/components/CloudflareReauthorizePrompt';
 import { lazyToast } from '~/lib/lazy-toast';
 import { ProjectsHome, PUBLISHING_REFRESH_MS } from './ProjectsHome.client';
 
@@ -37,10 +32,8 @@ const teamAdmin: WorkspaceContext = { ...teamMember, connectionId: 'connection-3
 
 let context: WorkspaceContext = personal;
 let teamProjects: TeamProject[] = [];
-/** The project deploy routes, or null where the account runtime hasn't been upgraded yet. */
+/** The project deploy routes, or null where the build service isn't available yet. */
 let deployRoutes: { log: string } | null = null;
-/** Whether loading org projects refuses until Cloudflare is reauthorized. */
-let reauthorizationRequired = false;
 const deployRequests: unknown[] = [];
 const visibilityRequests: unknown[] = [];
 const deleteRequests: unknown[] = [];
@@ -58,16 +51,10 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json(session);
   }
   if (url === '/api/org-projects') {
-    if (reauthorizationRequired) {
-      return Response.json(
-        {
-          code: 'cloudflare_reauthorization_required',
-          error: 'CloudChef needs updated Cloudflare permissions for this workspace.',
-        },
-        { status: 409 },
-      );
-    }
     return Response.json({ projects: teamProjects });
+  }
+  if (url === '/api/shared-projects') {
+    return Response.json({ projects: [] });
   }
   if (url === '/api/projects/delete/preview' && init?.method === 'POST') {
     return Response.json({
@@ -75,13 +62,13 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
       workers: ['storefront'],
       buildTriggers: [],
       resources: [{ kind: 'database', id: 'db-1', name: 'shop-data' }],
-      kept: [{ kind: 'storage', id: 'shared-files', name: 'shared-files', reason: 'another Worker uses it' }],
+      kept: [{ kind: 'storage', id: 'shared-files', name: 'shared-files', reason: 'another app uses it' }],
       repository: 'r',
     });
   }
   if (url === '/api/projects/delete' && init?.method === 'POST') {
     deleteRequests.push(JSON.parse(String(init.body)));
-    return Response.json({ deleted: ['Worker storefront'] });
+    return Response.json({ deleted: ['App storefront'] });
   }
   if (url === '/api/projects/visibility' && init?.method === 'POST') {
     const body: { projectId: string; visibility: string } = JSON.parse(String(init.body));
@@ -97,7 +84,7 @@ async function server(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   }
   if (url.startsWith('/api/projects/project-1/deploy-log?')) {
     return Response.json(
-      { error: 'The account runtime is being updated. Try again in a few minutes.' },
+      { error: 'The hosting runtime is being updated. Try again in a few minutes.' },
       { status: 503 },
     );
   }
@@ -118,8 +105,6 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InertObserver);
   teamProjects = [];
   deployRoutes = null;
-  reauthorizationRequired = false;
-  cloudflareReauthorizationRequiredStore.set(false);
   deployRequests.length = 0;
   visibilityRequests.length = 0;
   deleteRequests.length = 0;
@@ -135,7 +120,6 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-/** The home's projects; `_name` names the person each test renders for. */
 async function render(_name: string) {
   await refreshSession();
   const router = createRouter({
@@ -159,12 +143,10 @@ function card(title: string): HTMLElement {
 
 const ADD = 'button[title="Add a project"]';
 
-/** Opens the "Add an existing project" menu and returns its choices. */
 async function addChoices(): Promise<string[]> {
   return menuChoices(document.querySelector<HTMLButtonElement>(ADD));
 }
 
-/** Opens a card's "More" menu and returns its choices. */
 async function moreChoices(title: string): Promise<string[]> {
   return menuChoices(card(title).querySelector<HTMLButtonElement>('button[aria-label^="More for "]'));
 }
@@ -196,7 +178,6 @@ async function choose(label: string) {
   await act(async () => item.click());
 }
 
-/** Types into a text box as a person does, so React sees the change. */
 async function type(input: HTMLInputElement, text: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text);
@@ -205,7 +186,7 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe('ProjectsHome', () => {
-  it("lists the person's own projects, with Open site only once published", async () => {
+  it("lists the person's own projects with live previews and Live link only once published", async () => {
     context = personal;
     teamProjects = [
       {
@@ -227,16 +208,15 @@ describe('ProjectsHome', () => {
       '/ada/booking-site',
     );
     expect(card('Booking site').querySelector('a[href="https://booking.example.workers.dev"]')).not.toBeNull();
+    expect(card('Booking site').querySelector('iframe[src="https://booking.example.workers.dev"]')).not.toBeNull();
     expect(card('Draft').querySelector('button[aria-label="Work on Draft with AI"]')).not.toBeNull();
     expect(card('Draft').textContent).toContain('Code');
-    expect(card('Draft').textContent).not.toContain('Live site');
-    // Adding code is one control beside the projects' heading, with no count or divider.
+    expect(card('Draft').querySelector('a[aria-label^="Open site:"]')).toBeNull();
     expect(document.querySelector('#my-projects')?.parentElement?.querySelector(ADD)).not.toBeNull();
-    expect(document.body.textContent).not.toMatch(/\d+ projects?\b/);
     expect(await addChoices()).toEqual(['Blank project', 'Import from GitHub', 'Upload a ZIP']);
   });
 
-  it("lists a project uploaded to the person's own account among their projects, with how its shipping went", async () => {
+  it('lists projects newest first with shipping status', async () => {
     context = personal;
     teamProjects = [
       { id: 'project-2', name: 'Draft', role: 'edit', repo: 'r', createdAt: '2026-10-01T00:00:00.000Z' },
@@ -247,7 +227,6 @@ describe('ProjectsHome', () => {
 
     expect(document.querySelector('#team-projects')).toBeNull();
     expect(card('Storefront').textContent).toContain('Shipping…');
-    // Newest first, and with no team to share it with.
     expect([...document.querySelectorAll('li h3')].map((title) => title.textContent)).toEqual(['Storefront', 'Draft']);
     expect(card('Storefront').textContent).not.toMatch(/Owner|Can edit/);
   });
@@ -259,7 +238,6 @@ describe('ProjectsHome', () => {
 
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector(ADD)).not.toBeNull();
-    expect(document.body.textContent).toContain('Cloudflare connected');
     expect(document.body.textContent).toContain('Download Antigravity');
     expect(document.body.textContent).toContain('Build something new');
     expect(document.body.textContent).toContain('Save a local folder');
@@ -274,7 +252,6 @@ describe('ProjectsHome', () => {
     expect(document.querySelector('#team-projects')?.textContent).toBe('Projects');
     expect(document.querySelector('#my-projects')).toBeNull();
     expect(document.querySelector('#team-projects')?.parentElement?.querySelector(ADD)).not.toBeNull();
-    expect(card('Storefront').textContent).toContain('Owner');
     expect(await addChoices()).toEqual(['Blank project', 'Import from GitHub', 'Upload a ZIP']);
   });
 
@@ -295,7 +272,6 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => card('Docs'));
 
     expect(document.querySelector('#team-projects')?.textContent).toBe('Projects');
-    // In a team, a member sees only its projects, and imports none.
     expect(document.querySelector('#my-projects')).toBeNull();
     expect(document.querySelector(ADD)).toBeNull();
     expect(card('Storefront').querySelector('a[aria-label="Open Storefront"]')?.getAttribute('href')).toBe(
@@ -304,24 +280,20 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).toContain('Can edit');
     expect(card('Docs').querySelector('a[aria-label="Open Docs"]')?.getAttribute('href')).toBe('/acme/docs');
     expect(card('Docs').textContent).toContain('Can view');
-    expect(card('Docs').textContent).toContain('Live site');
-    // Collaborators without their own Cloudflare account see a quiet footer prompt to start their own projects.
-    expect(document.body.textContent).toContain('Want to build your own projects?');
-    expect(document.body.textContent).toContain('Connect Cloudflare');
+    expect(card('Docs').querySelector('a[href="https://docs.example.com"]')).not.toBeNull();
   });
 
-  it('shows an uploaded project shipping, asks again every few seconds, and stops once it is done', async () => {
+  it('shows an uploaded project shipping, polls while in progress, and stops once done', async () => {
     context = teamAdmin;
     teamProjects = [
       uploaded({ state: 'building' }),
       { id: 'project-2', name: 'Docs', role: 'edit', repo: 't-project-2' },
     ];
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     await render('user-publishing');
     await vi.waitFor(() => card('Storefront'));
 
     expect(card('Storefront').textContent).toContain('Shipping…');
-    // A code-only project without a shipping run shows its Code badge and isn't shown shipping.
     expect(card('Docs').textContent).toContain('Code');
     expect(card('Docs').textContent).not.toContain('Shipping');
 
@@ -330,16 +302,14 @@ describe('ProjectsHome', () => {
     teamProjects = [{ ...uploaded({ state: 'deploying' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 1);
-    // The live site stays accessible while its next version ships.
     expect(card('Storefront').textContent).toContain('Shipping…');
-    expect(card('Storefront').textContent).toContain('Live site');
+    expect(card('Storefront').querySelector('a[href="https://storefront.example.com"]')).not.toBeNull();
 
     const announced = vi.spyOn(lazyToast, 'success');
     teamProjects = [{ ...uploaded({ state: 'succeeded' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 2);
     expect(card('Storefront').textContent).not.toContain('Shipping…');
-    // Once it ends, it is said once, wherever the person is looking.
     expect(announced).toHaveBeenCalledTimes(1);
     expect(announced).toHaveBeenCalledWith(
       'Storefront is live.',
@@ -358,7 +328,7 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => card('Storefront'));
 
     expect(card('Storefront').textContent).toContain('Installing packages…');
-    await click(card('Storefront'), 'Show progress');
+    await click(card('Storefront'), 'View log');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('added 312 packages'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Progress');
   });
@@ -378,53 +348,24 @@ describe('ProjectsHome', () => {
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')?.click());
 
     await click(card('Storefront'), 'Try again');
-    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Waiting to start…'));
+    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Queued…'));
     expect(deployRequests).toEqual([{ deploymentId: 'deployment-1' }]);
     expect(card('Storefront').textContent).not.toContain("Didn't ship");
   });
 
-  it('shows the server message when the account runtime has no publish log yet', async () => {
+  it('shows the server message when the publish log is temporarily unavailable', async () => {
     context = teamMember;
     teamProjects = [{ ...uploaded({ state: 'failed', reason: null }), role: 'view' }];
     await render('user-old-runtime');
     await vi.waitFor(() => card('Storefront'));
 
-    // Someone who may only view the project can see the log, but not ship it again.
     expect(buttons(card('Storefront'))).not.toContain('Try again');
     await click(card('Storefront'), 'View log');
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
-        'The account runtime is being updated. Try again in a few minutes.',
+        'The hosting runtime is being updated. Try again in a few minutes.',
       ),
     );
-  });
-
-  it('offers to publish to the Worker the project names when that name was taken, after saying what it replaces', async () => {
-    context = teamAdmin;
-    deployRoutes = { log: '' };
-    teamProjects = [
-      {
-        ...uploaded({
-          state: 'succeeded',
-          reason: 'A Worker named storefront was already in the account, so this went to storefront-1111.',
-          workerName: 'storefront-1111',
-          wantedWorkerName: 'storefront',
-        }),
-        siteUrl: 'https://storefront-1111.example.workers.dev',
-      },
-    ];
-    await render('user-wanted-worker');
-    await vi.waitFor(() => card('Storefront'));
-
-    expect(card('Storefront').textContent).toContain('A Worker named storefront was already in the account');
-    await click(card('Storefront'), 'Use the existing Worker instead');
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Whatever the Worker named storefront runs now is replaced',
-    );
-    expect(deployRequests).toEqual([]);
-    await click(document.querySelector<HTMLElement>('[role="dialog"]')!, 'Replace it');
-    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Waiting to start…'));
-    expect(deployRequests).toEqual([{ deploymentId: 'deployment-1', toWantedWorker: true }]);
   });
 
   it('shows the empty shared-projects message for a team member with no projects', async () => {
@@ -434,7 +375,7 @@ describe('ProjectsHome', () => {
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 
-  it('offers to make a project public or private only to someone who manages it, and a copy to everyone', async () => {
+  it('offers to make a project public or private only to someone who manages it, and a remix to everyone', async () => {
     context = teamAdmin;
     teamProjects = [
       { id: 'project-1', name: 'Storefront', role: 'edit', repo: 'r', visibility: 'private', canManage: true },
@@ -466,12 +407,10 @@ describe('ProjectsHome', () => {
     expect(notes).not.toContain('Make public');
     expect(notes).not.toContain('Make private');
 
-    // A public project says so, and its address on CloudChef is its second line.
     expect(card('Docs').textContent).toContain('Public');
     expect(card('Docs').textContent).toContain('acme/docs');
-    // Its menu goes by that address too, since a copy can share its name.
     expect(card('Docs').querySelector('button[aria-label="More for acme/docs"]')).not.toBeNull();
-    expect(card('Storefront').textContent).not.toContain('Public');
+    expect(card('Storefront').textContent).toContain('Private');
   });
 
   it('says what making a project public means before doing it', async () => {
@@ -485,17 +424,16 @@ describe('ProjectsHome', () => {
     await moreChoices('Storefront');
     await choose('Make public');
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog?.textContent).toContain('Anyone on the web can view this project on your profile');
+    expect(dialog?.textContent).toContain('Anyone can view this project on your profile');
     expect(visibilityRequests).toEqual([]);
 
     await click(dialog!, 'Make public');
     await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Public'));
     expect(visibilityRequests).toEqual([{ projectId: 'project-1', visibility: 'public' }]);
 
-    // Making it private again needs no question.
     await moreChoices('Storefront');
     await choose('Make private');
-    await vi.waitFor(() => expect(card('Storefront').textContent).not.toContain('Public'));
+    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Private'));
     expect(visibilityRequests).toEqual([
       { projectId: 'project-1', visibility: 'public' },
       { projectId: 'project-1', visibility: 'private' },
@@ -519,8 +457,8 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Database shop-data'));
     const text = dialog()?.textContent ?? '';
     expect(text).toContain('can’t be undone');
-    expect(text).toContain('Worker storefront');
-    expect(text).toContain('File storage shared-files: another Worker uses it');
+    expect(text).toContain('Deployment storefront');
+    expect(text).toContain('File storage shared-files: another app uses it');
 
     const confirm = () =>
       [...(dialog()?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Delete');
@@ -550,40 +488,7 @@ describe('ProjectsHome', () => {
     await choose('Remix');
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.querySelector('input')?.value).toBe('Storefront');
-    expect(dialog?.textContent).toContain('Acme');
-  });
-
-  it('asks once to reauthorize Cloudflare when the workspace needs it, instead of saying projects failed', async () => {
-    context = personal;
-    reauthorizationRequired = true;
-    // The home's own call to the workspace (the prompt's model list) is what finds it.
-    cloudflareReauthorizationRequiredStore.set(true);
-    await render('user-reauthorize');
-    await vi.waitFor(() => expect(document.body.textContent).toContain(REAUTHORIZE_CLOUDFLARE_MESSAGE));
-
-    const prompts = document.querySelectorAll('[aria-label="Cloudflare permissions needed"]');
-    expect(prompts).toHaveLength(1);
-    expect(buttons(document.body)).toContain('Reauthorize Cloudflare');
-    // Under the list it blocks, with no failure, empty list or raw refusal beside it.
-    expect(
-      document
-        .querySelector('#my-projects')
-        ?.closest('section')
-        ?.contains(prompts[0] ?? null),
-    ).toBe(true);
-    expect(document.body.textContent).not.toContain('could not be loaded');
-    expect(document.body.textContent).not.toContain('No projects yet');
-    expect(document.body.textContent).not.toContain('updated Cloudflare permissions');
-  });
-
-  it("asks a team member to have the team's admin reauthorize when loading projects needs it", async () => {
-    context = teamMember;
-    reauthorizationRequired = true;
-    await render('user-member-reauthorize');
-
-    await vi.waitFor(() => expect(document.body.textContent).toContain(ASK_ADMIN_TO_REAUTHORIZE_MESSAGE));
-    expect(document.querySelectorAll('[aria-label="Cloudflare permissions needed"]')).toHaveLength(1);
-    expect(buttons(document.body)).not.toContain('Reauthorize Cloudflare');
+    expect(dialog?.textContent).toContain('Make your own copy of this project');
   });
 
   it('shows code-only projects calmly with a Code badge and no failure notice', async () => {
@@ -602,7 +507,6 @@ describe('ProjectsHome', () => {
   });
 });
 
-/** A project with its newest publish. */
 function uploaded(deployment: Partial<NonNullable<TeamProject['deployment']>> | null): TeamProject {
   return {
     id: 'project-1',

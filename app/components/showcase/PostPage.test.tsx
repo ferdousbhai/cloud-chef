@@ -28,16 +28,20 @@ async function renderInRouter(element: ReactNode): Promise<string> {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
-describe('code-first project page', () => {
-  it('renders Code, Shipping, Comments tabs, Live site, Work with AI, Remix, description, and remix lineage without social or Ask Gemini chrome', async () => {
+describe('visual project page', () => {
+  it('renders Preview, Code, Shipping, Comments tabs, interactive live preview, Open live, Open with AI, Remix, description, and remix lineage', async () => {
     const markup = await renderInRouter(<PostPage project={SAMPLE_PROJECT} />);
     expect(markup).toContain('role="tablist"');
+    expect(markup).toContain('Preview');
     expect(markup).toContain('Code');
     expect(markup).toContain('Shipping');
     expect(markup).toContain('Comments');
     expect(markup).not.toContain('>Settings<');
     expect(markup).not.toContain('Ask Gemini');
-    expect(markup).toContain('Open live site');
+    expect(markup).toContain('Open live');
+    expect(markup).toContain('<iframe');
+    expect(markup).toContain('Desktop');
+    expect(markup).toContain('Mobile');
     expect(markup).toContain('Remix');
     expect(markup).toContain('Open with AI');
     expect(markup).toContain('Share');
@@ -70,7 +74,8 @@ describe('code-first project page', () => {
     expect(markup).toContain('Settings');
     expect(markup).toContain('Open with AI');
     expect(markup).not.toContain('Ask Gemini');
-    expect(markup).not.toContain('Open live site');
+    expect(markup).not.toContain('Open live');
+    expect(markup).not.toContain('<iframe');
   });
 
   it('hides Settings for a shared collaborator with edit access while keeping Work with AI and Comments', async () => {

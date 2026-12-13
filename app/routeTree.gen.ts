@@ -22,7 +22,6 @@ import { Route as UsernameIndexRouteImport } from './routes/$username.index';
 import { Route as UsernameSlugRouteImport } from './routes/$username.$slug';
 import { Route as LoginDeviceRouteImport } from './routes/login.device';
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index';
-import { Route as SignInEmailRouteImport } from './routes/sign-in.email';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -89,11 +88,6 @@ const SignInIndexRoute = SignInIndexRouteImport.update({
   path: '/sign-in/',
   getParentRoute: () => rootRouteImport,
 } as any);
-const SignInEmailRoute = SignInEmailRouteImport.update({
-  id: '/sign-in/email',
-  path: '/sign-in/email',
-  getParentRoute: () => rootRouteImport,
-} as any);
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
@@ -107,7 +101,6 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
-  '/sign-in/email': typeof SignInEmailRoute;
   '/$username/': typeof UsernameIndexRoute;
   '/sign-in/': typeof SignInIndexRoute;
 }
@@ -123,7 +116,6 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
-  '/sign-in/email': typeof SignInEmailRoute;
   '/$username': typeof UsernameIndexRoute;
   '/sign-in': typeof SignInIndexRoute;
 }
@@ -140,7 +132,6 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
-  '/sign-in/email': typeof SignInEmailRoute;
   '/$username/': typeof UsernameIndexRoute;
   '/sign-in/': typeof SignInIndexRoute;
 }
@@ -158,7 +149,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
-    | '/sign-in/email'
     | '/$username/'
     | '/sign-in/';
   fileRoutesByTo: FileRoutesByTo;
@@ -174,7 +164,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
-    | '/sign-in/email'
     | '/$username'
     | '/sign-in';
   id:
@@ -190,7 +179,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
-    | '/sign-in/email'
     | '/$username/'
     | '/sign-in/';
   fileRoutesById: FileRoutesById;
@@ -207,7 +195,6 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute;
   UsernameSlugRoute: typeof UsernameSlugRoute;
   LoginDeviceRoute: typeof LoginDeviceRoute;
-  SignInEmailRoute: typeof SignInEmailRoute;
   UsernameIndexRoute: typeof UsernameIndexRoute;
   SignInIndexRoute: typeof SignInIndexRoute;
 }
@@ -305,13 +292,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/sign-in/email': {
-      id: '/sign-in/email';
-      path: '/sign-in/email';
-      fullPath: '/sign-in/email';
-      preLoaderRoute: typeof SignInEmailRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
   }
 }
 
@@ -327,7 +307,6 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   UsernameSlugRoute: UsernameSlugRoute,
   LoginDeviceRoute: LoginDeviceRoute,
-  SignInEmailRoute: SignInEmailRoute,
   UsernameIndexRoute: UsernameIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
 };

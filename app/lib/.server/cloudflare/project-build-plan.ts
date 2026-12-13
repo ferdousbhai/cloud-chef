@@ -1,17 +1,31 @@
 import * as z from 'zod/mini';
 
 /**
- * How CloudChef builds and deploys a commit of a project, worked out from the commit's own files in the Worker
- * (trusted), before anything runs: whether it can be deployed at all, the commands that install and build it, and
- * (once the build seals its Build Output) the Worker it deploys as and the D1 databases whose migrations apply.
+ * Provider-agnostic build planning for CloudChef projects, evaluated in the trusted Worker before any build
+ * container starts:
  *
- * Every CloudChef project is configured with `cloudflare.config.ts` (or `.mts`/`.js`/`.mjs`) and a `package.json`
- * `build` script that produces Cloudflare Build Output (`cf build` or `vite build` with `@cloudflare/vite-plugin`).
+ * 1. Explicit opt-out: `cloudchef.json` with `deploy: false` or `type: "none"` keeps the repo code-only.
+ * 2. Provider-agnostic `cloudchef.json`: supports static sites (`output`, optional `build`, `spa`), JS/TS server
+ *    apps (`entry`, optional `output`/`build`), and abstract managed add-ons (`database`, `storage`, `kv`).
+ * 3. Legacy `cloudflare.config.{ts,mts,js,mjs}` compatibility: runs the project's build script and deploys its
+ *    Build Output under strict per-project isolation.
+ * 4. Zero-config auto-detect:
+ *    - Standard web framework apps (`package.json` with a `build` script + web framework dependency or `index.html`)
+ *      auto-build and deploy their static output (`dist`, `build`, `out`, `public`, `_site`) or emitted Build Output.
+ *    - Pure static HTML sites (`index.html` at root with no `package.json` build script) deploy immediately with
+ *      zero install/build steps.
+ *    - Pure code repositories (Python, Go, Rust, docs, libraries without web framework / `index.html` / config)
+ *      store cleanly as code with zero builds.
  */
+
+const CLOUDCHEF_CONFIG_FILE = 'cloudchef.json';
 
 /** The files at the root of a commit that decide how it builds. */
 export const BUILD_PLAN_FILES = [
+  CLOUDCHEF_CONFIG_FILE,
   'package.json',
+  'index.html',
+  'public/index.html',
   'cloudflare.config.ts',
   'cloudflare.config.mts',
   'cloudflare.config.js',
@@ -24,18 +38,35 @@ export const BUILD_PLAN_FILES = [
   'bun.lock',
   'bun.lockb',
 ] as const;
-type BuildPlanFile = (typeof BUILD_PLAN_FILES)[number];
+export type BuildPlanFile = (typeof BUILD_PLAN_FILES)[number];
 
 type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+type BuildMode = 'cloudflare' | 'static-raw' | 'static-build' | 'server-build';
+
+export type ManagedAddons = {
+  database?: boolean;
+  storage?: boolean;
+  kv?: boolean;
+};
 
 export type BuildPlan =
   | {
       deployable: true;
+      mode: BuildMode;
       packageManager: PackageManager;
-      /** Run as the unprivileged build user, with no credential. */
-      install: string;
-      build: string;
-      /** Empty until the build finishes and its Build Output's `worker.config.json` names the Worker. */
+      /** Run as the unprivileged build user, with no credential; null when no package install is needed. */
+      install: string | null;
+      /** Run as the unprivileged build user, with no credential; null when no build step is needed. */
+      build: string | null;
+      /** Explicit static output directory from `cloudchef.json`, or null for auto-detection. */
+      outputDir?: string | null;
+      /** Relative JS/TS server entrypoint from `cloudchef.json`, if any. */
+      entry?: string | null;
+      /** Whether unknown paths fall back to `index.html` for single-page apps. */
+      spa?: boolean;
+      /** Abstract provider-agnostic add-ons declared in `cloudchef.json`. */
+      addons?: ManagedAddons;
+      /** Empty until sealed; populated with the deterministic Worker/service name at seal/deploy time. */
       workerName: string;
       /**
        * D1 bindings with migrations to apply on main deploys. When `databaseId` is omitted (auto-provisioned D1),
@@ -55,48 +86,340 @@ const CF_CONFIG_FILES = [
 
 const CF_CONFIG_FILE_SET: ReadonlySet<string> = new Set(CF_CONFIG_FILES);
 
-/** Whether a commit's root file list declares a Cloudflare Worker config (and should auto-ship on push). */
-export function hasCloudflareConfig(files: readonly { path: string }[]): boolean {
-  return files.some((file) => CF_CONFIG_FILE_SET.has(file.path));
+const WEB_FRAMEWORK_PACKAGES = new Set([
+  'vite',
+  'react',
+  'react-dom',
+  'next',
+  'astro',
+  'vue',
+  'svelte',
+  '@sveltejs/kit',
+  'solid-js',
+  'preact',
+  '@angular/core',
+  'nuxt',
+  'gatsby',
+  'parcel',
+  '@11ty/eleventy',
+  'eleventy',
+  'docusaurus',
+  '@docusaurus/core',
+  '@remix-run/react',
+  '@tanstack/react-start',
+  '@tanstack/react-router',
+  'react-scripts',
+  'webpack',
+  'rspack',
+  '@rspack/core',
+  'vitepress',
+  'astro-icon',
+  'hono',
+  '@cloudflare/vite-plugin',
+  'vinext',
+]);
+
+const SPA_FRAMEWORK_PACKAGES = new Set([
+  'vite',
+  'react',
+  'react-dom',
+  'vue',
+  'svelte',
+  'solid-js',
+  'preact',
+  '@angular/core',
+  'react-scripts',
+  '@tanstack/react-router',
+]);
+
+function hasControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) < 32) {
+      return true;
+    }
+  }
+  return false;
 }
+
+const SAFE_RELATIVE_PATH = z.string().check(
+  z.trim(),
+  z.minLength(1),
+  z.maxLength(200),
+  z.refine(
+    (value) =>
+      !value.startsWith('/') &&
+      !value.includes('\\') &&
+      !value.includes('..') &&
+      !value.startsWith('.git') &&
+      !hasControlChar(value),
+    'Path must be a safe relative path inside the project.',
+  ),
+);
+
+const SAFE_COMMAND = z.string().check(
+  z.trim(),
+  z.minLength(1),
+  z.maxLength(240),
+  z.refine(
+    (value) => !value.includes('\r') && !value.includes('\n') && !hasControlChar(value),
+    'Build command must be a single line.',
+  ),
+);
+
+const cloudchefConfigSchema = z.looseObject({
+  deploy: z.optional(z.boolean()),
+  type: z.optional(z.enum(['static', 'web', 'server', 'none'])),
+  build: z.optional(SAFE_COMMAND),
+  output: z.optional(SAFE_RELATIVE_PATH),
+  entry: z.optional(SAFE_RELATIVE_PATH),
+  spa: z.optional(z.boolean()),
+  database: z.optional(z.boolean()),
+  storage: z.optional(z.boolean()),
+  kv: z.optional(z.boolean()),
+});
 
 const packageSchema = z.looseObject({
   packageManager: z.catch(z.optional(z.string()), undefined),
   scripts: z.catch(z.optional(z.record(z.string(), z.string())), undefined),
+  dependencies: z.catch(z.optional(z.record(z.string(), z.string())), undefined),
+  devDependencies: z.catch(z.optional(z.record(z.string(), z.string())), undefined),
 });
 
+/** Whether a commit's root file list declares a legacy Cloudflare config. */
+export function hasCloudflareConfig(files: readonly { path: string }[]): boolean {
+  return files.some((file) => CF_CONFIG_FILE_SET.has(file.path));
+}
+
 /**
- * The plan for a commit, from the contents of whichever of `BUILD_PLAN_FILES` it has at its root. A commit without
- * `package.json`, a `cloudflare.config.ts`, or a `build` script is kept as code only, saying what it lacks.
+ * Fast pre-check on a commit's file list: whether this commit might be deployable (either via `cloudchef.json`,
+ * zero-config web/static files, or legacy `cloudflare.config.*`). Repos with none of these stay code-only.
+ */
+export function hasDeployableProjectFiles(files: readonly { path: string }[]): boolean {
+  return files.some(
+    (file) =>
+      file.path === CLOUDCHEF_CONFIG_FILE ||
+      file.path === 'index.html' ||
+      file.path === 'package.json' ||
+      CF_CONFIG_FILE_SET.has(file.path),
+  );
+}
+
+function hasAnyDependency(manifest: z.infer<typeof packageSchema>, packages: ReadonlySet<string>): boolean {
+  for (const name of Object.keys(manifest.dependencies ?? {})) {
+    if (packages.has(name)) {
+      return true;
+    }
+  }
+  for (const name of Object.keys(manifest.devDependencies ?? {})) {
+    if (packages.has(name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+type ParsedPackageManifest = {
+  manifest: z.infer<typeof packageSchema> | null;
+  error?: string;
+};
+
+function parsePackageManifest(raw: string | undefined): ParsedPackageManifest {
+  if (raw === undefined) {
+    return { manifest: null };
+  }
+  try {
+    return { manifest: packageSchema.parse(JSON.parse(raw)) };
+  } catch {
+    return { manifest: null, error: 'CloudChef couldn’t read package.json.' };
+  }
+}
+
+/**
+ * Computes the build & deploy plan from the commit's root config/manifest files.
  */
 export function buildPlan(files: Partial<Record<BuildPlanFile, string>>): BuildPlan {
-  if (files['package.json'] === undefined || !CF_CONFIG_FILES.some((name) => files[name] !== undefined)) {
+  const packageManager = chosenPackageManager(
+    files,
+    parsePackageManifest(files['package.json']).manifest?.packageManager,
+  );
+
+  // 1. Optional provider-agnostic `cloudchef.json` takes explicit precedence when present.
+  if (files[CLOUDCHEF_CONFIG_FILE] !== undefined) {
+    let config: z.infer<typeof cloudchefConfigSchema>;
+    try {
+      config = cloudchefConfigSchema.parse(JSON.parse(files[CLOUDCHEF_CONFIG_FILE]));
+    } catch {
+      return {
+        deployable: false,
+        reason: 'CloudChef couldn’t read cloudchef.json. Check that it is valid JSON with safe relative paths.',
+      };
+    }
+    if (config.deploy === false || config.type === 'none') {
+      return {
+        deployable: false,
+        reason: 'This project is set to code-only in cloudchef.json.',
+      };
+    }
+    const parsedPkg = parsePackageManifest(files['package.json']);
+    if (parsedPkg.error) {
+      return { deployable: false, reason: parsedPkg.error };
+    }
+    const pkg = parsedPkg.manifest;
+    const hasPkg = files['package.json'] !== undefined;
+    const buildCmd = config.build ?? (pkg?.scripts?.build ? `${packageManager} run build` : null);
+    const installCmd =
+      hasPkg && (buildCmd !== null || Boolean(config.entry)) ? installCommand(packageManager, files) : null;
+    const addons: ManagedAddons = {};
+    if (config.database) {
+      addons.database = true;
+    }
+    if (config.storage) {
+      addons.storage = true;
+    }
+    if (config.kv) {
+      addons.kv = true;
+    }
+
+    if (config.entry || config.type === 'server') {
+      if (!config.entry) {
+        return {
+          deployable: false,
+          reason: 'Set "entry" in cloudchef.json (for example "src/index.ts") to ship a server app.',
+        };
+      }
+      return {
+        deployable: true,
+        mode: 'server-build',
+        packageManager,
+        install: installCmd,
+        build: buildCmd,
+        outputDir: config.output ?? null,
+        entry: config.entry,
+        spa: config.spa ?? false,
+        addons,
+        workerName: '',
+        migrations: [],
+      };
+    }
+
+    if (buildCmd !== null) {
+      return {
+        deployable: true,
+        mode: 'static-build',
+        packageManager,
+        install: installCmd,
+        build: buildCmd,
+        outputDir: config.output ?? null,
+        entry: null,
+        spa: config.spa ?? (pkg ? hasAnyDependency(pkg, SPA_FRAMEWORK_PACKAGES) : false),
+        addons,
+        workerName: '',
+        migrations: [],
+      };
+    }
+
     return {
-      deployable: false,
-      reason:
-        'This project needs package.json and cloudflare.config.ts at its top level, so CloudChef can build and publish it with cf.',
+      deployable: true,
+      mode: 'static-raw',
+      packageManager,
+      install: null,
+      build: null,
+      outputDir: config.output ?? '.',
+      entry: null,
+      spa: config.spa ?? false,
+      addons,
+      workerName: '',
+      migrations: [],
     };
   }
-  let manifest: z.infer<typeof packageSchema>;
-  try {
-    manifest = packageSchema.parse(JSON.parse(files['package.json']));
-  } catch {
-    return { deployable: false, reason: 'CloudChef couldn’t read package.json.' };
-  }
-  if (!manifest.scripts?.build) {
+
+  // 2. Legacy `cloudflare.config.*` compatibility path (strictly isolated at seal & deploy time).
+  const hasCfConfig = CF_CONFIG_FILES.some((name) => files[name] !== undefined);
+  if (hasCfConfig) {
+    const parsedPkg = parsePackageManifest(files['package.json']);
+    if (parsedPkg.error) {
+      return { deployable: false, reason: parsedPkg.error };
+    }
+    if (!parsedPkg.manifest) {
+      return {
+        deployable: false,
+        reason: 'This project has a cloudflare.config file but no package.json to build it.',
+      };
+    }
+    if (!parsedPkg.manifest.scripts?.build) {
+      return {
+        deployable: false,
+        reason: 'package.json has no build script, so CloudChef can’t build this project.',
+      };
+    }
     return {
-      deployable: false,
-      reason: 'package.json has no build script (one that runs cf build), so CloudChef can’t build this project.',
+      deployable: true,
+      mode: 'cloudflare',
+      packageManager,
+      install: installCommand(packageManager, files),
+      build: `${packageManager} run build`,
+      outputDir: null,
+      entry: null,
+      spa: false,
+      workerName: '',
+      migrations: [],
     };
   }
-  const packageManager = chosenPackageManager(files, manifest.packageManager);
+
+  // 3. Zero-config auto-detect: JS/TS web app with package.json + build script.
+  if (files['package.json'] !== undefined) {
+    const parsedPkg = parsePackageManifest(files['package.json']);
+    if (parsedPkg.error) {
+      return { deployable: false, reason: parsedPkg.error };
+    }
+    const pkg = parsedPkg.manifest;
+    const looksLikeWebApp =
+      files['index.html'] !== undefined ||
+      files['public/index.html'] !== undefined ||
+      (pkg !== null && hasAnyDependency(pkg, WEB_FRAMEWORK_PACKAGES));
+
+    if (pkg?.scripts?.build && looksLikeWebApp) {
+      const isMultiPage = Boolean(
+        pkg.dependencies?.astro ||
+        pkg.devDependencies?.astro ||
+        pkg.dependencies?.['@11ty/eleventy'] ||
+        pkg.devDependencies?.['@11ty/eleventy'],
+      );
+      return {
+        deployable: true,
+        mode: 'static-build',
+        packageManager,
+        install: installCommand(packageManager, files),
+        build: `${packageManager} run build`,
+        outputDir: null,
+        entry: null,
+        spa: !isMultiPage && hasAnyDependency(pkg, SPA_FRAMEWORK_PACKAGES),
+        workerName: '',
+        migrations: [],
+      };
+    }
+  }
+
+  // 4. Zero-config auto-detect: pure static HTML site (`index.html` at root).
+  if (files['index.html'] !== undefined) {
+    return {
+      deployable: true,
+      mode: 'static-raw',
+      packageManager,
+      install: null,
+      build: null,
+      outputDir: '.',
+      entry: null,
+      spa: false,
+      workerName: '',
+      migrations: [],
+    };
+  }
+
   return {
-    deployable: true,
-    packageManager,
-    install: installCommand(packageManager, files),
-    build: `${packageManager} run build`,
-    workerName: '',
-    migrations: [],
+    deployable: false,
+    reason:
+      'Code-only project. Add an index.html, a web app package.json build script, or cloudchef.json whenever you want CloudChef to ship it live.',
   };
 }
 
@@ -151,14 +474,12 @@ export function isCloudChefWorkerName(name: string): boolean {
 type DeployWorker = { name: string; nameTaken: boolean };
 
 /**
- * Why a branch can't be previewed yet: Cloudflare uploads a version only of a Worker that exists, and a project's
- * Worker is made by its first publish of main, which a preview must never be. Null for a publish of main, and unless
- * Cloudflare answered that the Worker is not there (`workerStatus` is the status of its answer to a read of the Worker).
+ * Why a branch can't be previewed yet: previews attach to a project's live deployment, which the first push to
+ * main creates. Null for a publish of main, and unless the hosting backend answered 404.
  */
 export function unpublishedPreviewRefusal(kind: 'production' | 'preview', workerStatus: number): string | null {
   return kind === 'preview' && workerStatus === 404
-    ? 'This project hasn’t been published yet, and a preview needs its Worker, which the first publish of main ' +
-        'makes. Publish main, then push this branch again.'
+    ? 'This project hasn’t shipped live yet. Push to main first, then push this branch again for a preview link.'
     : null;
 }
 

@@ -7,18 +7,25 @@ import {
   planProjectDeletion,
   type ProjectDeletionApi,
 } from '~/lib/.server/cloudflare/project-deletion';
-import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
-import { CloudflareAccountApiError } from '~/lib/.server/cloudflare/user-account-api';
+import { CloudflareAccountApiError, UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
+import { readPlatformHostingConfig } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { deleteProjectRecord, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { projectWorkerNames } from '~/lib/cloudflare/data/project-deployments.server';
-import { cloudflareReauthorizationRequired } from './cloudflare-integration';
 import { accountRuntimeFor } from './command-line';
-import { readAuthenticatedRuntimeRequest } from './runtime-authentication';
+import { connectionMatchesRuntimeAccount, readAuthenticatedRuntimeRequest } from './runtime-authentication';
 import { json } from './runtime-projects';
 import { signedIn } from './signed-in';
+
+const defaultOpenDeletionAccount: OpenDeletionAccountApi = async (env, connection) => {
+  const config = readPlatformHostingConfig(env);
+  if (config.apiToken && (!config.accountId || config.accountId === connection.accountId)) {
+    return new UserCloudflareAccountApi(connection.accountId, config.apiToken);
+  }
+  return openConnectionAccountApi(env, connection);
+};
 
 type OpenDeletionAccountApi = (
   env: Env,
@@ -47,10 +54,7 @@ async function readPlan(env: Env, userId: string, projectId: string, openAccount
   const project = await requireManagedProject(env.DB, userId, projectId);
   const connection = await findActiveCloudflareConnection(env.DB, project.connectionId);
   if (!connection) {
-    throw new OrganizationError('Connect the Cloudflare account first.', 409);
-  }
-  if (missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0) {
-    return cloudflareReauthorizationRequired();
+    throw new OrganizationError('This project’s hosting backend is unavailable.', 409);
   }
   const [api, workerNames] = await Promise.all([openAccount(env, connection), projectWorkerNames(env.DB, project.id)]);
   const plan = await planProjectDeletion(api, project, workerNames);
@@ -58,14 +62,14 @@ async function readPlan(env: Env, userId: string, projectId: string, openAccount
 }
 
 function accountUnreadable(error: CloudflareAccountApiError): Response {
-  return Response.json({ error: `The Cloudflare account couldn’t be read: ${error.message}` }, { status: 502 });
+  return Response.json({ error: `The hosting backend couldn’t be read: ${error.message}` }, { status: 502 });
 }
 
 /** `POST /api/projects/delete/preview`: what deleting a project would remove, and what it would keep. */
 export function projectDeletionPreviewAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenDeletionAccount,
 }: {
   request: Request;
   env: Env;
@@ -102,7 +106,7 @@ export async function deleteManagedProject(args: {
   openAccount?: OpenDeletionAccountApi;
   deleteRepository?: DeleteProjectRepository;
 }): Promise<Response> {
-  const openAccount = args.openAccount ?? openConnectionAccountApi;
+  const openAccount = args.openAccount ?? defaultOpenDeletionAccount;
   const deleteRepository = args.deleteRepository ?? deleteRepositoryThroughRuntime;
   try {
     const read = await readPlan(args.env, args.userId, args.projectId, openAccount);
@@ -147,7 +151,7 @@ export async function deleteManagedProject(args: {
 export function deleteProjectAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenDeletionAccount,
   deleteRepository = deleteRepositoryThroughRuntime,
 }: {
   request: Request;
@@ -215,8 +219,13 @@ export async function runtimeDeletableProjectAction(args: { request: Request; en
       authenticated.identity.userId,
       authenticated.body.orgProjectId,
     );
-    if (project.connectionId !== authenticated.connection.id) {
-      return json({ error: 'That project isn’t in this account.' }, 403);
+    const projectConnection = await connectionMatchesRuntimeAccount(
+      args.env.DB,
+      authenticated.connection,
+      project.connectionId,
+    );
+    if (!projectConnection) {
+      return json({ error: 'That project isn’t in this hosting backend.' }, 403);
     }
     return json({ repo: project.repo }, 200);
   } catch (error) {

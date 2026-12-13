@@ -173,9 +173,10 @@ export function ProjectDeploysTab({
           <div className="grid gap-1">
             <p className="font-semibold text-content-primary">Stored as code — not shipped live yet</p>
             <p>
-              CloudChef stores any project’s code automatically. Whenever you want to put it live on your own Cloudflare
-              account, add a <code className="font-mono text-xs">cloudflare.config.ts</code> and push to{' '}
-              <code className="font-mono text-xs">main</code>.
+              CloudChef stores any project’s code automatically. Push an{' '}
+              <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
+              <code className="font-mono text-xs">cloudchef.json</code> to{' '}
+              <code className="font-mono text-xs">main</code> and CloudChef ships it live automatically.
             </p>
           </div>
           {canEdit ? (
@@ -276,16 +277,6 @@ export function ProjectDeploysTab({
                       onClick={() => setRestoreTarget(run)}
                     >
                       Restore this version
-                    </Button>
-                  ) : null}
-                  {data.canRetry && run.state === 'succeeded' && run.wantedWorkerName ? (
-                    <Button
-                      size="xs"
-                      variant="neutral"
-                      loading={retryingId === run.id}
-                      onClick={() => void retry(run, true)}
-                    >
-                      Publish as {run.wantedWorkerName}
                     </Button>
                   ) : null}
                 </div>

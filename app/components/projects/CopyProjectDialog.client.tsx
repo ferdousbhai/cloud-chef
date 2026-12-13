@@ -1,27 +1,13 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
-import {
-  authClient,
-  createCloudflareReturnURL,
-  ReauthenticationRequiredError,
-  signInWithCloudflare,
-} from '~/lib/auth-client';
-import { workspaceName } from '~/lib/workspace-name';
 import { copyProject } from '~/lib/cloudflare/org-projects.client';
-import { waitForCopy } from '~/lib/showcase-api';
 import { messageOf } from '~/lib/json-request';
 
-const ReauthenticatePrompt = lazy(() =>
-  import('~/components/settings/ReauthenticatePrompt').then((module) => ({ default: module.ReauthenticatePrompt })),
-);
-
 /**
- * Remixes a project, with its full history, into the person's own Cloudflare account (or a space they run) and opens
- * it. For an invited collaborator who hasn't connected their own Cloudflare account yet, saves the remix as waiting
- * and offers a 1-click Connect Cloudflare step so it is created automatically when they return.
+ * Remixes a project, with its full git history, into the signed-in user's own CloudChef space and opens it.
  */
 export function CopyProjectDialog({
   project,
@@ -33,14 +19,8 @@ export function CopyProjectDialog({
   onOpenProject: (fullName: string | null) => void;
   onClose: () => void;
 }) {
-  const session = authClient.useSession().data;
-  const canCreate = Boolean(session?.contexts.some((option) => option.role === 'admin'));
-  const account = session?.context ? workspaceName(session.context) : 'your account';
   const [name, setName] = useState(project.name);
   const [copying, setCopying] = useState(false);
-  const [waiting, setWaiting] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const [reauthReason, setReauthReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (event: FormEvent) => {
@@ -49,12 +29,6 @@ export function CopyProjectDialog({
     setError(null);
     setCopying(true);
     try {
-      if (!canCreate) {
-        await waitForCopy(project.id, cleaned);
-        setCopying(false);
-        setWaiting(true);
-        return;
-      }
       const copy = await copyProject(project.id, cleaned);
       onOpenProject(copy.fullName);
     } catch (cause) {
@@ -63,99 +37,38 @@ export function CopyProjectDialog({
     }
   };
 
-  const connectCloudflare = async () => {
-    setConnecting(true);
-    setError(null);
-    try {
-      await signInWithCloudflare(createCloudflareReturnURL(new URL('/', window.location.origin).href));
-    } catch (cause) {
-      if (cause instanceof ReauthenticationRequiredError) {
-        setReauthReason(cause.message);
-      } else {
-        setError(messageOf(cause, 'Unable to connect Cloudflare. Try again.'));
-      }
-      setConnecting(false);
-    }
-  };
-
-  if (waiting) {
-    return (
-      <Modal onClose={onClose} title="Your remix is ready to create">
-        <div className="grid gap-3 text-sm text-content-secondary">
-          <p>
-            Connect your Cloudflare account and{' '}
-            <span className="font-medium text-content-primary">{name.trim() || project.name}</span> will be created
-            automatically when you return. Projects shared with you stay right where they are.
-          </p>
-          {error ? (
-            <p role="alert" className="text-xs text-bolt-elements-icon-error">
-              {error}
-            </p>
-          ) : null}
-          {reauthReason ? (
-            <Suspense fallback={null}>
-              <ReauthenticatePrompt
-                className="text-xs text-content-secondary"
-                reason={reauthReason}
-                next="connect Cloudflare"
-                onError={setError}
-              />
-            </Suspense>
-          ) : (
-            <div className="flex justify-end gap-2 pt-1">
-              <Button variant="neutral" size="sm" onClick={onClose} disabled={connecting}>
-                Later
-              </Button>
-              <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
-                Connect Cloudflare
-              </Button>
-            </div>
-          )}
-        </div>
-      </Modal>
-    );
-  }
-
   if (copying) {
     return (
-      <Modal title="Remix">
-        <div className="grid gap-2 text-sm text-content-secondary" role="status">
-          <p className="flex items-center gap-2 font-medium text-content-primary">
-            <Spinner /> Creating your remix…
-          </p>
-          <p>Copying history can take a minute. Keep this page open.</p>
+      <Modal title={`Remixing ${name.trim() || project.name}…`}>
+        <div className="flex items-center gap-2.5 py-2 text-sm text-content-secondary">
+          <Spinner />
+          <span>Creating your own copy with full history…</span>
         </div>
       </Modal>
     );
   }
 
   return (
-    <Modal onClose={onClose} title="Remix" description={project.name}>
+    <Modal onClose={onClose} title={`Remix ${project.name}`}>
       <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
-        <label className="grid gap-1">
-          <span className="font-medium text-content-primary">Name</span>
-          <TextInput required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
         <p className="text-content-secondary">
-          {canCreate ? (
-            <>
-              Remixed into <span className="font-medium text-content-primary">{account}</span> with its full history.
-            </>
-          ) : (
-            'Remixes live in your own Cloudflare account. Save this remix name, then connect Cloudflare in one click and we’ll create it automatically.'
-          )}
+          Make your own copy of this project. Your changes stay separate from the original.
         </p>
-        {error !== null ? (
-          <p role="alert" className="text-sm text-bolt-elements-icon-error wrap-anywhere">
+        <label className="grid gap-1">
+          <span className="text-xs font-medium text-content-secondary">Project name</span>
+          <TextInput required autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        {error ? (
+          <p role="alert" className="text-xs text-bolt-elements-icon-error">
             {error}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="neutral" onClick={onClose}>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="neutral" size="sm" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={name.trim() === ''}>
-            {canCreate ? 'Remix' : 'Continue'}
+          <Button type="submit" variant="primary" size="sm" disabled={!name.trim()}>
+            Remix project
           </Button>
         </div>
       </form>

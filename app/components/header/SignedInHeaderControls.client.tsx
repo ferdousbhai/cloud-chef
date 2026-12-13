@@ -1,24 +1,17 @@
 import { BellIcon, ExitIcon, GearIcon, PersonIcon, RocketIcon } from '~/components/ui/inline-icons';
 import { useNavigate } from '@tanstack/react-router';
-import { lazy, Suspense } from 'react';
 import { Menu as MenuComponent, MenuItem as MenuItemComponent, MenuSeparator } from '@ui/Menu';
 import { ChooseUsernamePrompt } from '~/components/settings/UsernameForm';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
 import { logOut } from '~/lib/account-actions.client';
 import { useUnreadNotifications } from '~/lib/showcase-api';
 
-const WaitingCopies = lazy(() =>
-  import('~/components/showcase/WaitingCopies.client').then((module) => ({ default: module.WaitingCopies })),
-);
-
 /**
- * Signed-in header chrome (account menu, username prompt, and waiting copies). Loaded lazily only once a
- * session exists so signed-out landing and showcase pages ship none of Radix DropdownMenu/Dialog.
+ * Signed-in header chrome (account menu and username prompt).
  */
 export function SignedInHeaderControls({ session }: { session: CloudflareAuthSession }) {
   const navigate = useNavigate();
-  const { user, context, contexts } = session;
-  const hasOwnCloudflare = contexts.some((option) => option.personal);
+  const { user } = session;
   const unread = useUnreadNotifications(true);
   const username = user.username ?? null;
 
@@ -29,7 +22,7 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
           variant: 'neutral',
           title: unread > 0 ? `Account (${unread} new notifications)` : 'Account',
           inline: true,
-          className: 'relative !size-11 !min-h-11 sm:!size-9 sm:!min-h-9 rounded !p-1',
+          className: 'relative !size-10 !min-h-10 sm:!size-9 sm:!min-h-9 rounded-full !p-0.5',
           icon: (
             <>
               <ProfileAvatar avatar={user.image} username={user.name} />
@@ -45,15 +38,9 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
       >
         <div className="px-3 py-2 text-xs text-content-secondary">
           <div className="truncate font-semibold text-content-primary">{user.name}</div>
-          <div className="truncate">{user.email}</div>
+          <div className="truncate">{username ? `@${username}` : user.email}</div>
         </div>
         <MenuSeparator />
-        {hasOwnCloudflare ? null : (
-          <MenuItemComponent action={() => void navigate({ to: '/sign-in' })}>
-            <RocketIcon className="text-content-secondary" />
-            {context ? 'Connect your Cloudflare' : 'Connect Cloudflare'}
-          </MenuItemComponent>
-        )}
         {username ? (
           <MenuItemComponent action={() => void navigate({ to: '/$username', params: { username } })}>
             <PersonIcon className="text-content-secondary" />
@@ -78,11 +65,6 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
         </MenuItemComponent>
       </MenuComponent>
       <ChooseUsernamePrompt />
-      {context ? (
-        <Suspense fallback={null}>
-          <WaitingCopies />
-        </Suspense>
-      ) : null}
     </>
   );
 }
@@ -92,7 +74,7 @@ function ProfileAvatar({ avatar, username }: { avatar?: string | null; username?
     <img
       src={avatar}
       alt={username ? `${username} profile` : 'User profile'}
-      className="size-full rounded object-cover"
+      className="size-full rounded-full object-cover"
       loading="eager"
       decoding="sync"
     />

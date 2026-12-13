@@ -1,5 +1,6 @@
 import * as z from 'zod/mini';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
+import { getHostingProvider, isPlatformHostingAccount, readPlatformHostingConfig } from '~/lib/.server/hosting';
 import { isCloudChefWorkerName } from '~/lib/.server/cloudflare/project-build-plan';
 import { publishesAsCollaborator, recordProductionPublish } from '~/lib/cloudflare/data/org-projects.server';
 import {
@@ -108,6 +109,8 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
       ])),
     notBefore: body.headReadAt,
   });
+  const isManagedPlatform = await isPlatformHostingAccount(args.env.DB, connection.accountId);
+  const appBaseDomain = getHostingProvider('cloudflare').appBaseDomain(args.env);
   return json(
     {
       deploymentId: deployment.id,
@@ -116,6 +119,8 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
       state: deployment.state,
       attempt: deployment.attempt,
       restricted: deployment.restricted,
+      managedIsolation: isManagedPlatform,
+      appBaseDomain,
       isPublic: project.visibility === 'public',
       repo: project.repo,
       workerName: project.deployWorkerName,
@@ -138,6 +143,9 @@ export async function runtimeDeploymentRetryAction(args: { request: Request; env
   // Publishing over a Worker already in the account is for whoever runs the account (the admins of a space with
   // an account of its own), since that Worker may be any of its projects' or apps'.
   if (body.toWantedWorker) {
+    if (await isPlatformHostingAccount(args.env.DB, connection.accountId)) {
+      return json({ error: 'Projects on managed hosting cannot overwrite an existing deployment name.' }, 403);
+    }
     const owner = isActiveAdmin(await findMembership(args.env.DB, connection.orgId, identity.userId));
     if (!owner) {
       return json({ error: 'Only the account’s admins can publish over a Worker already in the account.' }, 403);
@@ -289,12 +297,16 @@ export async function runtimeDeploymentCredentialAction(args: { request: Request
     return json({ error: 'This workspace is being upgraded. Publish again in a few minutes.' }, 409);
   }
   try {
-    const accessToken = await D1CloudflareCredentialVault.fromEnv(args.env).resolve(credentialHandle, {
-      forceRefresh: 'forceRefresh' in body && body.forceRefresh === true,
-    });
+    const config = readPlatformHostingConfig(args.env);
+    const accessToken =
+      config.apiToken && (!config.accountId || config.accountId === opened.connection.accountId)
+        ? config.apiToken
+        : await D1CloudflareCredentialVault.fromEnv(args.env).resolve(credentialHandle, {
+            forceRefresh: 'forceRefresh' in body && body.forceRefresh === true,
+          });
     return json({ accessToken, expiresWithin: DEPLOYMENT_LEASE_MS }, 200);
   } catch {
     console.error('Unable to resolve the deploy credential');
-    return json({ error: 'The Cloudflare connection is unavailable.' }, 503);
+    return json({ error: 'The hosting backend is unavailable.' }, 503);
   }
 }

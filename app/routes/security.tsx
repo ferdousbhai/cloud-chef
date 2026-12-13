@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { TrustPage, TrustPairs, TrustSection } from '~/components/trust/TrustPage';
 import {
-  CLOUDFLARE_SUPPORT_URL,
   CLOUDCHEF_SECURITY_URL,
   TRUST_EMERGENCY_PAIR,
   TRUST_PAGE_HEADINGS,
@@ -59,13 +58,13 @@ function SecurityPage() {
             {
               term: 'Not covered',
               detail:
-                'Testing Cloudflare, GitHub, customer-controlled deployments, or other third-party systems is not authorized. CloudChef cannot bind third parties or law enforcement.',
+                'Testing upstream infrastructure providers, GitHub, Google, or other third-party systems is not authorized.',
             },
           ]}
         />
-        <p>Test only accounts and resources you control. Do not:</p>
+        <p>Test only accounts and projects you control. Do not:</p>
         <ul>
-          <li>access, retain, or alter another person’s data</li>
+          <li>access, retain, or alter another person’s data or projects</li>
           <li>disrupt service</li>
           <li>use social engineering</li>
           <li>create avoidable privacy, safety, or financial harm</li>
@@ -73,13 +72,9 @@ function SecurityPage() {
         <p>Stop and report if you encounter sensitive data.</p>
       </TrustSection>
       <TrustSection title="Not an incident channel">
-        <p>Contain the incident first: revoke exposed credentials and CloudChef’s Cloudflare authorization.</p>
+        <p>Contain exposed credentials immediately by revoking your CLI tokens in Settings and rotating app secrets.</p>
         <TrustPairs
           items={[
-            {
-              term: 'Compromised Cloudflare account',
-              detail: <a href={CLOUDFLARE_SUPPORT_URL}>Cloudflare support</a>,
-            },
             TRUST_EMERGENCY_PAIR,
             { term: 'Everything else about CloudChef', detail: <Link to="/support">Support</Link> },
           ]}

@@ -3,7 +3,7 @@ import { bindings, defineConfig, exports, triggers } from 'cf/config';
 // Deploy tooling injects the environment-specific OAuth client id and commit SHA: scripts/deploy-production.mjs
 // sets both in the environment of the build it then ships, so the values reach the Worker as plain-text vars
 // without ever being committed. Absent values are left unbound.
-const deployVar = (name: 'COMMIT_SHA' | 'CLOUDFLARE_OAUTH_CLIENT_ID') => {
+const deployVar = (name: 'COMMIT_SHA' | 'CLOUDFLARE_OAUTH_CLIENT_ID' | 'APP_BASE_DOMAIN') => {
   const value = process.env[name];
   return value ? { [name]: bindings.text(value) } : {};
 };
@@ -43,6 +43,7 @@ export default defineConfig({
       GITHUB_APP_SLUG: bindings.secret(),
       ...deployVar('COMMIT_SHA'),
       ...deployVar('CLOUDFLARE_OAUTH_CLIENT_ID'),
+      ...deployVar('APP_BASE_DOMAIN'),
       // Migrations live in migrations/; scripts/apply-d1-migrations.mjs applies them to this database id.
       DB: bindings.d1({ name: 'cloudchef', id: '04680db0-07a0-468d-9547-e07f5091756c' }),
       ACCOUNT_RUNTIME_PROVISIONING: bindings.workflow({

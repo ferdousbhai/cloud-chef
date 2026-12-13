@@ -3,12 +3,11 @@ import * as z from 'zod/mini';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { Button } from '@ui/Button';
 import { BrandLink } from '~/components/BrandLink';
-import { SessionCheckError } from '~/components/SignInPrompt';
+import { GoogleMark, SessionCheckError } from '~/components/SignInPrompt';
 import { Loading } from '~/components/Loading';
-import { authClient, signOutOfCloudChef } from '~/lib/auth-client';
-import { useGoogleOrEmailSignIn } from '~/lib/hooks/useGoogleOrEmailSignIn';
+import { authClient, signInWithGoogle, signOutOfCloudChef } from '~/lib/auth-client';
 import { createPrivatePageHead } from '~/lib/social-meta';
-import { messageOf, postJson, RequestError } from '~/lib/json-request';
+import { messageOf, postJson } from '~/lib/json-request';
 
 type Invitation = {
   projectName: string;
@@ -18,9 +17,7 @@ type Invitation = {
 };
 
 /**
- * Where a project's emailed invitation lands. Signing in with the address it was sent to (Google, or an emailed link)
- * takes it at once, and the person is taken to their projects, working in the project's account. They need no
- * Cloudflare account of their own.
+ * Where a project's emailed invitation lands. Signing in with Google opens it immediately.
  */
 export const Route = createFileRoute('/shared')({
   head: () => createPrivatePageHead('A project shared with you | CloudChef', 'Open a project someone shared with you.'),
@@ -33,15 +30,8 @@ function Shared() {
   const { data: session, isPending, error: sessionError } = authClient.useSession();
   const [invitation, setInvitation] = useState<Invitation | 'invalid' | null>(token ? null : 'invalid');
   const [error, setError] = useState<string | null>(null);
-  const [needsProof, setNeedsProof] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
   const started = useRef(false);
-  const signIn = useGoogleOrEmailSignIn({
-    onError: setError,
-    onLinkSent: setLinkSentTo,
-    failure: 'Unable to sign in.',
-  });
 
   useEffect(() => {
     if (token) {
@@ -77,10 +67,20 @@ function Shared() {
       window.location.assign(destination);
       return;
     } catch (refusal) {
-      setNeedsProof(refusal instanceof RequestError && refusal.code === 'email_unproven');
       setError(messageOf(refusal, 'This invitation could not be opened.'));
     }
     setBusy(false);
+  };
+
+  const continueWithGoogle = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithGoogle(window.location.href);
+    } catch (failure) {
+      setError(messageOf(failure, 'Unable to start Google sign-in.'));
+      setBusy(false);
+    }
   };
 
   const invited = invitation !== null && invitation !== 'invalid' ? invitation : null;
@@ -90,7 +90,6 @@ function Shared() {
       started.current = true;
       void accept();
     }
-    // `accept` reads only the token and stable setters.
   }, [signedInAsInvited]); // oxlint-disable-line react/exhaustive-deps
 
   if (!isPending && !session && sessionError) {
@@ -114,103 +113,81 @@ function Shared() {
   }
   const can =
     invited.role === 'edit'
-      ? 'You can view, update, and ship changes to this project—no Cloudflare account needed.'
-      : 'You can inspect this project, read its history, and download it—no Cloudflare account needed.';
+      ? 'You can view, update, and ship changes to this project right away.'
+      : 'You can inspect this project, browse its code, and download it.';
   const title = `${invited.inviterName} shared ${invited.projectName} with you`;
+
   if (!session) {
     return (
       <SharedCard title={title}>
-        <p className="app-page-lede wrap-break-word">
-          {can} Sign in as <span className="break-all">{invited.email}</span> to open it.
+        <p className="app-page-lede">{can}</p>
+        <p className="mt-2 text-xs text-content-secondary">
+          Sign in with Google as <span className="font-medium text-content-primary">{invited.email}</span>.
         </p>
-        <ErrorLine error={error} />
-        {linkSentTo ? (
-          <p className="mt-4 wrap-break-word text-sm text-content-secondary" role="status">
-            We sent a sign-in link to <span className="break-all">{linkSentTo}</span>. Open it in this browser.
+        {error ? (
+          <p className="mt-3 text-sm text-content-error" role="alert">
+            {error}
           </p>
-        ) : (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button
-              loading={signIn.busy === 'google'}
-              disabled={signIn.busy !== null}
-              onClick={() => void signIn.continueWithGoogle()}
-            >
-              Continue with Google
-            </Button>
-            <Button
-              variant="neutral"
-              loading={signIn.busy === 'email'}
-              disabled={signIn.busy !== null}
-              onClick={() => void signIn.emailLink(invited.email)}
-            >
-              Email me a sign-in link
-            </Button>
-          </div>
-        )}
+        ) : null}
+        <div className="mt-5">
+          <Button
+            size="lg"
+            variant="primary"
+            className="w-full justify-center gap-2.5 rounded-xl"
+            loading={busy}
+            onClick={() => void continueWithGoogle()}
+          >
+            <GoogleMark />
+            Continue with Google
+          </Button>
+        </div>
       </SharedCard>
     );
   }
+
+  if (!signedInAsInvited) {
+    return (
+      <SharedCard title={title}>
+        <p className="app-page-lede">
+          This invitation was sent to <span className="font-medium text-content-primary">{invited.email}</span>, and
+          you&apos;re signed in as <span className="font-medium text-content-primary">{session.user.email}</span>.
+        </p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            loading={busy}
+            onClick={() => void signOutOfCloudChef().then(() => continueWithGoogle())}
+          >
+            Switch Google account
+          </Button>
+        </div>
+      </SharedCard>
+    );
+  }
+
   return (
     <SharedCard title={title}>
-      <p className="app-page-lede wrap-break-word">
-        {can} You’re signed in as <span className="break-all">{session.user.email}</span>.
-      </p>
-      {signedInAsInvited ? null : (
-        <p className="mt-2 wrap-break-word text-sm text-content-secondary">
-          This invitation is for <span className="break-all">{invited.email}</span>. Sign in with that address to open
-          it.
-        </p>
-      )}
-      <ErrorLine error={error} />
-      {needsProof && !linkSentTo ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant="neutral"
-            loading={signIn.busy === 'email'}
-            disabled={signIn.busy !== null}
-            onClick={() => void signIn.emailLink(session.user.email)}
-          >
-            Confirm my email
+      <p className="app-page-lede">{error ?? 'Opening your project…'}</p>
+      {error ? (
+        <div className="mt-4">
+          <Button size="sm" variant="primary" loading={busy} onClick={() => void accept()}>
+            Try again
           </Button>
         </div>
       ) : null}
-      {linkSentTo ? (
-        <p className="mt-4 wrap-break-word text-sm text-content-secondary" role="status">
-          Open the link sent to <span className="break-all">{linkSentTo}</span> in this browser.
-        </p>
-      ) : null}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {signedInAsInvited ? (
-          <Button loading={busy} onClick={() => void accept()}>
-            Open it
-          </Button>
-        ) : null}
-        <Button variant="neutral" onClick={() => void signOutOfCloudChef(window.location.href)}>
-          Use another account
-        </Button>
-      </div>
     </SharedCard>
   );
 }
 
-function ErrorLine({ error }: { error: string | null }) {
-  return error ? (
-    <p className="mt-4 text-sm text-content-error" role="alert">
-      {error}
-    </p>
-  ) : null;
-}
-
 function SharedCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
-      <section className="app-error-card app-card m-auto shrink-0" aria-labelledby="shared-heading">
-        <BrandLink />
-        <h1 id="shared-heading" className="app-page-title mt-4 text-2xl! wrap-break-word">
-          {title}
-        </h1>
+    <div className="app-page-shell flex min-h-svh items-center px-4 py-6">
+      <div className="app-card mx-auto w-full max-w-md rounded-2xl p-6">
+        <BrandLink className="mb-6" />
+        <h1 className="app-page-title mt-0!">{title}</h1>
         {children}
-      </section>
+      </div>
     </div>
   );
 }

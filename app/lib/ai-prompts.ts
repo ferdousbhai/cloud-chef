@@ -1,8 +1,8 @@
 import type { SecretFinding } from './safety';
 
 /**
- * Plain-English prompts a person pastes into Antigravity, Claude Code, Codex, or any other AI coding agent to build
- * personalized projects, store code, ship to Cloudflare, remix, fix errors, or answer comments.
+ * Plain-English prompts a person pastes into Antigravity, Claude Code, Codex, or any other local AI coding agent
+ * to build projects, save code, ship live on CloudChef, remix, fix errors, or answer comments.
  */
 
 const DEFAULT_ORIGIN = 'https://cloudchef.build';
@@ -19,24 +19,24 @@ function setupPrefix(origin = DEFAULT_ORIGIN): string {
   return `Read ${base}/cli/SKILL.md (or run curl -fsSL ${base}/install.sh | bash) to install cloudchef and sign in if needed, then`;
 }
 
-/** Build a personalized project from scratch, save it on CloudChef, and ship it live to Cloudflare. */
+/** Build a personalized project from scratch, save it on CloudChef, and ship it live. */
 export function buildPersonalProjectPrompt(origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} help me build a personalized project for myself. Ask what I want to make, build it with a cloudflare.config.ts, make sure no .env files or secret keys are included, save it to my CloudChef account, and share the live link.`;
+  return `${setupPrefix(origin)} help me build a project. Ask what I want to make, build it locally (static HTML, Vite/React, or add cloudchef.json if it needs a backend/database), make sure no .env files or secret keys are committed, push it to CloudChef, and share the live link.`;
 }
 
-/** Save a local folder to CloudChef (stores any code; auto-ships when cloudflare.config.ts is present). */
+/** Save a local folder to CloudChef (stores any code; auto-ships web apps on push). */
 export function saveProjectPrompt(origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} save this folder as a project on my CloudChef account. Check that no .env files or secret keys are included, push it to main, and if it has a cloudflare.config.ts (or if I ask to put it live), wait for shipping and share the live link.`;
+  return `${setupPrefix(origin)} save this folder as a project on CloudChef. Check that no .env files or secret keys are included, push it to main, wait for shipping if it's a web app, and share the project and live links.`;
 }
 
-/** Open an existing CloudChef project you can edit in your AI coding agent. */
+/** Open an existing CloudChef project you can edit in your local AI coding agent. */
 export function openProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
   return `${setupPrefix(origin)} open ${projectRef} (cloudchef repo clone ${projectRef}). Help me update it, check locally, and push back to CloudChef.`;
 }
 
 /** Connect a local folder to a newly created blank CloudChef project and push. */
 export function populateNewProjectPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} connect this folder to ${projectRef} and push to main. Add cloudflare.config.ts if I ask to ship it live.`;
+  return `${setupPrefix(origin)} connect this folder to ${projectRef} and push to main so it goes live on CloudChef.`;
 }
 
 /** Remix someone else's public (or view-only) CloudChef project into your own personalized version. */
@@ -44,9 +44,9 @@ export function remixProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIG
   return `${setupPrefix(origin)} remix ${projectRef} into my account (cloudchef repo fork ${projectRef} --clone). Help me personalize it, check locally, and push back to CloudChef.`;
 }
 
-/** Add Cloudflare shipping to an existing code-only project. */
+/** Make a code-only project ship live on CloudChef. */
 export function enableShippingPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} open ${projectRef}, add a cloudflare.config.ts and build script so CloudChef ships it live to my Cloudflare account, verify locally, push to main, and share the live link.`;
+  return `${setupPrefix(origin)} open ${projectRef}, make it ship live on CloudChef (with an index.html, a web build script, or a cloudchef.json), verify locally, push to main, and share the live link.`;
 }
 
 /** Fix a failed CloudChef shipping run. */
@@ -62,12 +62,12 @@ export function fixDeployPrompt(args: {
   return `Shipping ${args.projectRef} failed on ${args.branch} (${args.commit.slice(0, 7)})${details ? `: ${details}` : ''}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, read the log with cloudchef run list -R ${args.projectRef}, fix it, verify locally, and push to ${args.branch}.`;
 }
 
-/** Fix live Worker errors reported by Cloudflare Workers Observability. */
+/** Fix live runtime errors reported by CloudChef logs. */
 export function fixRuntimeErrorPrompt(args: { projectRef: string; errorSummary: string; origin?: string }): string {
   return `My live project ${args.projectRef} is logging errors: ${args.errorSummary}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, inspect recent logs with cloudchef logs -R ${args.projectRef} --errors, fix the bug, and push to main.`;
 }
 
-/** Remove committed `.env` files or hardcoded keys and move them to Cloudflare secrets. */
+/** Remove committed `.env` files or hardcoded keys and move them to CloudChef secrets. */
 export function fixSecretLeakPrompt(args: {
   projectRef: string;
   findings: readonly SecretFinding[];

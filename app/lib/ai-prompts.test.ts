@@ -18,14 +18,14 @@ describe('AI prompt builders', () => {
     expect(ANTIGRAVITY_DOWNLOAD_URL).toBe('https://antigravity.google/download');
   });
 
-  it('reference SKILL.md and install.sh fallback, cover personalized, code-first, and shipping flows, and avoid leaking secret values', () => {
+  it('reference SKILL.md and install.sh fallback, cover zero-config, code-first, and shipping flows, and avoid leaking secret values', () => {
     expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
     expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/install.sh');
-    expect(buildPersonalProjectPrompt()).toContain('personalized project');
-    expect(buildPersonalProjectPrompt()).toContain('cloudflare.config.ts');
+    expect(buildPersonalProjectPrompt()).toContain('build a project');
+    expect(buildPersonalProjectPrompt()).toContain('cloudchef.json');
     expect(saveProjectPrompt()).toContain('save this folder as a project');
     expect(populateNewProjectPrompt('ferdous/demo')).toContain('ferdous/demo');
-    expect(enableShippingPrompt('ferdous/demo')).toContain('cloudflare.config.ts');
+    expect(enableShippingPrompt('ferdous/demo')).toContain('cloudchef.json');
     expect(openProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo clone ferdous/demo');
     expect(remixProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo fork ferdous/demo --clone');
     expect(

@@ -1,8 +1,7 @@
 import * as z from 'zod/mini';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
-import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
-import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
+import { getHostingProvider, isPlatformHostingAccount } from '~/lib/.server/hosting';
 import {
   CloudflareAccountApiError,
   type AccountZone,
@@ -36,11 +35,22 @@ import {
   setPersonRole,
   shareProject,
 } from '~/lib/cloudflare/data/project-shares.server';
-import { cloudflareReauthorizationRequired } from './cloudflare-integration';
 import { accountRuntimeFor, readerRuntime, scanProjectSafety, tokenUser } from './command-line';
 import { invitationLink, sendSharedEmail } from './project-shares';
 import { projectIdOfPath } from './projects';
 import { signedIn } from './signed-in';
+
+const defaultOpenAccount: OpenOperationsApi = (env, connection) =>
+  getHostingProvider('cloudflare').openOperations({ env, connection });
+
+function isOperatorUser(env: Env, userId: string): boolean {
+  const configured = env.OPERATOR_USER_IDS ?? '';
+  return configured
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .includes(userId);
+}
 
 /**
  * Operations on a project's live Cloudflare Worker and collaboration metadata, exposed cleanly to both the browser
@@ -113,7 +123,7 @@ function formatError(error: Error | null, fallback: string): Response {
   }
   if (error instanceof CloudflareAccountApiError) {
     return Response.json(
-      { error: `Cloudflare refused the request: ${error.message}` },
+      { error: `The hosting backend refused the request: ${error.message}` },
       { status: 502, headers: NO_STORE },
     );
   }
@@ -125,35 +135,39 @@ async function openProjectAccount(
   project: Pick<Project, 'id' | 'connectionId'>,
   openAccount: OpenOperationsApi,
   options: { requireWorker: false },
-): Promise<{ api: ProjectOperationsApi; workerName: string | null } | Response>;
+): Promise<{ api: ProjectOperationsApi; workerName: string | null; isManagedPlatform: boolean } | Response>;
 async function openProjectAccount(
   env: Env,
   project: Pick<Project, 'id' | 'connectionId'>,
   openAccount: OpenOperationsApi,
   options?: { requireWorker?: true },
-): Promise<{ api: ProjectOperationsApi; workerName: string } | Response>;
+): Promise<{ api: ProjectOperationsApi; workerName: string; isManagedPlatform: boolean } | Response>;
 async function openProjectAccount(
   env: Env,
   project: Pick<Project, 'id' | 'connectionId'>,
   openAccount: OpenOperationsApi,
   options: { requireWorker?: boolean } = { requireWorker: true },
-): Promise<{ api: ProjectOperationsApi; workerName: string | null } | Response> {
+): Promise<{ api: ProjectOperationsApi; workerName: string | null; isManagedPlatform: boolean } | Response> {
   const connection = await findActiveCloudflareConnection(env.DB, project.connectionId);
   if (!connection) {
-    return Response.json({ error: 'Connect the Cloudflare account first.' }, { status: 409, headers: NO_STORE });
-  }
-  if (missingCoreOAuthScopes(connection.grantedOAuthScopes).length > 0) {
-    return cloudflareReauthorizationRequired();
-  }
-  const [api, workerNames] = await Promise.all([openAccount(env, connection), projectWorkerNames(env.DB, project.id)]);
-  const workerName = workerNames[0] ?? null;
-  if (options.requireWorker !== false && !workerName) {
     return Response.json(
-      { error: 'Publish this project first so its Worker exists in Cloudflare.' },
+      { error: 'This project’s hosting backend is unavailable.' },
       { status: 409, headers: NO_STORE },
     );
   }
-  return { api, workerName };
+  const [api, workerNames, isManagedPlatform] = await Promise.all([
+    openAccount(env, connection),
+    projectWorkerNames(env.DB, project.id),
+    isPlatformHostingAccount(env.DB, connection.accountId),
+  ]);
+  const workerName = workerNames[0] ?? null;
+  if (options.requireWorker !== false && !workerName) {
+    return Response.json(
+      { error: 'Ship this project first so its live deployment exists.' },
+      { status: 409, headers: NO_STORE },
+    );
+  }
+  return { api, workerName, isManagedPlatform };
 }
 
 function matchZoneForHostname(hostname: string, zones: readonly AccountZone[]): AccountZone | null {
@@ -289,14 +303,14 @@ async function deleteSecretFor(
   }
 }
 
-export function projectSecretsAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectSecretsAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     return listSecretsFor(env, session.user.id, projectId, null, openAccount);
   });
 }
 
-export function projectSecretsSetAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectSecretsSetAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     const body = await readJsonRequest(request, secretSetBodySchema, 'Enter a valid secret name and value.');
@@ -307,7 +321,7 @@ export function projectSecretsSetAction({ request, env, openAccount = openConnec
   });
 }
 
-export function projectSecretsDeleteAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectSecretsDeleteAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     const body = await readJsonRequest(request, secretDeleteBodySchema, 'Name the secret to delete.');
@@ -321,7 +335,7 @@ export function projectSecretsDeleteAction({ request, env, openAccount = openCon
 export async function commandLineSecretsListAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const auth = await requireCliQueryProject(request, env);
   if (auth instanceof Response) {
@@ -334,7 +348,7 @@ export async function commandLineSecretsListAction({
 export async function commandLineSecretsSetAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const userId = await requireCliUser(request, env);
   if (userId instanceof Response) {
@@ -350,7 +364,7 @@ export async function commandLineSecretsSetAction({
 export async function commandLineSecretsDeleteAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const userId = await requireCliUser(request, env);
   if (userId instanceof Response) {
@@ -406,9 +420,10 @@ async function listDomainsFor(
     if (opened instanceof Response) {
       return opened;
     }
+    const canManageZones = !opened.isManagedPlatform || isOperatorUser(env, userId);
     const [domains, zones] = await Promise.all([
       opened.workerName ? opened.api.listWorkerDomains(opened.workerName) : Promise.resolve([]),
-      opened.api.listAccountZones().catch((): AccountZone[] => []),
+      canManageZones ? opened.api.listAccountZones().catch((): AccountZone[] => []) : Promise.resolve([]),
     ]);
     if (format === 'tsv') {
       return tsvResponse([
@@ -442,6 +457,15 @@ async function addDomainFor(
     if (opened instanceof Response) {
       return opened;
     }
+    if (opened.isManagedPlatform && !isOperatorUser(env, userId)) {
+      return Response.json(
+        {
+          error:
+            'Custom domain verification for managed projects is coming soon. Your project already has its own live CloudChef URL.',
+        },
+        { status: 403, headers: NO_STORE },
+      );
+    }
     const zones = await opened.api.listAccountZones();
     const zone = matchZoneForHostname(hostname, zones);
     if (!zone) {
@@ -449,8 +473,8 @@ async function addDomainFor(
       return Response.json(
         {
           error: available
-            ? `${hostname} is not in an active zone on this Cloudflare account (available zones: ${available}).`
-            : `No active zones were found on this Cloudflare account. Add the domain to Cloudflare first.`,
+            ? `${hostname} is not in an active zone on the hosting backend (available zones: ${available}).`
+            : `No active zones are configured on the hosting backend.`,
         },
         { status: 400, headers: NO_STORE },
       );
@@ -498,14 +522,14 @@ async function deleteDomainFor(
   }
 }
 
-export function projectDomainsAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectDomainsAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     return listDomainsFor(env, session.user.id, projectId, null, openAccount);
   });
 }
 
-export function projectDomainsAddAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectDomainsAddAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     const body = await readJsonRequest(request, domainAddBodySchema, 'Enter a valid domain name like app.example.com.');
@@ -516,7 +540,7 @@ export function projectDomainsAddAction({ request, env, openAccount = openConnec
   });
 }
 
-export function projectDomainsDeleteAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectDomainsDeleteAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     const body = await readJsonRequest(request, domainDeleteBodySchema, 'Name the custom domain to remove.');
@@ -530,7 +554,7 @@ export function projectDomainsDeleteAction({ request, env, openAccount = openCon
 export async function commandLineDomainsListAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const auth = await requireCliQueryProject(request, env);
   if (auth instanceof Response) {
@@ -543,7 +567,7 @@ export async function commandLineDomainsListAction({
 export async function commandLineDomainsAddAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const userId = await requireCliUser(request, env);
   if (userId instanceof Response) {
@@ -559,7 +583,7 @@ export async function commandLineDomainsAddAction({
 export async function commandLineDomainsDeleteAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const userId = await requireCliUser(request, env);
   if (userId instanceof Response) {
@@ -621,7 +645,7 @@ async function readLogsFor(
   }
 }
 
-export function projectLogsAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectLogsAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     return readLogsFor(request, env, session.user.id, projectId, openAccount);
@@ -631,7 +655,7 @@ export function projectLogsAction({ request, env, openAccount = openConnectionAc
 export async function commandLineLogsAction({
   request,
   env,
-  openAccount = openConnectionAccountApi,
+  openAccount = defaultOpenAccount,
 }: HandlerArgs): Promise<Response> {
   const auth = await requireCliQueryProject(request, env);
   if (auth instanceof Response) {
@@ -649,7 +673,7 @@ export async function commandLineLogsAction({
  * the repository secret/file scan, HTTPS/embed status, Worker secrets count & custom domains (for managers), and
  * last-24h runtime errors from Cloudflare Workers Observability.
  */
-export function projectHealthAction({ request, env, openAccount = openConnectionAccountApi }: HandlerArgs) {
+export function projectHealthAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
     try {

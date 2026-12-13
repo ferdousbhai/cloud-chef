@@ -1,4 +1,6 @@
 import * as z from 'zod/mini';
+import { isProjectScopedResourceName, projectResourcePrefix } from '../../app/lib/.server/cloudflare/deploy-api-policy';
+import type { ManagedAddons } from '../../app/lib/.server/cloudflare/project-build-plan';
 import {
   builtVersionLines,
   CF_BUILD_OUTPUT_VERSIONS,
@@ -19,8 +21,11 @@ import { shellQuote } from './shell-quote';
 
 /** CloudChef's own `cf`, which publishes; the project's own copy only ever builds. */
 const CF_VERSION = '1.0.0';
+const ESBUILD_VERSION = '0.28.2';
 const CF_ROOT = '/opt/cloudchef/cf';
 export const CF = `${CF_ROOT}/node_modules/.bin/cf`;
+const ESBUILD = `${CF_ROOT}/node_modules/.bin/esbuild`;
+const DEFAULT_COMPATIBILITY_DATE = '2026-07-21';
 /** Where the built Worker is published from: nothing else of the project is here. */
 export const PUBLISH_DIR = '/opt/cloudchef/publish';
 const PUBLISHED = cfBuildOutput('v1');
@@ -30,6 +35,11 @@ export const PUBLISH_WORKER_CONFIG = `${PUBLISH_DIR}/${PUBLISHED.workerConfig}`;
 /** Installs CloudChef's `cf` unless the container already has it. */
 export function cfInstallLine(): string {
   return `[ -x ${CF} ] || npm install --prefix ${CF_ROOT} cf@${CF_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`;
+}
+
+/** Installs CloudChef's esbuild inside the tool prefix only when bundling a `cloudchef.json` server entrypoint. */
+function esbuildInstallLine(): string {
+  return `[ -x ${ESBUILD} ] || npm install --prefix ${CF_ROOT} esbuild@${ESBUILD_VERSION} --no-audit --no-fund --loglevel=error`;
 }
 
 /**
@@ -236,6 +246,225 @@ export function namedWorkerConfig(text: string, workerName: string): BuiltWorker
     );
   }
   return config;
+}
+
+const AUTO_STATIC_DIRS = ['dist', 'build', 'out', 'public', '.output/public', '_site'] as const;
+
+type BuildOutputMarker = {
+  producer: { name: string; version: string };
+  buildContext: { isPreview: boolean; mode: string };
+};
+
+type SealedServerApp = {
+  command: string;
+  migrations: CfMigration[];
+};
+
+function base64Json(value: SealedWorkerConfig | BuildOutputMarker): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Copies static site output (explicit `outputDir` or auto-detected web build directory) into Build Output `v1`
+ * as an isolated assets-only Worker. Prints `output=<dir>` on success or `no-output` if no publishable static
+ * directory exists.
+ */
+export function sealStaticAssetsCommand(args: {
+  outputDir: string | null;
+  workerName: string;
+  spa: boolean;
+  allowRootFallback: boolean;
+}): string {
+  const marker = {
+    producer: { name: 'cloudchef', version: '1' },
+    buildContext: { isPreview: false, mode: 'production' },
+  };
+  const config: SealedWorkerConfig = {
+    name: args.workerName,
+    compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
+    workersDev: true,
+    previewUrls: true,
+    assets: {
+      htmlHandling: 'auto-trailing-slash',
+      notFoundHandling: args.spa ? 'single-page-application' : '404-page',
+    },
+  };
+  const assetsTarget = `${PUBLISH_DIR}/${PUBLISHED.assetsDir}`;
+  const findDirLines = args.outputDir
+    ? [
+        `candidate=${shellQuote(args.outputDir)}`,
+        `src="${WORK_DIR}/$candidate"`,
+        '[ -d "$src" ] || { echo no-output; exit 0; }',
+      ]
+    : [
+        'candidate=',
+        ...AUTO_STATIC_DIRS.map(
+          (dir) =>
+            `if [ -z "$candidate" ] && [ -f ${shellQuote(`${WORK_DIR}/${dir}/index.html`)} ]; then candidate=${shellQuote(dir)}; fi`,
+        ),
+        ...AUTO_STATIC_DIRS.map(
+          (dir) =>
+            `if [ -z "$candidate" ] && [ -d ${shellQuote(`${WORK_DIR}/${dir}`)} ] && [ -n "$(ls -A ${shellQuote(`${WORK_DIR}/${dir}`)} 2>/dev/null || true)" ]; then candidate=${shellQuote(dir)}; fi`,
+        ),
+        ...(args.allowRootFallback
+          ? [`if [ -z "$candidate" ] && [ -f ${shellQuote(`${WORK_DIR}/index.html`)} ]; then candidate=.; fi`]
+          : []),
+        '[ -n "$candidate" ] || { echo no-output; exit 0; }',
+        `src="${WORK_DIR}/$candidate"`,
+      ];
+
+  return [
+    'set -eu',
+    ...findDirLines,
+    `rm -rf ${PUBLISH_DIR}`,
+    `mkdir -p ${shellQuote(assetsTarget)}`,
+    'if [ "$candidate" = "." ]; then',
+    `  tar -C ${shellQuote(WORK_DIR)} --exclude=.git --exclude=node_modules --exclude=.cloudflare --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' --exclude=cloudchef.json --exclude=package-lock.json --exclude=pnpm-lock.yaml --exclude=yarn.lock --exclude=bun.lock --exclude=bun.lockb -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
+    'else',
+    `  tar -C "$src" --exclude=.git --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
+    'fi',
+    `printf %s ${shellQuote(base64Json(marker))} | base64 -d > ${shellQuote(`${PUBLISH_DIR}/${PUBLISHED.marker}`)}`,
+    `printf %s ${shellQuote(base64Json(config))} | base64 -d > ${shellQuote(PUBLISH_WORKER_CONFIG)}`,
+    'echo "output=$candidate"',
+  ].join('\n');
+}
+
+/**
+ * Bundles a provider-agnostic `cloudchef.json` JS/TS server entrypoint with esbuild into Build Output `v1`,
+ * attaching optional static assets and strictly project-scoped add-ons (`database`, `storage`, `kv`).
+ */
+export function sealServerAppCommand(args: {
+  entry: string;
+  outputDir: string | null;
+  workerName: string;
+  projectId: string;
+  spa: boolean;
+  addons?: ManagedAddons;
+}): SealedServerApp {
+  const prefix = projectResourcePrefix(args.projectId);
+  const envBindings: Record<string, { type: string; name?: string }> = {};
+  const migrations: CfMigration[] = [];
+  if (args.addons?.database) {
+    const dbName = `${prefix}db`;
+    envBindings.DB = { type: 'd1', name: dbName };
+    migrations.push({ binding: 'DB', databaseName: dbName });
+  }
+  if (args.addons?.storage) {
+    envBindings.STORAGE = { type: 'r2_bucket', name: `${prefix}storage` };
+  }
+  if (args.addons?.kv) {
+    envBindings.KV = { type: 'kv_namespace', name: `${prefix}kv` };
+  }
+  const hasAssets = Boolean(args.outputDir);
+  if (hasAssets) {
+    envBindings.ASSETS = { type: 'assets' };
+  }
+  const marker = {
+    producer: { name: 'cloudchef', version: '1' },
+    buildContext: { isPreview: false, mode: 'production' },
+  };
+  const config: SealedWorkerConfig = {
+    name: args.workerName,
+    compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
+    compatibilityFlags: ['nodejs_compat'],
+    workersDev: true,
+    previewUrls: true,
+    manifest: {
+      type: 'complete',
+      mainModule: 'index.js',
+      modules: {
+        'index.js': { type: 'esm' },
+      },
+    },
+  };
+  if (hasAssets) {
+    config.assets = {
+      htmlHandling: 'auto-trailing-slash',
+      notFoundHandling: args.spa ? 'single-page-application' : '404-page',
+    };
+  }
+  if (Object.keys(envBindings).length > 0) {
+    config.env = envBindings;
+  }
+  const entryPath = `${WORK_DIR}/${args.entry}`;
+  const bundleDir = `${PUBLISH_DIR}/${PUBLISHED.bundleDir}`;
+  const assetsTarget = `${PUBLISH_DIR}/${PUBLISHED.assetsDir}`;
+  const lines = [
+    'set -eu',
+    `[ -f ${shellQuote(entryPath)} ] || { echo missing-entry; exit 0; }`,
+    esbuildInstallLine(),
+    `rm -rf ${PUBLISH_DIR}`,
+    `mkdir -p ${shellQuote(bundleDir)}`,
+    `${ESBUILD} ${shellQuote(entryPath)} --bundle --format=esm --platform=node --conditions=workerd --conditions=worker --conditions=browser --outfile=${shellQuote(`${bundleDir}/index.js`)}`,
+  ];
+  if (args.outputDir) {
+    const srcAssets = `${WORK_DIR}/${args.outputDir}`;
+    lines.push(
+      `if [ -d ${shellQuote(srcAssets)} ]; then mkdir -p ${shellQuote(assetsTarget)} && tar -C ${shellQuote(srcAssets)} --exclude=.git --exclude='.env' --exclude='.env.*' -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -; fi`,
+    );
+  }
+  lines.push(
+    `printf %s ${shellQuote(base64Json(marker))} | base64 -d > ${shellQuote(`${PUBLISH_DIR}/${PUBLISHED.marker}`)}`,
+    `printf %s ${shellQuote(base64Json(config))} | base64 -d > ${shellQuote(PUBLISH_WORKER_CONFIG)}`,
+    `migrations=no; [ -d ${shellQuote(`${WORK_DIR}/migrations`)} ] && migrations=yes`,
+    'echo "sealed=server migrations=$migrations"',
+  );
+  return { command: lines.join('\n'), migrations };
+}
+
+/**
+ * Prefixes auto-provisioned (ID-less) D1/KV/R2/Queue/Workflow resource names in a compatibility `worker.config.json`
+ * with this project's `p-<id12>-` isolation prefix unless already prefixed or already bound on the live Worker.
+ */
+export function scopeConfigResourcesForProject(
+  config: SealedWorkerConfig,
+  projectId: string,
+  liveBindingNames?: ReadonlySet<string>,
+): SealedWorkerConfig {
+  if (!config.env) {
+    return config;
+  }
+  const prefix = projectResourcePrefix(projectId);
+  const scopedName = (raw: string | undefined, fallback: string) => {
+    const candidate =
+      (raw || fallback)
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '') || fallback;
+    if (isProjectScopedResourceName(candidate, projectId)) {
+      return candidate.slice(0, 63);
+    }
+    return `${prefix}${candidate}`.slice(0, 63);
+  };
+  const nextEnv = Object.fromEntries(
+    Object.entries(config.env).map(([bindingName, binding]) => {
+      if (liveBindingNames?.has(bindingName)) {
+        return [bindingName, binding];
+      }
+      if (binding.type === 'd1' && !binding.id) {
+        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
+      }
+      if (binding.type === 'kv_namespace' && !binding.id) {
+        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
+      }
+      if (binding.type === 'r2_bucket') {
+        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
+      }
+      if (binding.type === 'queue') {
+        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
+      }
+      if (binding.type === 'workflow') {
+        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
+      }
+      return [bindingName, binding];
+    }),
+  );
+  return { ...config, env: nextEnv };
 }
 
 /** `cf`'s arguments for a D1 database's migrations, by its id, from the project's folder of them. */

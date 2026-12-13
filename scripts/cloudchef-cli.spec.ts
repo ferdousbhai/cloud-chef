@@ -588,28 +588,19 @@ describe('cloudchef auth', () => {
     expect(status.stdout).toContain(`Logged in to 127.0.0.1:${port} as sara@example.com`);
     expect(status.stdout).not.toContain('not connected');
 
-    // When neither Cloudflare nor shared projects exist yet, auth login/status mention /sign-in cleanly.
+    // Device login prints the user's email cleanly without Cloudflare connection nags.
     fake.hasCloudflare = false;
     fake.hasSharedProjects = false;
     try {
-      const noCfLogin = await cli(makeHome(false), ['auth', 'login']);
-      expect(noCfLogin.code).toBe(0);
-      expect(noCfLogin.stdout).toContain(`${fake.host}/sign-in`);
-      expect(noCfLogin.stdout).toContain('not needed for projects shared with you');
+      const login = await cli(makeHome(false), ['auth', 'login']);
+      expect(login.code).toBe(0);
+      expect(login.stdout).toContain('Logged in as sara@example.com');
+      expect(login.stdout).not.toContain('Cloudflare');
 
-      const noCfStatus = await cli(home, ['auth', 'status']);
-      expect(noCfStatus.code).toBe(0);
-      expect(noCfStatus.stdout).toContain(`Cloudflare: not connected (connect at ${fake.host}/sign-in`);
-
-      // Invited collaborators with shared projects aren't nagged to connect Cloudflare.
-      fake.hasSharedProjects = true;
-      const sharedLogin = await cli(makeHome(false), ['auth', 'login']);
-      expect(sharedLogin.code).toBe(0);
-      expect(sharedLogin.stdout).not.toContain('/sign-in');
-
-      const sharedStatus = await cli(home, ['auth', 'status']);
-      expect(sharedStatus.code).toBe(0);
-      expect(sharedStatus.stdout).toContain('no own Cloudflare account needed');
+      const nextStatus = await cli(home, ['auth', 'status']);
+      expect(nextStatus.code).toBe(0);
+      expect(nextStatus.stdout).toContain(`Logged in to 127.0.0.1:${port} as sara@example.com`);
+      expect(nextStatus.stdout).not.toContain('Cloudflare');
     } finally {
       fake.hasCloudflare = true;
       fake.hasSharedProjects = false;
@@ -1256,11 +1247,15 @@ describe('cloudchef run', { timeout: 30_000 }, () => {
     expect(failed.stdout).toContain('cloudchef run view run-b --project ferdous/broken --log');
   });
 
-  it('exits 0 immediately when watching a code-only commit without cloudflare.config.ts', async () => {
+  it('exits 0 immediately when watching a code-only commit with no web app or cloudchef.json', async () => {
     const home = makeHome();
     expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
     expect((await cli(home, ['repo', 'clone', 'ferdous/alberta-plan-glossary'])).code).toBe(0);
     const clone = join(home, 'Code/ferdous/alberta-plan-glossary');
+    git(clone, 'rm', '-q', 'index.html');
+    writeFileSync(join(clone, 'README.md'), '# Notes\n');
+    git(clone, 'add', 'README.md');
+    git(clone, 'commit', '-q', '-m', 'Code only');
     const head = git(clone, 'rev-parse', 'HEAD').trim();
     const watched = await cli(home, ['run', 'watch', '--interval', '0'], { cwd: clone });
     expect(watched.code).toBe(0);

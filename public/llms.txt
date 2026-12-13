@@ -1,8 +1,8 @@
 # CloudChef
 
-> CloudChef (https://cloudchef.build) is a home for building personalized projects, storing code, and shipping software on your own Cloudflare account in the AI-coding era. People work in Antigravity or any other AI coding agent via the built-in `cloudchef` skill and CLI: every project is stored as a git repository inside the owner's own Cloudflare account (Cloudflare Artifacts), code-only projects store cleanly with zero configuration, and projects with `cloudflare.config.ts` build and ship live automatically (`main` live, other branches as previews).
+> CloudChef (https://cloudchef.build) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `cloudchef` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `cloudchef.json`) build and go live automatically on CloudChef's managed infrastructure.
 
-When talking to users, use plain everyday language — say **project**, **remix**, **ship**, and **comments** rather than git or GitHub jargon unless they ask for technical details.
+When talking to users, use plain everyday language — say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
 
 ## Command line and agent skill
 
@@ -12,7 +12,7 @@ When talking to users, use plain everyday language — say **project**, **remix*
 
 ## Signing in
 
-- `cloudchef auth login` signs in with a one-time code, opens [approve this computer](https://cloudchef.build/login/device), saves the token in `~/.config/cloudchef/token`, and configures git (`cloudchef auth setup-git`).
+- `cloudchef auth login` signs in with Google via a one-time device code, opens [approve this computer](https://cloudchef.build/login/device), saves the token in `~/.config/cloudchef/token`, and configures git (`cloudchef auth setup-git`).
 - `cloudchef auth status` shows who is signed in; `cloudchef auth logout` removes the token.
 - Without a browser, create a command-line token in [Settings](https://cloudchef.build/settings) and set `CLOUDCHEF_TOKEN`.
 - Never print, log, commit, or paste the token (`cloudchef auth token` prints it only for scripts).
@@ -20,35 +20,34 @@ When talking to users, use plain everyday language — say **project**, **remix*
 ## Storing code projects and shipping live
 
 - A project is named `OWNER/NAME`, its page is `https://cloudchef.build/OWNER/NAME`, and its git address is `https://cloudchef.build/OWNER/NAME.git`.
-- Any language or code-only project works immediately with no Cloudflare config. Add `cloudflare.config.ts` and a `package.json` `build` script (`cf build` or `@cloudflare/vite-plugin`) whenever you want CloudChef to ship it live to Cloudflare.
+- Any language or code-only project works immediately. Pure static HTML (`index.html`), standard JS/TS web apps (`package.json` with a `build` script), and projects with `cloudchef.json` ship live automatically on push (`main` live, other branches as previews).
 - `cloudchef repo list` lists your projects (`--public` lists public projects; `--json` outputs JSON); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones into `~/Code/OWNER/NAME`.
 - `cloudchef repo create NAME --push` creates a new project from a local repo or folder and pushes it to `main`.
-- `cloudchef repo fork OWNER/NAME` remixes a project with its history into your own account.
+- `cloudchef repo fork OWNER/NAME` remixes a project with its history into your own space.
 - `cloudchef repo edit OWNER/NAME --visibility public|private` changes visibility. Ask the user before making a project public.
 - `cloudchef repo rename NEW-NAME` renames a project; old links continue redirecting.
-- `cloudchef repo delete [OWNER/NAME]` permanently deletes a project and its exclusive Cloudflare resources (owner/admin only). Always ask the user first.
-- `cloudchef repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner/admin only).
+- `cloudchef repo delete [OWNER/NAME]` permanently deletes a project, its code, and its live deployment (owner only). Always ask the user first.
+- `cloudchef repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only).
 - `cloudchef branch` (`list`, `delete`) lists and deletes branches on a project.
 
 ## Shipping, operations, and collaboration
 
-- Pushing to `main` ships live in the owner's Cloudflare account when `cloudflare.config.ts` is present (`cf deploy --prebuilt --provision=true` provisions missing bindings and applies `migrations/*.sql` on owner/admin pushes). Pushing another branch ships a preview URL.
-- `cloudchef run watch` waits for a shipping run (`Live at` or `Preview at`), or exits 0 immediately for code-only projects without `cloudflare.config.ts`.
+- `cloudchef run watch` waits for a shipping run (`Live at` or `Preview at`), or exits 0 immediately for code-only projects.
 - `cloudchef run list` lists shipping runs; `cloudchef run view --log` prints a build log; `cloudchef run rerun` retries a failed run.
-- `cloudchef secret` (`list`, `set`, `delete`) manages Cloudflare Worker secrets directly in the owner's account; values are never stored in CloudChef.
-- `cloudchef domain` (`list`, `add`, `remove`) manages Workers Custom Domains in the owner's account.
-- `cloudchef logs` reads recent Workers Observability runtime logs (`--since`, `--limit`, `--errors`, `--json`).
-- `cloudchef thread` (`list`, `view`, `create`, `reply`, `close`, `reopen`) manages numbered comment threads on any project (code-only or shipped).
+- `cloudchef secret` (`list`, `set`, `delete`) manages isolated runtime secrets; values are never stored in CloudChef's control-plane database.
+- `cloudchef domain` (`list`, `add`, `remove`) lists and manages custom domains.
+- `cloudchef logs` reads recent runtime logs (`--since`, `--limit`, `--errors`, `--json`).
+- `cloudchef thread` (`list`, `view`, `create`, `reply`, `close`, `reopen`) manages numbered comment threads on any project.
 - `cloudchef share` (`list`, `add`, `remove`) manages collaborator access and email invitations.
 - `cloudchef browse` opens the live site, branch preview, or project page.
 - `cloudchef api PATH` makes an authenticated API request; `cloudchef config set clone-dir PATH` changes the clone folder.
 
 ## In the browser
 
-- [Home](https://cloudchef.build/): your projects and projects shared with you (or sign-in when signed out).
-- Project pages (`/<owner>/<slug>`) and profile pages (`/<username>`): code-first project pages with Code (files, rendered Markdown, branch selector, history diffs), Shipping, Comments, and Settings tabs.
-- [Settings](https://cloudchef.build/settings): Cloudflare connection, collaborators, and command-line tokens.
-- [Sign in](https://cloudchef.build/sign-in): Cloudflare, Google, or an emailed sign-in link.
+- [Home](https://cloudchef.build/): visual grid of your projects and projects shared with you (or Google sign-in when signed out).
+- Visual profiles (`/<username>`) and project studio pages (`/<owner>/<slug>`): interactive Live Preview, Code (files, rendered Markdown, branch selector, commit diffs), Shipping, Comments, and Settings.
+- [Settings](https://cloudchef.build/settings): profile, username, collaborators, and command-line tokens.
+- [Sign in](https://cloudchef.build/sign-in): sign in with Google.
 
 ## Optional
 

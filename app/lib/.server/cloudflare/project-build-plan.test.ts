@@ -5,8 +5,19 @@ import {
   collaboratorRefusal,
   deployApiDecision,
   deployBindingsCheck,
+  deployTenantIsolationCheck,
+  isDatabaseAllowedForProject,
+  isProjectScopedResourceName,
+  managedWorkerName,
+  projectResourcePrefix,
 } from './deploy-api-policy';
-import { buildPlan, deployWorkerName, hasCloudflareConfig, unpublishedPreviewRefusal } from './project-build-plan';
+import {
+  buildPlan,
+  deployWorkerName,
+  hasCloudflareConfig,
+  hasDeployableProjectFiles,
+  unpublishedPreviewRefusal,
+} from './project-build-plan';
 
 const PACKAGE = JSON.stringify({ scripts: { build: 'cf build' } });
 
@@ -19,9 +30,13 @@ describe("a project's build plan", () => {
     });
     expect(plan).toEqual({
       deployable: true,
+      mode: 'cloudflare',
       packageManager: 'npm',
       install: 'npm ci',
       build: 'npm run build',
+      outputDir: null,
+      entry: null,
+      spa: false,
       workerName: '',
       migrations: [],
     });
@@ -36,9 +51,13 @@ describe("a project's build plan", () => {
       }),
     ).toEqual({
       deployable: true,
+      mode: 'cloudflare',
       packageManager: 'pnpm',
       install: 'pnpm install --frozen-lockfile',
       build: 'pnpm run build',
+      outputDir: null,
+      entry: null,
+      spa: false,
       workerName: '',
       migrations: [],
     });
@@ -49,6 +68,75 @@ describe("a project's build plan", () => {
       buildPlan({ 'package.json': PACKAGE, 'yarn.lock': '', '.yarnrc.yml': '', 'cloudflare.config.ts': '' }),
     ).toMatchObject({
       install: 'yarn install --immutable',
+    });
+  });
+
+  it('auto-detects pure static HTML sites with zero config', () => {
+    expect(buildPlan({ 'index.html': '<h1>Hi</h1>' })).toMatchObject({
+      deployable: true,
+      mode: 'static-raw',
+      install: null,
+      build: null,
+      outputDir: '.',
+    });
+  });
+
+  it('auto-detects standard Vite/React/Astro web apps without cloudchef.json', () => {
+    const plan = buildPlan({
+      'package.json': JSON.stringify({
+        dependencies: { react: '^19.0.0' },
+        devDependencies: { vite: '^6.0.0' },
+        scripts: { build: 'vite build' },
+      }),
+      'pnpm-lock.yaml': 'lockfileVersion: 9',
+    });
+    expect(plan).toMatchObject({
+      deployable: true,
+      mode: 'static-build',
+      packageManager: 'pnpm',
+      install: 'pnpm install --frozen-lockfile',
+      build: 'pnpm run build',
+      outputDir: null,
+      spa: true,
+    });
+  });
+
+  it('supports provider-agnostic cloudchef.json for static, server, managed add-ons, and opt-out', () => {
+    expect(buildPlan({ 'cloudchef.json': JSON.stringify({ deploy: false }), 'index.html': '<h1>Hi</h1>' })).toEqual({
+      deployable: false,
+      reason: 'This project is set to code-only in cloudchef.json.',
+    });
+
+    expect(
+      buildPlan({
+        'cloudchef.json': JSON.stringify({
+          type: 'server',
+          entry: 'src/server.ts',
+          output: 'dist',
+          database: true,
+          storage: true,
+          kv: true,
+        }),
+        'package.json': JSON.stringify({ scripts: { build: 'vite build' } }),
+      }),
+    ).toMatchObject({
+      deployable: true,
+      mode: 'server-build',
+      entry: 'src/server.ts',
+      outputDir: 'dist',
+      addons: { database: true, storage: true, kv: true },
+    });
+
+    expect(buildPlan({ 'cloudchef.json': JSON.stringify({ type: 'server' }) })).toMatchObject({
+      deployable: false,
+      reason: expect.stringContaining('entry'),
+    });
+  });
+
+  it('keeps pure code-only projects (Python, Go, Node libraries) as code only', () => {
+    expect(buildPlan({})).toMatchObject({ deployable: false });
+    expect(buildPlan({ 'package.json': JSON.stringify({ name: 'my-lib', main: 'index.js' }) })).toMatchObject({
+      deployable: false,
     });
   });
 
@@ -94,7 +182,7 @@ describe('the Worker an uploaded project deploys as', () => {
 
 describe('a preview of a project that was never published', () => {
   it('is refused with what to do, only when Cloudflare says the Worker is not there', () => {
-    expect(unpublishedPreviewRefusal('preview', 404)).toContain('Publish main, then push this branch again.');
+    expect(unpublishedPreviewRefusal('preview', 404)).toContain('Push to main first, then push this branch again');
     expect(unpublishedPreviewRefusal('preview', 200)).toBeNull();
     // An answer that says nothing of the Worker decides nothing: the upload goes ahead.
     expect(unpublishedPreviewRefusal('preview', 500)).toBeNull();
@@ -296,7 +384,7 @@ describe('what a collaborator’s publish would add to a project', () => {
   });
 });
 
-describe('hasCloudflareConfig', () => {
+describe('hasCloudflareConfig & hasDeployableProjectFiles', () => {
   it('returns true only when a root cloudflare.config.{ts,mts,js,mjs} file is present', () => {
     expect(hasCloudflareConfig([{ path: 'cloudflare.config.ts' }])).toBe(true);
     expect(hasCloudflareConfig([{ path: 'README.md' }, { path: 'cloudflare.config.mts' }])).toBe(true);
@@ -306,5 +394,139 @@ describe('hasCloudflareConfig', () => {
     expect(hasCloudflareConfig([{ path: 'README.md' }, { path: 'main.py' }])).toBe(false);
     expect(hasCloudflareConfig([{ path: 'packages/web/cloudflare.config.ts' }])).toBe(false);
     expect(hasCloudflareConfig([])).toBe(false);
+  });
+
+  it('detects zero-config static sites, cloudchef.json, package.json, and cloudflare.config.*', () => {
+    expect(hasDeployableProjectFiles([{ path: 'index.html' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'cloudchef.json' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'package.json' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'cloudflare.config.ts' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'README.md' }, { path: 'main.py' }])).toBe(false);
+  });
+});
+
+describe('managed multi-tenant hosting isolation', () => {
+  const projectId = 'eb652428-92ce-498e-8457-37e871c36aea';
+  const prefix = projectResourcePrefix(projectId);
+
+  it('computes deterministic unique managed worker names and per-project resource prefixes', () => {
+    expect(prefix).toBe('p-eb65242892ce-');
+    expect(isProjectScopedResourceName(`${prefix}db`, projectId)).toBe(true);
+    expect(isProjectScopedResourceName('p-000000000000-db', projectId)).toBe(false);
+    expect(isProjectScopedResourceName('other-db', projectId)).toBe(false);
+
+    expect(managedWorkerName('My Cool App!', projectId)).toBe('cc-my-cool-app-eb652428');
+    expect(managedWorkerName('cloudchef-admin', projectId)).toBe('cc-app-eb652428');
+  });
+
+  it('refuses cross-project D1/KV/R2/Queue/Workflow/Worker/DO and account-wide bindings on managed hosting', () => {
+    const workerName = 'cc-app-eb652428';
+    const check = (
+      settings: Parameters<typeof deployTenantIsolationCheck>[0]['settings'],
+      resolvedNames?: { databases?: Record<string, string>; namespaces?: Record<string, string> },
+      live?: Parameters<typeof deployTenantIsolationCheck>[0]['liveSettings'],
+    ) =>
+      deployTenantIsolationCheck({
+        settings,
+        projectId,
+        workerName,
+        liveSettings: live ?? null,
+        databaseNames: new Map(Object.entries(resolvedNames?.databases ?? {})),
+        namespaceTitles: new Map(Object.entries(resolvedNames?.namespaces ?? {})),
+      });
+
+    // Allowed: project-scoped D1, KV, R2, Queue, self DO, self Workflow, plain/secret/assets.
+    expect(
+      check(
+        {
+          bindings: [
+            { type: 'd1', name: 'DB', id: 'db-own' },
+            { type: 'kv_namespace', name: 'KV', namespace_id: 'kv-own' },
+            { type: 'r2_bucket', name: 'FILES', bucket_name: `${prefix}files` },
+            { type: 'queue', name: 'Q', queue_name: `${prefix}jobs` },
+            { type: 'durable_object_namespace', name: 'ROOM', class_name: 'Room' },
+            { type: 'workflow', name: 'WF', workflow_name: `${prefix}flow`, class_name: 'Flow' },
+            { type: 'assets', name: 'ASSETS' },
+            { type: 'plain_text', name: 'MODE', text: 'prod' },
+          ],
+        },
+        { databases: { 'db-own': `${prefix}db` }, namespaces: { 'kv-own': `${prefix}kv` } },
+      ),
+    ).toBeNull();
+
+    // Refused: another tenant's D1, KV, R2, Queue, Service, DO, Workflow, tail consumer, or account-wide AI/email.
+    expect(
+      check({ bindings: [{ type: 'd1', name: 'DB', id: 'db-victim' }] }, { databases: { 'db-victim': 'victim-db' } }),
+    ).toEqual({ refusal: expect.stringContaining('databases must be owned by this project') });
+    expect(
+      check(
+        { bindings: [{ type: 'kv_namespace', name: 'KV', namespace_id: 'kv-victim' }] },
+        { namespaces: { 'kv-victim': 'victim-kv' } },
+      ),
+    ).toEqual({ refusal: expect.stringContaining('KV namespaces must be owned by this project') });
+    expect(check({ bindings: [{ type: 'r2_bucket', name: 'F', bucket_name: 'victim-bucket' }] })).toEqual({
+      refusal: expect.stringContaining('storage buckets must be owned by this project'),
+    });
+    expect(check({ bindings: [{ type: 'queue', name: 'Q', queue_name: 'victim-queue' }] })).toEqual({
+      refusal: expect.stringContaining('queues must be owned by this project'),
+    });
+    expect(check({ bindings: [{ type: 'service', name: 'SVC', service: 'other-worker' }] })).toEqual({
+      refusal: expect.stringContaining('binding another service is not allowed'),
+    });
+    expect(
+      check({
+        bindings: [{ type: 'durable_object_namespace', name: 'DO', class_name: 'X', script_name: 'other-worker' }],
+      }),
+    ).toEqual({ refusal: expect.stringContaining('Durable Object') });
+    expect(check({ bindings: [{ type: 'workflow', name: 'WF', workflow_name: 'other-wf', class_name: 'X' }] })).toEqual(
+      { refusal: expect.stringContaining('workflows must be owned by this project') },
+    );
+    expect(check({ bindings: [{ type: 'ai', name: 'AI' }] })).toEqual({
+      refusal: expect.stringContaining('not enabled on managed hosting'),
+    });
+    expect(check({ bindings: [{ type: 'send_email', name: 'MAIL' }] })).toEqual({
+      refusal: expect.stringContaining('not enabled on managed hosting'),
+    });
+    expect(check({ tail_consumers: [{ service: 'other-tail' }] })).toEqual({
+      refusal: expect.stringContaining('tailing to another service'),
+    });
+
+    // Grandfathered: an already-bound live Worker resource remains allowed exclusively for that project.
+    const live = { bindings: [{ type: 'd1', name: 'DB', id: 'legacy-db-id' }] };
+    expect(
+      check(
+        { bindings: [{ type: 'd1', name: 'DB', id: 'legacy-db-id' }] },
+        { databases: { 'legacy-db-id': 'legacy-db' } },
+        live,
+      ),
+    ).toBeNull();
+  });
+
+  it('restricts D1 SQL migrations/queries to project-scoped or grandfathered databases', () => {
+    const live = { bindings: [{ type: 'd1', name: 'DB', id: 'legacy-db' }] };
+    expect(
+      isDatabaseAllowedForProject({
+        databaseId: 'legacy-db',
+        databaseName: 'old-name',
+        projectId,
+        liveSettings: live,
+      }),
+    ).toBe(true);
+    expect(
+      isDatabaseAllowedForProject({
+        databaseId: 'new-own-db',
+        databaseName: `${prefix}db`,
+        projectId,
+        liveSettings: null,
+      }),
+    ).toBe(true);
+    expect(
+      isDatabaseAllowedForProject({
+        databaseId: 'victim-db',
+        databaseName: 'p-ffffffffffff-db',
+        projectId,
+        liveSettings: live,
+      }),
+    ).toBe(false);
   });
 });

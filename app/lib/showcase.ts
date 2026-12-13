@@ -26,8 +26,9 @@ export type PublicProjectView = {
   path: string;
   description: string | null;
   isPublic: boolean;
-  /** The live site's address when shipped via Cloudflare, or null for code-only / unshipped projects. */
+  /** The live site's address when shipped, or null for code-only / unshipped projects. */
   siteUrl: string | null;
+  siteFrameable?: boolean | null;
   owner: { username: string; name: string; image: string | null };
   /** Most recent activity (publish or creation time), in Unix ms. */
   updatedAt: number;

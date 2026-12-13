@@ -34,8 +34,8 @@ type OrganizationSummary = Membership & {
   members: OrganizationMember[] | null;
 };
 
-/** The space made for `userId`: the one their own Cloudflare sign-in connects. Null when they have none. */
-export async function findPersonalSpace(db: D1Database, userId: string): Promise<string | null> {
+/** The space made for `userId`. Null when they have none. */
+async function findPersonalSpace(db: D1Database, userId: string): Promise<string | null> {
   const row = await db
     .prepare('SELECT id FROM organizations WHERE personal_user_id = ?')
     .bind(userId)

@@ -43,8 +43,9 @@ const teamProjectsSchema = z.object({
       role: projectRoleSchema,
       /** The project's Artifacts repository; null until imported. */
       repo: z.nullable(z.string()),
-      /** The live site's address, once shipped to Cloudflare. */
+      /** The live site's address, once shipped. */
       siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
+      siteFrameable: z.nullish(z.boolean()),
       /** Open comment threads on this project. */
       openThreadCount: z.catch(z.optional(z.number()), undefined),
       /** When it was added to CloudChef. */

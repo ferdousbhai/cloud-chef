@@ -15,8 +15,8 @@ import {
   ProjectAccessError,
   reportMainPushed,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
-import { hasCloudflareConfig } from '../../app/lib/.server/cloudflare/project-build-plan';
 import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
+import { isCommitDeployable } from './projects';
 import type { ProjectBuilder } from './project-builder';
 
 export type AccountGitEnv = AccountRuntimeConnectionEnv & {
@@ -43,8 +43,8 @@ async function recordMainPush(
 }
 
 /**
- * A pushed branch auto-ships when the commit declares `cloudflare.config.*` at its root (`main` live, other branches
- * as previews). Commits without a Cloudflare config are stored cleanly as code with zero build noise.
+ * A pushed branch auto-ships when the commit is deployable (static site, web app, `cloudchef.json`, or legacy
+ * config: `main` live, other branches as previews). Code-only commits store cleanly with zero build noise.
  */
 async function publishPush(
   env: AccountGitEnv,
@@ -57,8 +57,7 @@ async function publishPush(
   if (!update.ref.startsWith('refs/heads/') || /^0{40}$/.test(update.newOid)) {
     return;
   }
-  const tree = await repositories.readTreeAt(repo, update.newOid).catch(() => null);
-  if (tree && !hasCloudflareConfig(tree.files)) {
+  if (!(await isCommitDeployable(repositories, repo, update.newOid))) {
     return;
   }
   await env.PROJECT_BUILDER.get(env.PROJECT_BUILDER.idFromName(orgProjectId))

@@ -48,7 +48,7 @@ describe('ShipAppDialog', () => {
     );
 
     const promptText = () => document.querySelector('[aria-label="AI prompt"]')?.textContent ?? '';
-    expect(promptText()).toContain('personalized project');
+    expect(promptText()).toContain('build a project');
 
     const saveButton = [...document.querySelectorAll('button')].find(
       (button) => button.textContent === 'Save a local folder',
@@ -69,7 +69,7 @@ describe('ShipAppDialog', () => {
     );
   });
 
-  it('offers a 1-click Connect Cloudflare upgrade when an invited collaborator clicks New project', async () => {
+  it('lets any signed-in user create their own project directly without any cloud account setup', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -78,9 +78,9 @@ describe('ShipAppDialog', () => {
           user: { id: 'u-sara', name: 'Sara', email: 'sara@example.com', image: null, username: 'sara' },
           context: {
             connectionId: 'conn-ferdous',
-            accountName: 'Ferdous',
+            accountName: 'CloudChef',
             orgId: 'org-ferdous',
-            orgName: "Ferdous's account",
+            orgName: "Ferdous's space",
             role: 'member',
             solo: false,
             personal: false,
@@ -88,9 +88,9 @@ describe('ShipAppDialog', () => {
           contexts: [
             {
               connectionId: 'conn-ferdous',
-              accountName: 'Ferdous',
+              accountName: 'CloudChef',
               orgId: 'org-ferdous',
-              orgName: "Ferdous's account",
+              orgName: "Ferdous's space",
               role: 'member',
               solo: false,
               personal: false,
@@ -102,10 +102,8 @@ describe('ShipAppDialog', () => {
     await refreshSession();
     await renderDialog();
 
-    expect(document.body.textContent).toContain('Create your own projects');
-    expect(document.body.textContent).toContain('Projects shared with you stay right where they are.');
-    expect([...document.querySelectorAll('button')].map((button) => button.textContent)).toContain(
-      'Connect Cloudflare',
-    );
+    expect(document.body.textContent).toContain('New project');
+    expect(document.body.textContent).toContain('With AI');
+    expect(document.body.textContent).not.toContain('Connect Cloudflare');
   });
 });

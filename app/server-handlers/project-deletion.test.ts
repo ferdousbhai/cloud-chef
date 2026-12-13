@@ -190,25 +190,6 @@ describe('deleting a project', () => {
     expect(exists()).toBe(true);
   });
 
-  it.each(['queues.write', 'vectorize.write', 'query-cache.write'])(
-    'asks a connection authorized before CloudChef asked for %s to reauthorize, and reads or deletes nothing',
-    async (scope) => {
-      const { admin, preview, remove, calls, exists } = await world({
-        scopes: CORE_CLOUDFLARE_OAUTH_SCOPES.filter((granted) => granted !== scope),
-      });
-      const code = z.object({ code: z.string() });
-
-      const previewed = await preview(admin.cookie);
-      expect(previewed.status).toBe(409);
-      expect(code.parse(await previewed.json()).code).toBe('cloudflare_reauthorization_required');
-      const answer = await remove(admin.cookie, 'Storefront');
-      expect(answer.status).toBe(409);
-      expect(code.parse(await answer.json()).code).toBe('cloudflare_reauthorization_required');
-      expect(calls).toEqual([]);
-      expect(exists()).toBe(true);
-    },
-  );
-
   it('is refused to a team member who doesn’t manage it, in the browser and from their runtime', async () => {
     const { sara, admin, preview, remove, calls, exists, runtime, env } = await world();
 

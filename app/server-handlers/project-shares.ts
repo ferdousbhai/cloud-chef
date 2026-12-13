@@ -3,7 +3,8 @@ import { publicOrigin } from '~/lib/.server/public-origin';
 import { hasSameOrigin, readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import { getAuthSession, setSessionContext } from '~/lib/.server/auth';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
-import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
+import { SENDER } from '~/lib/.server/email-sender';
+import { ensureManagedUserSpace } from '~/lib/.server/hosting';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { listSharedProjects, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
 import { shownName } from '~/lib/shown-name';
@@ -20,7 +21,6 @@ import {
   shareProject,
   PROJECT_INVITATION_TTL_MS,
 } from '~/lib/cloudflare/data/project-shares.server';
-import { SENDER } from './email-auth';
 import { nameForEmail } from './organizations';
 import { projectIdOfPath } from './projects';
 import { signedIn } from './signed-in';
@@ -215,15 +215,7 @@ export async function describeProjectInvitationAction({ request, env }: { reques
  * `POST /api/project-invitations/accept`: the person signed in takes the invitation, which needs the address it was
  * sent to, proven. Their session then works in the project's account, so the projects home shows it.
  */
-export async function acceptProjectInvitationAction({
-  request,
-  env,
-  prepareAccountRuntime = prepareAccountRuntimeInBackground,
-}: {
-  request: Request;
-  env: Env;
-  prepareAccountRuntime?: typeof prepareAccountRuntimeInBackground;
-}) {
+export async function acceptProjectInvitationAction({ request, env }: { request: Request; env: Env }) {
   if (!hasSameOrigin(request)) {
     return Response.json({ error: 'Invalid request origin.' }, { status: 403 });
   }
@@ -240,10 +232,10 @@ export async function acceptProjectInvitationAction({
       token: body.data.token,
       userId: session.user.id,
     });
+    await ensureManagedUserSpace(env.DB, env, session.user.id).catch(() => undefined);
     const connection = await findActiveCloudflareConnection(env.DB, connectionId);
-    if (connection) {
+    if (connection && !session.context) {
       await setSessionContext(env, request, connection.id);
-      await prepareAccountRuntime(env, connection);
     }
     return Response.json({ projectId, fullName, role }, { headers: NO_STORE });
   } catch (error) {

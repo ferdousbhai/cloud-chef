@@ -6,7 +6,6 @@ import { AppearanceCard } from '~/components/settings/AppearanceCard';
 import { LazyToaster } from '~/components/ui/LazyToaster';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
-import { CloudflareCard } from '~/components/settings/CloudflareCard.client';
 import { AccountDataCard } from '~/components/settings/AccountDataCard.client';
 import { CommandLineCard } from '~/components/settings/CommandLineCard.client';
 import { OrganizationsCard } from '~/components/settings/OrganizationsCard.client';
@@ -25,7 +24,6 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 const TAB_FOR_HASH = {
   account: 'account',
   profile: 'account',
-  cloudflare: 'account',
   'command-line': 'account',
   appearance: 'account',
   teams: 'teams',
@@ -44,7 +42,7 @@ function tabFromLocation(): Tab | null {
   return new URL(window.location.href).searchParams.has('github_message') ? 'teams' : null;
 }
 
-export function SettingsContent({ authorizationError }: { authorizationError?: string | null }) {
+export function SettingsContent() {
   const [tab, setTab] = useState<Tab>(() => tabFromLocation() ?? 'account');
   const routerHash = useRouterState({ select: (state) => state.location.hash });
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>());
@@ -144,7 +142,6 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
               'account',
               <>
                 <ProfileCard />
-                <CloudflareCard initialError={authorizationError} />
                 <CommandLineCard />
                 <AppearanceCard />
               </>,

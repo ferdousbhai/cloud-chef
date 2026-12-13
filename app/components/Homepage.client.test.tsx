@@ -52,34 +52,32 @@ async function renderHome(session: CloudflareAuthSession | null) {
   await vi.waitFor(() => {
     const text = document.body.textContent ?? '';
     if (session) {
-      expect(text).toContain('Get started');
+      expect(text).toContain('Start your first project');
     } else {
-      expect(text).toContain('Sign in to CloudChef');
+      expect(text).toContain('Continue with Google');
     }
   });
   return (document.body.textContent ?? '').replace(/\s+/g, ' ');
 }
 
 describe('Homepage', () => {
-  it('shows the sign-in card and 3-step overview (covering both own Cloudflare and shared projects) when signed out', async () => {
+  it('shows the visual landing hero, Google sign-in card, and 3-step overview when signed out', async () => {
     const text = await renderHome(null);
-    expect(text).toContain('Sign in to CloudChef');
+    expect(text).toContain('Your space for code & live apps.');
     expect(text).toContain('Continue with Google');
-    expect(text).toContain('no Cloudflare needed');
-    expect(text).toContain('Antigravity');
+    expect(text).toContain('Zero cloud setup');
+    expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
-    expect(text).not.toContain('My apps');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 
-  it('shows both shared-project and own-Cloudflare onboarding paths when signed in with no projects yet', async () => {
+  it('shows first-project AI onboarding when signed in with no projects yet', async () => {
     const text = await renderHome(signedInSession);
-    expect(text).toContain('Get started');
-    expect(text).toContain('Work on a shared project');
-    expect(text).toContain('No Cloudflare account needed');
-    expect(text).toContain('Build your own projects');
-    expect(text).toContain('Connect Cloudflare');
-    expect(text).not.toContain('Sign in to CloudChef');
+    expect(text).toContain('Start your first project');
+    expect(text).toContain('Build something new');
+    expect(text).toContain('Save a local folder');
+    expect(text).toContain('Download Antigravity');
+    expect(text).not.toContain('Connect Cloudflare');
     expect(document.querySelector('[role="tablist"]')).toBeNull();
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });

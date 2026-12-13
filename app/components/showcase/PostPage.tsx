@@ -8,6 +8,7 @@ import {
   DesktopIcon,
   DotsHorizontalIcon,
   ExternalLinkIcon,
+  EyeOpenIcon,
   GearIcon,
   LockClosedIcon,
   RocketIcon,
@@ -23,6 +24,7 @@ import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
 import { CommentForm, ThreadList, useThreads } from './Comments';
 import { useCopyFromPost } from './CopyFromPost';
+import { InteractiveLivePreview } from './ProjectPreview';
 import { PersonLink, PostLink } from './ShowcaseLinks';
 import { ShowcaseNotice } from './ShowcaseShell';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
@@ -46,7 +48,7 @@ const getProjectCodeTab = createClientOnlyFn(() => LazyProjectCodeTab);
 const getProjectDeploysTab = createClientOnlyFn(() => LazyProjectDeploysTab);
 const getProjectSettingsTab = createClientOnlyFn(() => LazyProjectSettingsTab);
 
-type ProjectTab = 'code' | 'shipping' | 'comments' | 'settings';
+type ProjectTab = 'preview' | 'code' | 'shipping' | 'comments' | 'settings';
 
 type ProjectPagePermissions = {
   canManage?: boolean;
@@ -54,11 +56,12 @@ type ProjectPagePermissions = {
 };
 
 /**
- * Unified code-first project page at `/<owner>/<slug>`:
- * - Code (default): file tree, rendered README/Markdown, branch switcher, save history with diffs, ZIP download.
- * - Shipping: live & preview Cloudflare ships, Safety & Health, logs, 1-click rollback, or calm code-only notice.
- * - Comments: numbered threads of comments, replies, and 1-click AI fix prompts (works on every project).
- * - Settings (owner/admin only): description, rename, public/private toggle, secrets, custom domains, sharing, delete.
+ * Visual-first project page at `/<owner>/<slug>`:
+ * - Preview (default when live): interactive live app stage with Desktop/Mobile switcher + Open button.
+ * - Code (default when code-only): file tree, rendered README, branch switcher, commit diffs, ZIP download.
+ * - Live / Shipping: deployment history, health & safety checks, logs, 1-click version rollback.
+ * - Comments: numbered comment threads & 1-click AI fix prompts.
+ * - Settings (owner only): description, rename, public/private toggle, environment secrets, domains, sharing, delete.
  */
 export function PostPage({
   project,
@@ -74,11 +77,17 @@ export function PostPage({
   );
 }
 
-function readInitialTab(): ProjectTab {
+function readInitialTab(hasLiveSite: boolean): ProjectTab {
   if (!('window' in globalThis)) {
-    return 'code';
+    return hasLiveSite ? 'preview' : 'code';
   }
   const param = new URLSearchParams(window.location.search).get('tab');
+  if (param === 'preview' && hasLiveSite) {
+    return 'preview';
+  }
+  if (param === 'code') {
+    return 'code';
+  }
   if (param === 'shipping' || param === 'versions' || param === 'deploys') {
     return 'shipping';
   }
@@ -88,7 +97,7 @@ function readInitialTab(): ProjectTab {
   if (param === 'settings') {
     return 'settings';
   }
-  return 'code';
+  return hasLiveSite ? 'preview' : 'code';
 }
 
 function ProjectPageContent({
@@ -102,7 +111,8 @@ function ProjectPageContent({
   const [project, setProject] = useState<PublicProjectView>(initialProject);
   const [canManageFromAddress, setCanManageFromAddress] = useState(initialPermissions?.canManage === true);
   const [canEditFromAddress, setCanEditFromAddress] = useState(initialPermissions?.canEdit === true);
-  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab());
+  const hasLiveSite = Boolean(project.siteUrl);
+  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(hasLiveSite));
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -131,13 +141,15 @@ function ProjectPageContent({
 
   const canManage = manages(project.id) || canManageFromAddress;
   const canEdit = canManage || edits(project.id) || canEditFromAddress;
-  const effectiveTab: ProjectTab = tab === 'settings' && !canManage ? 'code' : tab;
+  const defaultTab: ProjectTab = hasLiveSite ? 'preview' : 'code';
+  const effectiveTab: ProjectTab =
+    tab === 'settings' && !canManage ? defaultTab : tab === 'preview' && !hasLiveSite ? 'code' : tab;
 
   const selectTab = (next: ProjectTab) => {
     setTab(next);
     if ('window' in globalThis) {
       const url = new URL(window.location.href);
-      if (next === 'code') {
+      if (next === defaultTab) {
         url.searchParams.delete('tab');
       } else {
         url.searchParams.set('tab', next);
@@ -167,19 +179,19 @@ function ProjectPageContent({
 
   return (
     <main className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 sm:px-6 sm:pt-6">
-      <header className="mb-4 grid gap-3">
+      <header className="mb-5 grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <PersonLink username={owner} className="shrink-0" label={`${project.owner.name}’s profile`}>
-              <Avatar name={project.owner.name} image={project.owner.image} size={34} />
+              <Avatar name={project.owner.name} image={project.owner.image} size={40} />
             </PersonLink>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 text-base leading-tight">
                 <PersonLink username={owner} className="font-medium text-content-secondary hover:underline">
-                  {owner}
+                  @{owner}
                 </PersonLink>
                 <span className="text-content-tertiary">/</span>
-                <h1 className="truncate font-semibold text-content-primary">{project.name}</h1>
+                <h1 className="truncate font-display text-lg font-bold text-content-primary">{project.name}</h1>
                 {!project.isPublic ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
                     <LockClosedIcon className="size-3" aria-hidden />
@@ -191,13 +203,24 @@ function ProjectPageContent({
                 <p className="mt-0.5 text-xs text-content-tertiary">
                   Remixed from{' '}
                   <PostLink path={project.remixedFrom.path} className="text-content-link hover:underline">
-                    {project.remixedFrom.username}/{project.remixedFrom.title}
+                    @{project.remixedFrom.username}/{project.remixedFrom.title}
                   </PostLink>
                 </p>
               ) : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {project.siteUrl ? (
+              <a
+                href={project.siteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-medium text-white no-underline hover:bg-emerald-500"
+              >
+                Open live
+                <ExternalLinkIcon className="size-3.5" aria-hidden />
+              </a>
+            ) : null}
             <Button size="xs" variant="primary" icon={<DesktopIcon />} onClick={() => setShowOpenAi(true)}>
               Open with AI
             </Button>
@@ -205,17 +228,6 @@ function ProjectPageContent({
               <Button size="xs" variant="neutral" icon={<CopyIcon />} onClick={copy.start}>
                 Remix
               </Button>
-            ) : null}
-            {project.siteUrl ? (
-              <a
-                href={project.siteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 text-xs font-medium text-content-primary no-underline hover:bg-bolt-elements-background-depth-2"
-              >
-                Open live site
-                <ExternalLinkIcon className="size-3.5" aria-hidden />
-              </a>
             ) : null}
             <Button
               size="xs"
@@ -244,28 +256,34 @@ function ProjectPageContent({
           </div>
         </div>
         {project.description ? (
-          <p className="max-w-3xl text-sm text-content-secondary wrap-anywhere">{project.description}</p>
+          <p className="max-w-3xl text-sm leading-relaxed text-content-secondary wrap-anywhere">
+            {project.description}
+          </p>
         ) : null}
       </header>
 
-      <nav
-        role="tablist"
-        aria-label="Project sections"
-        className="mb-5 flex items-center gap-1 overflow-x-auto border-b border-bolt-elements-borderColor"
-      >
-        <TabButton
+      <nav role="tablist" aria-label="Project sections" className="mb-5 flex items-center gap-1.5 overflow-x-auto pb-1">
+        {hasLiveSite ? (
+          <TabPill
+            active={effectiveTab === 'preview'}
+            icon={<EyeOpenIcon className="size-3.5" aria-hidden />}
+            label="Preview"
+            onClick={() => selectTab('preview')}
+          />
+        ) : null}
+        <TabPill
           active={effectiveTab === 'code'}
           icon={<CodeIcon className="size-3.5" aria-hidden />}
           label="Code"
           onClick={() => selectTab('code')}
         />
-        <TabButton
+        <TabPill
           active={effectiveTab === 'shipping'}
           icon={<RocketIcon className="size-3.5" aria-hidden />}
           label="Shipping"
           onClick={() => selectTab('shipping')}
         />
-        <TabButton
+        <TabPill
           active={effectiveTab === 'comments'}
           icon={<ChatBubbleIcon className="size-3.5" aria-hidden />}
           label="Comments"
@@ -273,7 +291,7 @@ function ProjectPageContent({
           onClick={() => selectTab('comments')}
         />
         {canManage ? (
-          <TabButton
+          <TabPill
             active={effectiveTab === 'settings'}
             icon={<GearIcon className="size-3.5" aria-hidden />}
             label="Settings"
@@ -281,6 +299,10 @@ function ProjectPageContent({
           />
         ) : null}
       </nav>
+
+      {effectiveTab === 'preview' && project.siteUrl ? (
+        <InteractiveLivePreview name={project.name} siteUrl={project.siteUrl} siteFrameable={project.siteFrameable} />
+      ) : null}
 
       {effectiveTab === 'code' ? (
         ProjectCodeTab ? (
@@ -404,7 +426,7 @@ function ProjectCommentsTab({
   );
 }
 
-function TabButton({
+function TabPill({
   active,
   icon,
   label,
@@ -424,16 +446,23 @@ function TabButton({
       aria-selected={active}
       onClick={onClick}
       className={classNames(
-        '-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
         active
-          ? 'border-content-primary text-content-primary'
-          : 'border-transparent text-content-secondary hover:border-bolt-elements-borderColor hover:text-content-primary',
+          ? 'bg-content-primary text-bolt-elements-background-depth-1'
+          : 'bg-bolt-elements-background-depth-2/70 text-content-secondary hover:bg-bolt-elements-background-depth-2 hover:text-content-primary',
       )}
     >
       {icon}
       <span>{label}</span>
       {count !== undefined ? (
-        <span className="rounded-full bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-[11px] tabular-nums text-content-secondary">
+        <span
+          className={classNames(
+            'rounded-full px-1.5 py-0.5 text-[11px] tabular-nums',
+            active
+              ? 'bg-bolt-elements-background-depth-1/20 text-bolt-elements-background-depth-1'
+              : 'bg-bolt-elements-background-depth-1 text-content-secondary',
+          )}
+        >
           {count}
         </span>
       ) : null}

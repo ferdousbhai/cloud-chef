@@ -4,7 +4,6 @@ import trustStyles from '~/styles/trust.css?url';
 const CLOUDCHEF_REPOSITORY_URL = 'https://github.com/ferdousbhai/cloud-chef';
 export const CLOUDCHEF_SUPPORT_URL = `${CLOUDCHEF_REPOSITORY_URL}/issues/new?template=support_request.yml`;
 export const CLOUDCHEF_SECURITY_URL = `${CLOUDCHEF_REPOSITORY_URL}/security/advisories/new`;
-export const CLOUDFLARE_SUPPORT_URL = 'https://developers.cloudflare.com/support/contacting-cloudflare-support/';
 // Support and Security both open their escalation table with this row. One definition, so the two
 // pages cannot answer "who do I call" differently.
 export const TRUST_EMERGENCY_PAIR = { term: 'Immediate danger', detail: 'Local emergency services' } as const;
@@ -14,9 +13,9 @@ export const CLOUDCHEF_OPERATOR = {
   correspondenceAddress: '131 Continental Dr, Suite 305, Newark, Delaware 19713, United States',
 } as const;
 
-export const TRUST_DOCUMENT_VERSION = '1.22 public beta';
-export const TRUST_DOCUMENT_EFFECTIVE_ISO_DATE = '2026-11-26';
-export const TRUST_DOCUMENT_EFFECTIVE_DATE = 'November 26, 2026';
+export const TRUST_DOCUMENT_VERSION = '2.0 public beta';
+export const TRUST_DOCUMENT_EFFECTIVE_ISO_DATE = '2026-12-13';
+export const TRUST_DOCUMENT_EFFECTIVE_DATE = 'December 13, 2026';
 // A response target is data. The sentence this replaced recited both channels' numbers on both
 // pages, next to each page's own restatement of its own number, so the same fact was on screen
 // three times. Each page now renders its own rows and shares only the caveat.
@@ -42,7 +41,7 @@ export function createPublicBetaTrustPageHead(options: { title: string; descript
   const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v5.png',
-    imageAlt: 'CloudChef — build personalized projects, store code, and ship on your own Cloudflare',
+    imageAlt: 'CloudChef — your visual home for code and live apps',
   });
   return {
     ...head,

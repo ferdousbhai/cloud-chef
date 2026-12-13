@@ -2,7 +2,6 @@ import { ExclamationTriangleIcon, ReloadIcon } from '~/components/ui/inline-icon
 import { Button } from '@ui/Button';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
-import { CloudflareReauthorizePrompt, needsCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 
 interface ErrorDisplayProps {
   error: Error | unknown;
@@ -13,14 +12,6 @@ export function ErrorDisplay({ error, resetErrorBoundary }: ErrorDisplayProps) {
   const isError = error instanceof Error;
   const message = isError ? error.message : String(error);
   const reset = resetErrorBoundary ?? (() => window.location.reload());
-
-  if (isError && needsCloudflareReauthorization(error)) {
-    return (
-      <main className="app-page-shell flex min-h-svh items-center justify-center px-4 py-6">
-        <CloudflareReauthorizePrompt className="w-full max-w-md" />
-      </main>
-    );
-  }
 
   return (
     <main className="app-page-shell flex min-h-svh items-center px-4 py-6" role="alert" aria-live="assertive">

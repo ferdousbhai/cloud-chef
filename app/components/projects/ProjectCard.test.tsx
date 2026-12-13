@@ -24,19 +24,31 @@ function published(deploy: CardDeploy, siteUrl: string | null = null) {
 const noop = () => undefined;
 
 describe('a project card', () => {
-  it('shows the live host and Live site link when shipped, and never frames the site', () => {
+  it('shows the live preview tile, live host, and Live link when shipped, and respects siteFrameable=false', () => {
     const markup = card({ description: 'An editorial archive' });
     expect(markup).toContain('theforbiddenfeminine.com');
     expect(markup).toContain('An editorial archive');
-    expect(markup).toContain('Live site');
-    expect(markup).not.toContain('<iframe');
-    expect(markup).not.toContain('<img');
+    expect(markup).toContain('Open site: ff');
+    expect(markup).toContain('<iframe');
+
+    const unframeable = renderToStaticMarkup(
+      <ProjectCard
+        title="ff"
+        updatedAt={null}
+        siteUrl="https://theforbiddenfeminine.com/"
+        siteFrameable={false}
+        primary={null}
+        menuItems={null}
+      />,
+    );
+    expect(unframeable).not.toContain('<iframe');
+    expect(unframeable).toContain('theforbiddenfeminine.com');
   });
 
   it('shows a calm Code badge for code-only projects with no live site', () => {
     const markup = card({ siteUrl: null });
-    expect(markup).toContain('>Code<');
-    expect(markup).not.toContain('Live site');
+    expect(markup).toContain('Code');
+    expect(markup).not.toContain('Open site:');
     expect(markup).not.toContain('Not published yet');
   });
 
@@ -53,7 +65,7 @@ describe('a project card', () => {
           menuItems={null}
         />,
       );
-    expect(markup('Sara')).toMatch(/Updated <time[^>]*>2 hours ago<\/time> by Sara/);
+    expect(markup('Sara')).toMatch(/<time[^>]*>2 hours ago<\/time> by Sara/);
     expect(markup(null)).not.toContain(' by ');
   });
 });
@@ -65,8 +77,8 @@ describe('a project card for a project CloudChef ships', () => {
     expect(markup).toContain('animate-spin');
   });
 
-  it('says what a ship is doing and for how long, and that one not started yet is waiting', () => {
-    expect(published({ state: 'queued', reason: null })).toContain('Waiting to start…');
+  it('says what a ship is doing and for how long, and that one not started yet is queued', () => {
+    expect(published({ state: 'queued', reason: null })).toContain('Queued…');
     const building = published({
       state: 'building',
       reason: null,
@@ -76,19 +88,19 @@ describe('a project card for a project CloudChef ships', () => {
     expect(building).toContain('Installing packages…');
     expect(building).toMatch(/1:2[34]/);
     expect(published({ state: 'deploying', reason: null, step: 'publishing' }, 'https://shop.example.com')).toContain(
-      'Shipping to Cloudflare…',
+      'Going live…',
     );
   });
 
-  it('keeps the Live site button available while a new version ships', () => {
+  it('keeps the Live button available while a new version ships', () => {
     const markup = published({ state: 'building', reason: null }, 'https://shop.example.com');
     expect(markup).toContain('Shipping…');
-    expect(markup).toContain('Live site');
+    expect(markup).toContain('Open site: Shop');
   });
 
   it('shows the live site cleanly once shipped', () => {
     const markup = published({ state: 'succeeded', reason: null }, 'https://shop.example.com');
-    expect(markup).toContain('Live site');
+    expect(markup).toContain('Open site: Shop');
     expect(markup).toContain('shop.example.com');
     expect(markup).not.toMatch(/Shipping…|Didn&#x27;t ship/);
   });

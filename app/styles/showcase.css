@@ -1,5 +1,5 @@
 @layer components {
-  /* Public profile and project pages: quiet borders and surfaces so code, READMEs, and shipping stay readable. */
+  /* Visual-first profile and project studio surfaces. */
 
   .showcase-page {
     --showcase-surface: var(--cc-background-secondary);
@@ -14,9 +14,27 @@
     box-shadow: 0 0 0 1px var(--cc-border-transparent);
   }
 
+  .showcase-avatar-ring {
+    background: linear-gradient(135deg, #f43f5e, #f97316, #a855f7);
+    padding: 2.5px;
+    border-radius: 9999px;
+  }
+
   .showcase-card {
     background: var(--showcase-surface);
     border: 1px solid var(--showcase-rule);
-    border-radius: var(--cc-radius-lg);
+    border-radius: 1rem;
+  }
+
+  .visual-project-card {
+    transition:
+      transform 160ms var(--cc-ease),
+      box-shadow 160ms var(--cc-ease),
+      border-color 160ms var(--cc-ease);
+  }
+
+  .visual-project-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.35);
   }
 }

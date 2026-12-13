@@ -168,7 +168,7 @@ export function AccountDataCard() {
     <SettingsCard
       id="your-data"
       title="Your data"
-      description="Projects and deployed apps live in the Cloudflare account you build in."
+      description="Download your account record or permanently erase your CloudChef account."
     >
       {switchedAccount && session ? (
         <p className="mt-3 text-sm text-bolt-elements-icon-error" role="alert">
@@ -198,14 +198,12 @@ export function AccountDataCard() {
           <details className="text-xs text-content-secondary">
             <summary className="cursor-pointer text-content-secondary">What’s included?</summary>
             <p className="mt-1">
-              Your profile and email, Cloudflare connection and access timestamps, organizations and project roles,
-              GitHub connections, public posts and profile data, move requests, sign-in links, and session records.
-              Secrets and tokens are excluded.
+              Your profile and email, project metadata and collaborator roles, GitHub import connections, comments, and
+              session records. Secrets and tokens are excluded.
             </p>
             <p className="mt-2">
-              Project code, git history, build logs, and deployed Cloudflare resources are not included; they live in
-              your Cloudflare account. Clone a project or use <strong>Download ZIP</strong> for source code, and
-              Cloudflare’s dashboard for the rest.
+              Project source code and git history can be downloaded anytime via <strong>Download ZIP</strong> or{' '}
+              <code>git clone</code>.
             </p>
           </details>
           {exportPhase === 'reauthenticate' ? (
@@ -261,7 +259,9 @@ export function AccountDataCard() {
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-52">
             <h3 className="text-sm font-medium text-content-primary">Delete your CloudChef account</h3>
-            <p className="text-xs text-content-tertiary">Can&apos;t be undone. Your Cloudflare resources stay.</p>
+            <p className="text-xs text-content-tertiary">
+              Permanently removes your account profile, sessions, and projects metadata.
+            </p>
           </div>
           <Button size="sm" variant="danger" onClick={() => setPhase('confirming')}>
             Delete account data
@@ -329,19 +329,17 @@ export function AccountDataCard() {
         <Modal title="Delete your CloudChef account data?" onClose={phase === 'deleting' ? undefined : cancelDeletion}>
           <div className="grid gap-3 text-sm text-content-secondary">
             <p>
-              Permanently erases your CloudChef account record and sessions, and asks Cloudflare to revoke CloudChef’s
-              access, unless others still build in that Cloudflare account with it: then the access and its stored
-              credentials are kept for them. Signing in again creates an empty account.
+              Permanently erases your CloudChef account record, profile, and sign-in sessions. Signing in again creates
+              a fresh account.
             </p>
             <ul className="grid list-disc gap-1.5 pl-5">
               <li>
-                <strong className="text-content-primary">Your Cloudflare resources remain live and billable.</strong> To
-                remove apps in your own account, delete their projects first. Afterwards CloudChef can&apos;t clean them
-                up for you.
+                <strong className="text-content-primary">Delete any live projects you want taken down first.</strong>{' '}
+                Once your account is erased, CloudChef can&apos;t manage those deployments for you.
               </li>
               <li>
-                You lose access to shared projects in other Cloudflare accounts; apps you deployed there stay with their
-                admins. If you&apos;re an account&apos;s only admin, make someone else an admin first.
+                You lose access to shared projects; apps you contributed to stay with their owners. If you&apos;re a
+                space&apos;s only admin, make someone else an admin first.
               </li>
               <li>Browser data is not cleared.</li>
             </ul>
@@ -353,8 +351,8 @@ export function AccountDataCard() {
                 onChange={(event) => setAcknowledged(event.target.checked)}
               />
               <span>
-                I understand this is irreversible, and that apps and resources deployed to Cloudflare are retained: in
-                my own account they remain my responsibility, and in someone else&apos;s account its admins&apos;.
+                I understand this is irreversible, and that any live projects I did not delete first are no longer
+                managed under my account.
               </span>
             </label>
             <label className="grid gap-1">

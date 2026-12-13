@@ -291,8 +291,10 @@ export function ProjectSettingsTab({
 
       <section className="showcase-card flex flex-wrap items-center justify-between gap-3 border-red-500/30 p-5">
         <div className="grid gap-0.5">
-          <h2 className="text-sm font-semibold text-content-error">Delete app</h2>
-          <p className="text-xs text-content-secondary">Removes this app, its code, and its Cloudflare resources.</p>
+          <h2 className="text-sm font-semibold text-content-error">Delete project</h2>
+          <p className="text-xs text-content-secondary">
+            Permanently removes this project, its code, and its live deployment.
+          </p>
         </div>
         <Button size="xs" variant="danger" icon={<TrashIcon />} onClick={() => setShowDelete(true)}>
           Delete
@@ -532,7 +534,11 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     <section className="showcase-card grid gap-3 p-5">
       <div className="grid gap-0.5">
         <h2 className="text-sm font-semibold text-content-primary">Custom domains</h2>
-        <p className="text-xs text-content-secondary">Connect a domain from your Cloudflare account.</p>
+        <p className="text-xs text-content-secondary">
+          {data?.zones.length
+            ? 'Attach a custom domain to this project.'
+            : 'Every live project gets its own CloudChef URL automatically.'}
+        </p>
       </div>
       {error ? (
         <p role="alert" className="text-xs text-bolt-elements-icon-error">
@@ -543,7 +549,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
           <Spinner /> Loading domains…
         </p>
       ) : !data.workerName ? (
-        <p className="text-xs text-content-secondary">Publish this app once before adding a custom domain.</p>
+        <p className="text-xs text-content-secondary">Ship this project live once to manage domains.</p>
       ) : (
         <>
           {data.domains.length > 0 ? (
@@ -571,27 +577,37 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-content-tertiary">No custom domains yet.</p>
-          )}
-          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void submit(e)}>
-            <TextInput
-              aria-label="Custom domain"
-              placeholder={data.zones[0] ? `app.${data.zones[0].name}` : 'app.example.com'}
-              value={hostname}
-              disabled={adding}
-              spellCheck={false}
-              autoComplete="off"
-              className="max-w-xs font-mono text-xs"
-              onChange={(event) => setHostname(event.target.value)}
-            />
-            <Button type="submit" size="xs" variant="neutral" disabled={adding || !hostname.trim()} loading={adding}>
-              Add
-            </Button>
-          </form>
-          {data.zones.length > 0 ? (
             <p className="text-xs text-content-tertiary">
-              Available domains: {data.zones.map((zone) => zone.name).join(', ')}
+              {data.zones.length > 0 ? 'No custom domains yet.' : 'Custom domain verification is coming soon.'}
             </p>
+          )}
+          {data.zones.length > 0 ? (
+            <>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void submit(e)}>
+                <TextInput
+                  aria-label="Custom domain"
+                  placeholder={`app.${data.zones[0]!.name}`}
+                  value={hostname}
+                  disabled={adding}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="max-w-xs font-mono text-xs"
+                  onChange={(event) => setHostname(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  size="xs"
+                  variant="neutral"
+                  disabled={adding || !hostname.trim()}
+                  loading={adding}
+                >
+                  Add
+                </Button>
+              </form>
+              <p className="text-xs text-content-tertiary">
+                Available domains: {data.zones.map((zone) => zone.name).join(', ')}
+              </p>
+            </>
           ) : null}
           {formError ? (
             <p role="alert" className="text-xs text-bolt-elements-icon-error">

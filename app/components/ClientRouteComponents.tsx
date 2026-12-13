@@ -45,7 +45,7 @@ const getClientReports = createClientOnlyFn(() => LazyReports);
 
 export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
 
-export const ClientSettingsContent = createClientComponent<{ authorizationError?: string | null }>(
+export const ClientSettingsContent = createClientComponent<EmptyProps>(
   getClientSettingsContent,
   <Loading message="Loading settings…" />,
 );

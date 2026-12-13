@@ -272,6 +272,52 @@ describe('project operations (secrets, domains, logs, threads, shares)', () => {
     expect(fake.domains.map((d) => d.hostname)).toEqual(['app.example.com', 'shop.example.com']);
   });
 
+  it('never exposes operator DNS zones to non-operator users on managed hosting, while allowing operators', async () => {
+    const { env, database, admin, browser, browserGet } = await setup();
+    const fake = makeFakeApi();
+    database.exec(`
+      INSERT INTO platform_hosting_backends (id, provider, account_id, host_connection_id, is_default, created_at, updated_at)
+        VALUES ('cloudflare-default', 'cloudflare', 'account-team', 'team-connection', 1, 1, 1);
+    `);
+
+    const operatorId = '4128ec6e-8d8b-4c8a-8f93-ea2973525d00';
+    const managedEnv: Env = { ...env, OPERATOR_USER_IDS: operatorId };
+
+    // Non-operator sees zero platform zones and cannot attach a domain in an operator zone.
+    const listedNonOp = await projectDomainsAction({
+      request: browserGet(admin.cookie, `/api/projects/${SITE}/domains`),
+      env: managedEnv,
+      openAccount: fake.openAccount,
+    });
+    expect(listedNonOp.status).toBe(200);
+    expect(await listedNonOp.json()).toMatchObject({ zones: [] });
+
+    const blockedAdd = await projectDomainsAddAction({
+      request: browser(admin.cookie, `/api/projects/${SITE}/domains/add`, { hostname: 'hijack.example.com' }),
+      env: managedEnv,
+      openAccount: fake.openAccount,
+    });
+    expect(blockedAdd.status).toBe(403);
+
+    // Operator still sees and can attach their own zones.
+    database.exec(`
+      INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt)
+        VALUES ('${operatorId}', 'Operator', 'op@cloudchef.build', 1, 1, 1);
+      INSERT INTO organization_members (org_id, user_id, role, joined_at)
+        VALUES ('${ORG}', '${operatorId}', 'admin', 1);
+    `);
+    const operatorToken = (await createCommandLineToken(env.DB, operatorId, 'op-cli')).token;
+    const listedOp = await commandLineDomainsListAction({
+      request: new Request(`https://cloudchef.build/api/command-line/domains?project=${SITE}`, {
+        headers: { authorization: `Bearer ${operatorToken}` },
+      }),
+      env: managedEnv,
+      openAccount: fake.openAccount,
+    });
+    expect(listedOp.status).toBe(200);
+    expect(await listedOp.json()).toMatchObject({ zones: [{ id: 'zone-1', name: 'example.com' }] });
+  });
+
   it('queries Worker runtime logs with duration and level filters', async () => {
     const { env, adminToken } = await setup();
     const fake = makeFakeApi();

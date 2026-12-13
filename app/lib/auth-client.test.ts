@@ -3,13 +3,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  authClient,
-  createCloudflareReturnURL,
-  refreshSession,
-  retrySession,
-  signInWithCloudflare,
-} from './auth-client';
+import { authClient, createSameOriginReturnURL, refreshSession, retrySession, signInWithGoogle } from './auth-client';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -18,46 +12,46 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-describe('Cloudflare authorization start', () => {
-  test('surfaces the server error when authorization cannot start', async () => {
+describe('Google sign-in start', () => {
+  test('surfaces the server error when sign-in cannot start', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(Response.json({ error: 'Cloudflare authorization is unavailable.' }, { status: 503 })),
+      vi.fn().mockResolvedValue(Response.json({ error: 'Google sign-in is unavailable.' }, { status: 503 })),
     );
 
-    await expect(signInWithCloudflare('http://localhost/')).rejects.toThrow('Cloudflare authorization is unavailable.');
+    await expect(signInWithGoogle('http://localhost/')).rejects.toThrow('Google sign-in is unavailable.');
   });
 });
 
-describe('Cloudflare return URL', () => {
+describe('Same-origin return URL', () => {
   test('returns OAuth directly to the same-origin destination', () => {
     expect(
-      createCloudflareReturnURL('https://cloudchef.build/ada/shop?tab=deploys#top', 'https://cloudchef.build'),
+      createSameOriginReturnURL('https://cloudchef.build/ada/shop?tab=deploys#top', 'https://cloudchef.build'),
     ).toBe('https://cloudchef.build/ada/shop?tab=deploys#top');
   });
 
   test('rejects external and protocol-relative continuations', () => {
-    expect(createCloudflareReturnURL('https://attacker.example/path', 'https://cloudchef.build')).toBe(
+    expect(createSameOriginReturnURL('https://attacker.example/path', 'https://cloudchef.build')).toBe(
       'https://cloudchef.build/',
     );
-    expect(createCloudflareReturnURL('https://cloudchef.build//attacker.example', 'https://cloudchef.build')).toBe(
+    expect(createSameOriginReturnURL('https://cloudchef.build//attacker.example', 'https://cloudchef.build')).toBe(
       'https://cloudchef.build/',
     );
   });
 
-  test('resumes the original destination after a failed authorization', () => {
+  test('resumes the original destination after a failed sign-in', () => {
     expect(
-      createCloudflareReturnURL(
-        'https://cloudchef.build/settings?continue=%2Fada%2Fshop&cloudflare_authorization=failed#cloudflare',
+      createSameOriginReturnURL(
+        'https://cloudchef.build/sign-in?continue=%2Fada%2Fshop&google_sign_in=failed',
         'https://cloudchef.build',
       ),
     ).toBe('https://cloudchef.build/ada/shop');
     expect(
-      createCloudflareReturnURL(
-        'https://cloudchef.build/settings?continue=%2F%5Cattacker.example&cloudflare_authorization=failed',
+      createSameOriginReturnURL(
+        'https://cloudchef.build/sign-in?continue=%2F%5Cattacker.example&google_sign_in=failed',
         'https://cloudchef.build',
       ),
-    ).toBe('https://cloudchef.build/settings');
+    ).toBe('https://cloudchef.build/sign-in');
   });
 });
 

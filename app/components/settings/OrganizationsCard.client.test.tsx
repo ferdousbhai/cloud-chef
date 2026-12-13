@@ -108,7 +108,7 @@ async function render(element: ReactElement) {
 const text = () => document.body.textContent ?? '';
 
 describe('the people on a person’s projects, in Settings', () => {
-  it('names no account: their own shows its people and Cloudflare, another’s shows whose projects they are on', async () => {
+  it('names no internal hosting account: their own shows its people, another’s shows whose projects they are on', async () => {
     solo = true;
     organizations = [ownSpace([]), { ...studio, owner: { name: 'Ada', image: null }, projects: [shop] }];
     await render(<OrganizationsCard />);
@@ -118,7 +118,7 @@ describe('the people on a person’s projects, in Settings', () => {
     expect(text()).not.toContain('Sam’s space');
     expect(text()).not.toContain('Studio');
     expect(text()).toContain('Shared Shop with you');
-    expect(text()).toContain('CloudflareSam’s account');
+    expect(text()).not.toContain('Cloudflare');
     expect(text()).not.toContain('team');
   });
 
@@ -128,8 +128,7 @@ describe('the people on a person’s projects, in Settings', () => {
     await render(<OrganizationsCard />);
 
     await vi.waitFor(() => expect(text()).toContain('Nobody else yet.'));
-    // A Cloudflare account named after an address is only said to be connected.
-    expect(text()).toContain('CloudflareConnected');
+    expect(text()).not.toContain('Cloudflare');
     expect(text().toLowerCase()).not.toContain('sam@example.com');
     expect(text()).toContain('share it with them from its menu');
     expect(document.querySelector('ul')).toBeNull();

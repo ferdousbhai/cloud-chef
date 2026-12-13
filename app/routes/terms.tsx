@@ -6,195 +6,56 @@ export const Route = createFileRoute('/terms')({
   head: () =>
     createPublicBetaTrustPageHead({
       title: 'Terms | CloudChef',
-      description: 'Public-beta terms for using CloudChef and customer-controlled Cloudflare resources.',
+      description: 'Public-beta terms for using CloudChef.',
       path: '/terms',
     }),
   component: TermsPage,
 });
 
-// Operative wording is untouched here. Only the presentation changed: the clause series that state
-// eligibility, billable charges, prohibited uses, and publisher responsibilities are rendered as the
-// lists they already were, so a reader checking one clause no longer parses a sentence to find it.
 function TermsPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.terms}
-      summary="These terms govern the CloudChef public beta. The service can generate, validate, and deploy project code inside the Cloudflare account you authorize."
+      summary="These terms govern the CloudChef public beta: storing code, shipping live apps on CloudChef’s managed infrastructure, and sharing or remixing projects."
     >
-      <TrustSection title="Operator, acceptance, and eligibility">
+      <TrustSection title="Agreement">
         <p>
-          CloudChef is operated by {CLOUDCHEF_OPERATOR.legalName}, a {CLOUDCHEF_OPERATOR.legalForm}, with a business
-          correspondence address at {CLOUDCHEF_OPERATOR.correspondenceAddress}. These Terms form an agreement between
-          you and the operator. By connecting Cloudflare or using the signed-in service, you agree to these Terms.
-        </p>
-        <p>You must be:</p>
-        <ul>
-          <li>at least 18</li>
-          <li>able to form a binding agreement</li>
-          <li>authorized to act for any Cloudflare account you connect</li>
-        </ul>
-      </TrustSection>
-      <TrustSection title="Public-beta service, availability, and costs">
-        <p>
-          CloudChef currently charges no fee for access during the public beta. Building requires a compatible
-          Cloudflare account, Workers Paid, and Containers, and the account&apos;s holder is responsible for charges
-          from Cloudflare, including:
-        </p>
-        <ul>
-          <li>inference or prepaid AI Gateway credits</li>
-          <li>storage</li>
-          <li>Container compute</li>
-          <li>builds</li>
-          <li>network use</li>
-          <li>deployed infrastructure</li>
-        </ul>
-        <p>CloudChef does not purchase credits or automatically change your Cloudflare plan.</p>
-        <p>
-          CloudChef uses AI and preview Cloudflare technology to generate, validate, preview, and deploy applications.
-          It is pre-release software provided on an as-available basis and depends on Cloudflare and other third-party
-          services with changing interfaces. Features may fail, change incompatibly, lose data, or become unavailable.
-          No uptime, support, or emergency-response service level is promised.
-        </p>
-        <p>
-          You authorize only the Cloudflare scopes shown during connection and must keep your CloudChef and Cloudflare
-          access secure.
-        </p>
-        <p>
-          Whoever connects a Cloudflare account authorizes CloudChef to act in that account for everyone a project there
-          is shared with, and is responsible for the charges they incur there. People added to a project build and
-          publish in that account under its owner&apos;s control. Projects are kept in that account&apos;s Cloudflare
-          Artifacts. Whoever installs CloudChef&apos;s GitHub App authorizes CloudChef to read the repositories they
-          choose, only to import them as projects; CloudChef never writes to GitHub.
+          CloudChef is operated by {CLOUDCHEF_OPERATOR.legalName}, a {CLOUDCHEF_OPERATOR.legalForm}. By signing in with
+          Google or using CloudChef, you agree to these Terms and our <Link to="/privacy">Privacy notice</Link>.
         </p>
       </TrustSection>
-      <TrustSection title="Your inputs and generated output">
+
+      <TrustSection title="Your projects and content">
         <p>
-          You keep your rights in prompts, files, and other material you provide. You give CloudChef a limited license
-          to process, copy, transmit, and transform that material only as needed to provide, secure, troubleshoot, and
-          maintain the service. You must have the rights and permissions needed to provide it.
+          You retain ownership of the code and content you push to CloudChef. When you mark a project{' '}
+          <strong>Public</strong>, you allow anyone to view its page, try its live app, read its code, and create their
+          own remix. Only people you explicitly invite can edit your copy.
         </p>
         <p>
-          As between you and CloudChef, CloudChef claims no ownership in generated project output. AI output may not be
-          unique or legally protectable and may be affected by third-party rights, open-source licenses, and service
-          terms. Similar output may be generated for others.
-        </p>
-      </TrustSection>
-      <TrustSection title="Generated applications and Cloudflare resources">
-        <p>
-          Generated code may contain mistakes, security issues, or unsuitable dependencies. Review, test, and monitor it
-          before relying on it. Workers, D1 databases, R2 buckets, Containers, Durable Objects, Agents, and related
-          resources are created in, controlled through, and billed to your Cloudflare account, subject to Cloudflare’s
-          terms and third-party licenses.
-        </p>
-        <p>You are responsible for the applications you publish, including their:</p>
-        <ul>
-          <li>content</li>
-          <li>users</li>
-          <li>security</li>
-          <li>monitoring</li>
-          <li>legal notices</li>
-          <li>data handling</li>
-          <li>compliance</li>
-        </ul>
-        <p>
-          Removing a project schedules cleanup of the generated resources associated with that project. Cleanup depends
-          on your Cloudflare authorization remaining available and may be delayed or retried as described in the{' '}
-          <Link to="/privacy">Privacy notice</Link>.
+          Do not commit secrets, API keys, or `.env` files to repositories; store runtime secrets via CloudChef Settings
+          or <code>cloudchef secret set</code>.
         </p>
       </TrustSection>
+
       <TrustSection title="Acceptable use">
-        <p>Do not use CloudChef to:</p>
+        <p>You may not use CloudChef or its managed hosting to:</p>
         <ul>
-          <li>violate applicable law or third-party rights</li>
-          <li>create or distribute malware</li>
-          <li>access systems without authorization</li>
-          <li>evade safeguards or rate limits</li>
-          <li>expose credentials or personal data you are not authorized to process</li>
-          <li>abuse Cloudflare or GitHub services</li>
-          <li>
-            build systems whose purpose is fraud, impersonation, harassment, exploitation, or facilitating physical harm
-          </li>
+          <li>host malware, phishing pages, credential harvesters, or deceptive impersonation sites</li>
+          <li>attempt to access another user’s private projects, databases, storage, or runtime resources</li>
+          <li>run cryptominers, denial-of-service tools, or abusive automated traffic</li>
+          <li>violate applicable laws or infringe intellectual property rights</li>
         </ul>
         <p>
-          Report prohibited use through the public <Link to="/support">Support</Link> form, which is also the abuse
-          channel; there is no separate abuse address. Report a vulnerability in CloudChef through{' '}
-          <Link to="/security">Security</Link> instead, so exploit details stay private.
+          CloudChef may suspend, unpublish, or remove projects or accounts that violate these Terms or pose a security
+          or safety risk.
         </p>
       </TrustSection>
-      <TrustSection title="Your public profile and projects">
+
+      <TrustSection title="Public beta disclaimer">
         <p>
-          Making a project public puts it on your profile at your username, where anyone on the web can browse its code,
-          read its README, visit its live site (if shipped), and signed-in people can join comment threads and remix
-          their own copy. Private projects are visible only to you and collaborators you invite. Making a project
-          private removes it from your public profile right away.
-        </p>
-        <p>
-          Share only what you have the right to share. Public projects, descriptions, and comments must follow the
-          acceptable use rules above: no scams or pages that ask for passwords or money under false pretenses, no sexual
-          content, nothing violent or hateful, no spam, and nothing copied from someone else without permission.
-        </p>
-        <p>
-          Anyone can report a public project or comment. CloudChef may hold a reported comment or public project while
-          reviewing it, and may take it down, telling its author why. If you think a takedown is wrong, tell us through{' '}
-          <Link to="/support">Support</Link>.
-        </p>
-      </TrustSection>
-      <TrustSection title="Suspension, termination, and data">
-        <p>
-          You may stop using CloudChef at any time and revoke its Cloudflare access. CloudChef may limit or suspend
-          access when reasonably necessary for security, abuse prevention, legal compliance, service integrity, or a
-          material breach of these Terms. Notice will be provided when reasonably practical. Stopping use, losing
-          access, or revoking Cloudflare authorization does not by itself delete resources from your Cloudflare account,
-          and the retention boundaries in the <Link to="/privacy">Privacy notice</Link> continue to apply.
-        </p>
-      </TrustSection>
-      <TrustSection title="Warranty and liability">
-        <p>
-          To the maximum extent permitted by law, CloudChef is provided “as is” and “as available,” without implied
-          warranties of merchantability, fitness for a particular purpose, non-infringement, or uninterrupted operation.
-          You are responsible for reviewing generated code, maintaining backups, and controlling spending in your
-          Cloudflare account.
-        </p>
-        <p>
-          If you use CloudChef mainly for a trade, business, craft, or profession, then to the maximum extent permitted
-          by law the operator will not be liable for indirect, incidental, special, consequential, exemplary, or
-          punitive damages, or for lost profits, revenue, data, goodwill, or business interruption. For those business
-          users, the operator’s aggregate liability arising from the service will not exceed the greater of US$100 and
-          the amount paid directly to CloudChef during the 12 months before the event giving rise to the claim.
-        </p>
-        <p>
-          If you use CloudChef as a consumer, your remedies and the operator’s liability are governed by the mandatory
-          law that applies to you. The business-user exclusions and cap above do not replace those rights. Nothing in
-          these Terms excludes liability for fraud, wilful misconduct, or any other liability that cannot lawfully be
-          excluded or limited.
-        </p>
-      </TrustSection>
-      <TrustSection title="Applicable law and disputes">
-        <p>
-          If you use CloudChef mainly for a trade, business, craft, or profession, these Terms are governed by the laws
-          of the State of Delaware, without regard to conflict-of-law rules. The state and federal courts located in
-          Delaware have exclusive jurisdiction over disputes with those business users.
-        </p>
-        <p>
-          If you use CloudChef as a consumer, these Terms do not take away mandatory rights, governing law, or courts
-          available where you live. You may use <Link to="/support">Support</Link> to try to resolve a concern before
-          filing a claim, but doing so is not a condition on any remedy or urgent relief available under applicable law.
-        </p>
-      </TrustSection>
-      <TrustSection title="Changes, notices, and general terms">
-        <p>
-          Changes apply prospectively. When reasonably practical, material changes will be published on this page with
-          an updated version, effective date, and advance notice before they take effect. Urgent changes needed for
-          security, safety, legal compliance, or third-party platform requirements may take effect sooner.
-        </p>
-        <p>
-          You may stop using CloudChef and revoke its Cloudflare authorization before a later effective date. Continued
-          signed-in use after that date accepts the updated Terms where applicable law permits. Use{' '}
-          <Link to="/support">Support</Link> for notices or questions.
-        </p>
-        <p>
-          If any provision is unenforceable, the rest remains effective, and a failure to enforce a provision is not a
-          waiver.
+          CloudChef is public-beta software provided on an “as is” and “as available” basis without warranties of uptime
+          or fitness for a particular purpose. To the fullest extent permitted by law, {CLOUDCHEF_OPERATOR.legalName} is
+          not liable for indirect, incidental, or consequential damages arising from your use of the service.
         </p>
       </TrustSection>
     </TrustPage>

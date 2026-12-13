@@ -38,7 +38,7 @@ import {
   startThreadOnProject,
 } from '~/lib/cloudflare/data/post-threads.server';
 import { BIO_MAX, COMMENT_MAX, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
-import { SENDER } from './email-auth';
+import { SENDER } from '~/lib/.server/email-sender';
 import { copyProjectFor } from './command-line';
 import { answeringOrganizationErrors } from './signed-in';
 
@@ -418,7 +418,7 @@ export const makeWaitingCopyAction: Handler = ({ request, env }) =>
       return body.response;
     }
     if (!session.context) {
-      return json({ error: 'Connect a Cloudflare account first, for the remix to go into.' }, 409);
+      return json({ error: 'CloudChef hosting is warming up. Try again in a moment.' }, 503);
     }
     const waiting = (await listPendingCopies(env.DB, session.user.id)).find(
       (copy) => copy.projectId === body.data.projectId,

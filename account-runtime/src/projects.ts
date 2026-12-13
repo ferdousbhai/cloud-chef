@@ -19,7 +19,12 @@ import {
   reportMainPushed,
   reportMainRewritten,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
-import { hasCloudflareConfig } from '../../app/lib/.server/cloudflare/project-build-plan';
+import {
+  BUILD_PLAN_FILES,
+  buildPlan,
+  hasDeployableProjectFiles,
+  type BuildPlanFile,
+} from '../../app/lib/.server/cloudflare/project-build-plan';
 import {
   importedProjectRepo,
   MAIN_BRANCH,
@@ -67,7 +72,28 @@ function isSafeRef(ref: string): boolean {
   );
 }
 
-/** Enqueues a build only when the commit declares `cloudflare.config.*` at its root; code-only commits skip silently. */
+/** Evaluates in the Worker whether `commit` is deployable (zero-config web/static, `cloudchef.json`, or legacy config). */
+export async function isCommitDeployable(store: ProjectRepositories, repo: string, commit: string): Promise<boolean> {
+  const tree = await store.readTreeAt(repo, commit).catch(() => null);
+  if (!tree) {
+    return true;
+  }
+  if (!hasDeployableProjectFiles(tree.files)) {
+    return false;
+  }
+  const contents: Partial<Record<BuildPlanFile, string>> = {};
+  for (const file of tree.files) {
+    const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
+    if (name) {
+      contents[name] = /lock|yarnrc|cloudflare\.config|index\.html/.test(name)
+        ? ''
+        : new TextDecoder().decode(await store.readBlob(repo, file.oid));
+    }
+  }
+  return buildPlan(contents).deployable;
+}
+
+/** Enqueues a build when the commit is deployable (static site, web app, `cloudchef.json`, or legacy config); code-only commits skip silently. */
 async function enqueueDeployIfConfigured(args: {
   env: AccountProjectsEnv;
   store: ProjectRepositories;
@@ -78,8 +104,7 @@ async function enqueueDeployIfConfigured(args: {
   commit: string;
   event: string;
 }): Promise<void> {
-  const tree = await args.store.readTreeAt(args.repo, args.commit).catch(() => null);
-  if (tree && !hasCloudflareConfig(tree.files)) {
+  if (!(await isCommitDeployable(args.store, args.repo, args.commit))) {
     return;
   }
   await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(args.orgProjectId))

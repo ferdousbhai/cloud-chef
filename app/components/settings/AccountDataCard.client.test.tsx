@@ -9,8 +9,8 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  createCloudflareReturnURL: vi.fn(() => 'https://cloudchef.build/settings'),
-  signInWithCloudflare: vi.fn(),
+  createSameOriginReturnURL: vi.fn(() => 'https://cloudchef.build/settings'),
+  signInWithGoogle: vi.fn(),
 }));
 
 vi.mock('~/lib/auth-client', () => ({
@@ -25,7 +25,6 @@ vi.mock('~/lib/auth-client', () => ({
             orgId: 'space-1',
             orgName: 'Ada’s space',
             role: 'admin',
-            hosting: 'own',
             solo: true,
             personal: true,
           },
@@ -34,10 +33,8 @@ vi.mock('~/lib/auth-client', () => ({
       isPending: false,
     }),
   },
-  createCloudflareReturnURL: mocks.createCloudflareReturnURL,
-  requestEmailSignInLink: vi.fn(),
-  signInWithCloudflare: mocks.signInWithCloudflare,
-  signInWithGoogle: vi.fn(),
+  createSameOriginReturnURL: mocks.createSameOriginReturnURL,
+  signInWithGoogle: mocks.signInWithGoogle,
 }));
 import { ACCOUNT_DELETION_CONFIRMATION } from '~/lib/account-data';
 import { AccountDataCard } from './AccountDataCard.client';
@@ -157,9 +154,9 @@ describe('AccountDataCard', () => {
     expect(document.body.textContent).not.toContain('Saved cloudchef-account-export.json.');
   });
 
-  it('offers a Cloudflare reconnect before exporting when the session is not freshly re-authenticated', async () => {
+  it('offers a Google re-sign-in before exporting when the session is not freshly re-authenticated', async () => {
     fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ code: 'reauthentication_required', error: 'Reconnect Cloudflare.' }), {
+      new Response(JSON.stringify({ code: 'reauthentication_required', error: 'Sign in again.' }), {
         status: 401,
       }),
     );
@@ -169,8 +166,8 @@ describe('AccountDataCard', () => {
     expect(savedDownloads).toHaveLength(0);
     expect(document.body.textContent).toContain('Sign in again to confirm it is you, then download again');
 
-    await act(async () => button('Reconnect Cloudflare').click());
-    expect(mocks.signInWithCloudflare).toHaveBeenCalledOnce();
+    await act(async () => button('Continue with Google').click());
+    expect(mocks.signInWithGoogle).toHaveBeenCalledOnce();
   });
 
   it('reports an unreachable server instead of saving an empty file', async () => {
@@ -289,10 +286,10 @@ describe('AccountDataCard', () => {
     expect(text).toContain('Cloudflare confirmed that CloudChef’s access was removed');
   });
 
-  it('offers a Cloudflare reconnect when the session is not freshly re-authenticated', async () => {
+  it('offers a Google re-sign-in when the session is not freshly re-authenticated', async () => {
     fetchMock.mockImplementation(
       async () =>
-        new Response(JSON.stringify({ code: 'reauthentication_required', error: 'Reconnect Cloudflare.' }), {
+        new Response(JSON.stringify({ code: 'reauthentication_required', error: 'Sign in again.' }), {
           status: 401,
         }),
     );
@@ -306,7 +303,7 @@ describe('AccountDataCard', () => {
     await act(async () => button('Permanently delete').click());
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    await act(async () => button('Reconnect Cloudflare').click());
-    expect(mocks.signInWithCloudflare).toHaveBeenCalledOnce();
+    await act(async () => button('Continue with Google').click());
+    expect(mocks.signInWithGoogle).toHaveBeenCalledOnce();
   });
 });

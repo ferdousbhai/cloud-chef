@@ -366,3 +366,221 @@ export function boundDatabases(settings: z.infer<typeof workerSettingsSchema> | 
 export function collaboratorRefusal(added: readonly string[]): string {
   return `This version adds ${added.join(', ')} to the project. Someone added to a project works with what it already has: its creator, or an admin of its space, publishes a version that adds something.`;
 }
+
+/**
+ * Deterministic per-project prefix for managed-hosting resources (D1, KV, R2, Queues, Workflows).
+ * Twelve hex chars from the project UUID make cross-project resource collisions practically impossible.
+ */
+export function projectResourcePrefix(projectId: string): string {
+  const hex = projectId.replace(/-/g, '').toLowerCase().slice(0, 12);
+  return `p-${hex}-`;
+}
+
+/** Whether a resource name belongs strictly to `projectId` under managed multi-tenant isolation. */
+export function isProjectScopedResourceName(name: string, projectId: string): boolean {
+  const lower = name.toLowerCase();
+  return !isCloudChefResourceName(lower) && lower.startsWith(projectResourcePrefix(projectId));
+}
+
+/**
+ * Deterministic, collision-free Worker/service name for a project on managed hosting.
+ * Never starts with `cloudchef` and always ends with an 8-hex project suffix so no two projects can collide.
+ */
+export function managedWorkerName(slug: string | null | undefined, projectId: string): string {
+  const suffix = projectId.replace(/-/g, '').toLowerCase().slice(0, 8) || '00000000';
+  const cleaned = (slug ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const base = cleaned && !isCloudChefResourceName(cleaned) ? cleaned.slice(0, 32).replace(/-+$/, '') : 'app';
+  return `cc-${base || 'app'}-${suffix}`;
+}
+
+/** Binding types a new tenant app on shared managed hosting may declare (subject to per-project resource scoping). */
+const MANAGED_TENANT_BINDING_TYPES = new Set([
+  ...OWN_BINDING_TYPES,
+  'durable_object_namespace',
+  'd1',
+  'kv_namespace',
+  'r2_bucket',
+  'queue',
+  'workflow',
+]);
+
+type BoundProjectResources = {
+  databases: Set<string>;
+  namespaces: Set<string>;
+  buckets: Set<string>;
+  queues: Set<string>;
+  workflows: Set<string>;
+  extraBindingTypes: Set<string>;
+};
+
+function boundProjectResources(settings: z.infer<typeof workerSettingsSchema> | null): BoundProjectResources {
+  const result: BoundProjectResources = {
+    databases: new Set(),
+    namespaces: new Set(),
+    buckets: new Set(),
+    queues: new Set(),
+    workflows: new Set(),
+    extraBindingTypes: new Set(),
+  };
+  for (const binding of settings?.bindings ?? []) {
+    if (!MANAGED_TENANT_BINDING_TYPES.has(binding.type)) {
+      result.extraBindingTypes.add(binding.type);
+    }
+    if (binding.type === 'd1') {
+      const id = binding.id ?? binding.database_id;
+      if (id) {
+        result.databases.add(id);
+      }
+    } else if (binding.type === 'kv_namespace' && binding.namespace_id) {
+      result.namespaces.add(binding.namespace_id);
+    } else if (binding.type === 'r2_bucket' && binding.bucket_name) {
+      result.buckets.add(binding.bucket_name.toLowerCase());
+    } else if (binding.type === 'queue' && binding.queue_name) {
+      result.queues.add(binding.queue_name.toLowerCase());
+    } else if (binding.type === 'workflow' && binding.workflow_name) {
+      result.workflows.add(binding.workflow_name.toLowerCase());
+    }
+  }
+  for (const declared of Object.values(settings?.exports ?? {})) {
+    if (declared.name) {
+      result.workflows.add(declared.name.toLowerCase());
+    }
+  }
+  return result;
+}
+
+/**
+ * Enforces hard per-project multi-tenant isolation on managed hosting:
+ * - No project may bind another project's Worker, Durable Object, D1 database, KV namespace, R2 bucket, Queue, or Workflow.
+ * - Any newly referenced D1/KV/R2/Queue/Workflow must carry this project's unique `p-<id12>-` prefix.
+ * - Resources already bound on this project's existing live Worker remain grandfathered exclusively for this project.
+ */
+export function deployTenantIsolationCheck(args: {
+  settings: z.infer<typeof workerSettingsSchema>;
+  workerName: string;
+  projectId: string;
+  liveSettings: z.infer<typeof workerSettingsSchema> | null;
+  databaseNames: ReadonlyMap<string, string>;
+  namespaceTitles: ReadonlyMap<string, string>;
+}): { refusal: string } | null {
+  const live = boundProjectResources(args.liveSettings);
+  const refuse = (reason: string) => ({ refusal: `Managed hosting isolation refused this deploy: ${reason}` });
+
+  for (const binding of args.settings.bindings ?? []) {
+    if (!MANAGED_TENANT_BINDING_TYPES.has(binding.type)) {
+      if (binding.type === 'service') {
+        if (binding.service !== args.workerName) {
+          return refuse('binding another service is not allowed.');
+        }
+        continue;
+      }
+      if (!live.extraBindingTypes.has(binding.type)) {
+        return refuse(`binding type "${binding.type}" is not enabled on managed hosting.`);
+      }
+      continue;
+    }
+
+    if (binding.type === 'durable_object_namespace') {
+      if (binding.script_name !== undefined && binding.script_name !== args.workerName) {
+        return refuse('binding another project’s Durable Object is not allowed.');
+      }
+      continue;
+    }
+
+    if (binding.type === 'd1') {
+      const id = binding.id ?? binding.database_id;
+      if (!id) {
+        return refuse('a database binding is missing its identifier.');
+      }
+      if (!live.databases.has(id)) {
+        const name = args.databaseNames.get(id);
+        if (!name || !isProjectScopedResourceName(name, args.projectId)) {
+          return refuse('databases must be owned by this project.');
+        }
+      }
+      continue;
+    }
+
+    if (binding.type === 'kv_namespace') {
+      const id = binding.namespace_id;
+      if (!id) {
+        return refuse('a KV binding is missing its identifier.');
+      }
+      if (!live.namespaces.has(id)) {
+        const title = args.namespaceTitles.get(id);
+        if (!title || !isProjectScopedResourceName(title, args.projectId)) {
+          return refuse('KV namespaces must be owned by this project.');
+        }
+      }
+      continue;
+    }
+
+    if (binding.type === 'r2_bucket') {
+      const bucket = binding.bucket_name ?? '';
+      if (
+        !bucket ||
+        (!live.buckets.has(bucket.toLowerCase()) && !isProjectScopedResourceName(bucket, args.projectId))
+      ) {
+        return refuse('storage buckets must be owned by this project.');
+      }
+      continue;
+    }
+
+    if (binding.type === 'queue') {
+      const queue = binding.queue_name ?? '';
+      if (!queue || (!live.queues.has(queue.toLowerCase()) && !isProjectScopedResourceName(queue, args.projectId))) {
+        return refuse('queues must be owned by this project.');
+      }
+      continue;
+    }
+
+    if (binding.type === 'workflow') {
+      const workflow = binding.workflow_name ?? '';
+      if (
+        !workflow ||
+        (binding.script_name !== undefined && binding.script_name !== args.workerName) ||
+        (!live.workflows.has(workflow.toLowerCase()) && !isProjectScopedResourceName(workflow, args.projectId))
+      ) {
+        return refuse('workflows must be owned by this project.');
+      }
+    }
+  }
+
+  for (const consumer of [...(args.settings.tail_consumers ?? []), ...(args.settings.streaming_tail_consumers ?? [])]) {
+    if (consumer.service && consumer.service !== args.workerName) {
+      return refuse('tailing to another service is not allowed.');
+    }
+  }
+
+  for (const declared of Object.values(args.settings.exports ?? {})) {
+    if (
+      declared.name &&
+      !live.workflows.has(declared.name.toLowerCase()) &&
+      !isProjectScopedResourceName(declared.name, args.projectId)
+    ) {
+      return refuse('exported workflow names must be owned by this project.');
+    }
+  }
+
+  return null;
+}
+
+/** Whether a D1 database id may receive SQL/migrations from `projectId` under managed hosting isolation. */
+export function isDatabaseAllowedForProject(args: {
+  databaseId: string;
+  databaseName: string | null;
+  projectId: string;
+  liveSettings: z.infer<typeof workerSettingsSchema> | null;
+}): boolean {
+  if (args.databaseName && isCloudChefResourceName(args.databaseName)) {
+    return false;
+  }
+  if (boundDatabases(args.liveSettings).has(args.databaseId)) {
+    return true;
+  }
+  return args.databaseName !== null && isProjectScopedResourceName(args.databaseName, args.projectId);
+}

@@ -28,7 +28,32 @@ for writes, and CloudChef does not call undocumented values. Connecting Artifact
 first publish on a manual step. Recheck when `cloudflare_artifacts` (or another Artifacts provider) is supported in the
 Builds API's `provider_type` enum.
 
-## CloudChef hosts no space in its own account
+## CloudChef managed hosting & per-project isolation (2026-12-13)
+
+Owner, 2026-12-13: CloudChef is no longer a Bring-Your-Own-Cloudflare (BYOC) product. Users sign in with Google OAuth
+only and never connect a cloud account. Code storage, builds, and live deployments run internally on CloudChef's own
+infrastructure behind a provider-agnostic `HostingProvider` abstraction (`app/lib/.server/hosting/`), starting with
+our own Cloudflare platform runtime and designed to plug in Google Cloud Run or other providers next.
+
+Why the earlier Nov 2026 managed-spaces experiment failed — and how this architecture fixes it by construction:
+
+- In Nov 2026, user projects supplied raw `cloudflare.config.ts` and only `cloudchef*` resource names were blocked,
+  allowing one tenant to reference another tenant's D1/KV/R2/Queue/Worker or run SQL on another database.
+- Now every managed deployment runs under `managedIsolation` (`deployTenantIsolationCheck`, `isDatabaseAllowedForProject`,
+  `managedWorkerName`, `scopeConfigResourcesForProject`):
+  1. New projects receive deterministic, globally unique deployment names (`cc-<slug>-<id8>`, enforced by
+     `idx_org_projects_deploy_worker_global`).
+  2. Cross-project service bindings, foreign Durable Objects, tail consumers, and unscoped account-wide bindings
+     (`send_email`, `ai`, `browser`, etc.) are refused on new tenant apps.
+  3. Every new D1 database, KV namespace, R2 bucket, Queue, or Workflow must carry the project's unique `p-<id12>-`
+     prefix; D1 SQL migrations are refused for any database not owned by that project (existing pre-pivot projects keep
+     their already-bound live Worker resources grandfathered exclusively to those exact projects).
+  4. Operator Cloudflare DNS zones are never exposed to non-operator users, and user account deletion never revokes
+     platform credentials or deletes the shared platform runtime.
+  5. Users deploy zero-config static HTML / standard web apps or provider-agnostic `cloudchef.json` without ever
+     touching raw cloud resource IDs.
+
+## Earlier BYOC notes (superseded 2026-12-13)
 
 From 2026-11-21 to 2026-11-25 CloudChef sold subscriptions to spaces that built in the operator's own Cloudflare
 account, for people with no account of their own. It was withdrawn. A subscriber's published Worker ran in that

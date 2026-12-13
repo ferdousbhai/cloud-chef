@@ -1,6 +1,6 @@
 {
   "name": "cloudchef",
-  "description": "Ship software to your own Cloudflare account, and share it with anyone",
+  "description": "A visual, friendly home for your code and live apps—built with your local AI coding agents",
   "private": true,
   "license": "Apache-2.0",
   "homepage": "https://cloudchef.build",

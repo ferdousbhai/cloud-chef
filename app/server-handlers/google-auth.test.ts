@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { controlPlaneDatabase, createProvenEmailUser, envWith, withStatementHook } from '~/test/control-plane-d1';
-import { createAuthSession, getAuthSession } from '~/lib/.server/auth';
+import { getAuthSession } from '~/lib/.server/auth';
 import { z } from 'zod';
 import {
   completeGoogleSignInAction,
@@ -121,7 +121,7 @@ describe('Google sign-in', () => {
     expect(database.prepare('SELECT google_subject FROM "user"').get()).toEqual({ google_subject: 'g-9' });
   });
 
-  it('makes no second account for an address an account made with Cloudflare carries, and says so', async () => {
+  it('links an existing legacy account seamlessly on first Google sign-in', async () => {
     const { env, database } = setup();
     database
       .prepare(
@@ -131,52 +131,34 @@ describe('Google sign-in', () => {
       .run();
     google({ sub: 'g-sam', email: 'sam@acme.com', email_verified: true, name: 'Sam' });
 
-    // Signed out: back to where they started, still signed out, with the notice on the address.
     const first = await start(env);
-    const refused = await completeGoogleSignInAction({ request: callback(first.state), env });
-    expect(refused.status).toBe(303);
-    expect(refused.headers.get('location')).toBe(`${ORIGIN}/settings?account_made_with=cloudflare`);
-    expect(await sessionFrom(env, refused)).toBeNull();
-    expect(database.prepare('SELECT id, email, google_subject FROM "user"').all()).toEqual([
-      { id: 'user-cf', email: 'sam@acme.com', google_subject: null },
-    ]);
-
-    // Signed in with Cloudflare, the trip through Google proves the address on that account.
-    const { cookie } = await createAuthSession(env, 'user-cf', new Request(ORIGIN));
-    const second = await start(env);
-    const signedIn = callback(second.state);
-    signedIn.headers.set('cookie', `cloudchef_google_state=${second.state}; ${cookie.split(';')[0]}`);
-    const linked = await completeGoogleSignInAction({ request: signedIn, env });
+    const linked = await completeGoogleSignInAction({ request: callback(first.state), env });
+    expect(linked.status).toBe(303);
     expect(linked.headers.get('location')).toBe(`${ORIGIN}/settings`);
     expect((await sessionFrom(env, linked))?.user.id).toBe('user-cf');
+    expect(database.prepare('SELECT id, email, google_subject FROM "user"').all()).toEqual([
+      { id: 'user-cf', email: 'sam@acme.com', google_subject: 'g-sam' },
+    ]);
 
-    // From then on Google alone opens it.
-    const third = await start(env);
-    const again = await completeGoogleSignInAction({ request: callback(third.state), env });
+    // Subsequent sign-ins open the same account without creating duplicates.
+    const second = await start(env);
+    const again = await completeGoogleSignInAction({ request: callback(second.state), env });
     expect((await sessionFrom(env, again))?.user.id).toBe('user-cf');
     expect(database.prepare('SELECT COUNT(*) AS users FROM "user"').get()).toEqual({ users: 1 });
   });
 
-  it('makes a separate account for that address only when the sign-in asked for one', async () => {
+  it('auto-provisions a managed personal space on sign-in when a default platform backend exists', async () => {
     const { env, database } = setup();
-    database
-      .prepare(
-        `INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, cloudflare_subject)
-         VALUES ('user-cf', 'Someone else', 'sam@acme.com', 1, 1, 1, 'cf-other')`,
-      )
-      .run();
+    database.exec(`
+      INSERT INTO platform_hosting_backends (id, provider, account_id, host_connection_id, is_default, created_at, updated_at)
+        VALUES ('cloudflare-default', 'cloudflare', 'platform-acct', NULL, 1, 1, 1);
+    `);
     google({ sub: 'g-sam', email: 'sam@acme.com', email_verified: true, name: 'Sam' });
-    const { state, response } = await start(env, { separateAccount: true });
-    expect(response.headers.getSetCookie().join('\n')).toContain('cloudchef_google_separate_account=1');
-    const request = callback(state);
-    request.headers.set('cookie', `cloudchef_google_state=${state}; cloudchef_google_separate_account=1`);
-    const done = await completeGoogleSignInAction({ request, env });
+    const { state } = await start(env);
+    const done = await completeGoogleSignInAction({ request: callback(state), env });
     const session = await sessionFrom(env, done);
     expect(session?.user).toMatchObject({ email: 'sam@acme.com' });
-    expect(session?.user.id).not.toBe('user-cf');
-    expect(database.prepare('SELECT email FROM "user" WHERE id = ?').get('user-cf')).toEqual({
-      email: 'cf-other@users.cloudflare.invalid',
-    });
+    expect(session?.context).toMatchObject({ personal: true, role: 'admin' });
   });
 
   it('finds the same user when their Google email changes', async () => {

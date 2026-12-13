@@ -22,6 +22,7 @@ const controlPlaneTables = [
   'organization_members',
   'organizations',
   'pending_copies',
+  'platform_hosting_backends',
   'post_comments',
   'post_reports',
   'posts',

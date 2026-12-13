@@ -510,8 +510,8 @@ describe('running a publish again from the command line', () => {
   });
 });
 
-describe('creating a project from the command line without an own Cloudflare account', () => {
-  it('tells an invited collaborator to connect their own Cloudflare account at /sign-in', async () => {
+describe('creating a project from the command line without a configured hosting backend', () => {
+  it('returns 503 when managed hosting has not been configured yet', async () => {
     const { env, token } = await setup();
     const answer = await commandLineCreateProjectAction({
       request: new Request('https://cloudchef.build/api/command-line/projects/create?name=my-app&empty=1', {
@@ -520,10 +520,9 @@ describe('creating a project from the command line without an own Cloudflare acc
       }),
       env,
     });
-    expect(answer.status).toBe(409);
+    expect(answer.status).toBe(503);
     expect(await answer.json()).toEqual({
-      error:
-        'Connect your own Cloudflare account at https://cloudchef.build/sign-in to create or remix your own projects (projects shared with you keep working as they are).',
+      error: 'CloudChef hosting is warming up. Try again in a moment.',
     });
   });
 });

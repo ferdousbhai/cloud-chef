@@ -48,6 +48,7 @@ type ProjectViewRow = {
   description: string | null;
   visibility: 'public' | 'private';
   site_url: string | null;
+  site_frameable: number | null;
   owner_username: string;
   owner_name: string;
   owner_image: string | null;
@@ -64,7 +65,7 @@ type ProjectViewRow = {
 
 const PROJECT_VIEW_COLUMNS = `projects.id, posts.id AS post_id, projects.name, projects.slug,
   COALESCE(projects.description, posts.caption) AS description,
-  projects.visibility, projects.site_url,
+  projects.visibility, projects.site_url, projects.site_frameable,
   owners.username AS owner_username, owners.name AS owner_name, owners.image AS owner_image,
   owners.showcase_paused_at AS owner_paused_at,
   posts.status AS post_status, posts.hidden_reason AS post_hidden_reason,
@@ -101,6 +102,7 @@ function toProjectView(row: ProjectViewRow): PublicProjectView {
     description: row.description,
     isPublic: row.visibility === 'public',
     siteUrl: row.site_url,
+    siteFrameable: row.site_frameable === null ? null : row.site_frameable === 1,
     owner: { username: row.owner_username, name: row.owner_name, image: row.owner_image },
     updatedAt: row.updated_at,
     commentCount: row.comment_count,

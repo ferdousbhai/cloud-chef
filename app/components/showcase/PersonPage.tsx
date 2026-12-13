@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react';
-import { ChatBubbleIcon, ExternalLinkIcon, RocketIcon } from '~/components/ui/inline-icons';
+import { ChatBubbleIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
@@ -13,14 +13,15 @@ import {
   type ShowcaseCursor,
 } from '~/lib/showcase';
 import { Avatar } from './Avatar';
+import { ProjectPreviewTile } from './ProjectPreview';
 import { PostLink } from './ShowcaseLinks';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
 const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
 
 /**
- * A person's public profile at `/<username>`: avatar, name, bio, and a clean list of their public projects
- * (both code-only projects and projects shipped live to Cloudflare).
+ * Instagram-inspired visual profile at `/<username>`: circular avatar with studio ring, display name, handle,
+ * live stats, bio, and a 3-column visual preview grid of public projects.
  */
 export function PersonPage({
   person,
@@ -53,6 +54,7 @@ function PersonPageContent({
   const [next, setNext] = useState(firstNext);
   const [loadingMore, setLoadingMore] = useState(false);
   const own = viewer?.signedIn === true && viewer.me.username === person.username;
+  const liveCount = projects.filter((project) => Boolean(project.siteUrl)).length;
 
   const more = () => {
     setLoadingMore(true);
@@ -66,26 +68,43 @@ function PersonPageContent({
   };
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
-      <header className="flex items-start gap-5 sm:gap-8">
-        <span className="shrink-0 sm:hidden">
-          <Avatar name={person.name} image={person.image} size={64} />
-        </span>
-        <span className="hidden shrink-0 sm:block">
-          <Avatar name={person.name} image={person.image} size={96} />
-        </span>
+    <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
+      <header className="flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-8">
+        <div className={liveCount > 0 ? 'showcase-avatar-ring shrink-0' : 'shrink-0'}>
+          <div className="rounded-full bg-bolt-elements-background-depth-1 p-0.5">
+            <span className="sm:hidden">
+              <Avatar name={person.name} image={person.image} size={72} />
+            </span>
+            <span className="hidden sm:block">
+              <Avatar name={person.name} image={person.image} size={104} />
+            </span>
+          </div>
+        </div>
         <div className="grid min-w-0 flex-1 gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold text-content-primary sm:text-2xl">{person.name}</h1>
-              <p className="text-sm text-content-secondary">
-                @{person.username} · {countLabel(person.projects, 'public project')}
-              </p>
+              <h1 className="truncate font-display text-2xl font-bold tracking-tight text-content-primary sm:text-3xl">
+                {person.name}
+              </h1>
+              <p className="text-sm text-content-secondary">@{person.username}</p>
             </div>
             {own ? <EditBioButton bio={person.bio} onSaved={(bio) => setPerson({ ...person, bio })} /> : null}
           </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-content-secondary">
+            <span>
+              <strong className="font-semibold text-content-primary tabular-nums">{person.projects}</strong>{' '}
+              {person.projects === 1 ? 'project' : 'projects'}
+            </span>
+            {liveCount > 0 ? (
+              <span>
+                <strong className="font-semibold text-content-primary tabular-nums">{liveCount}</strong> live
+              </span>
+            ) : null}
+          </div>
           {person.bio ? (
-            <p className="max-w-2xl whitespace-pre-line text-sm text-content-primary wrap-anywhere">{person.bio}</p>
+            <p className="max-w-2xl whitespace-pre-line text-sm leading-relaxed text-content-primary wrap-anywhere">
+              {person.bio}
+            </p>
           ) : null}
         </div>
       </header>
@@ -96,21 +115,21 @@ function PersonPageContent({
             <p className="text-base font-semibold text-content-primary">No public projects yet</p>
             <p className="max-w-sm text-sm text-content-secondary">
               {own
-                ? 'Make a project public in its Settings to list it on your profile.'
+                ? 'Switch any project to Public in its Settings to showcase it here.'
                 : `When ${person.name} shares a public project, it appears here.`}
             </p>
           </div>
         ) : (
-          <ul className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((project) => (
-              <ProjectProfileRow key={project.id} project={project} />
+              <ProjectProfileTile key={project.id} project={project} />
             ))}
           </ul>
         )}
         {next ? (
-          <div className="mt-6 flex justify-center">
+          <div className="mt-8 flex justify-center">
             <Button variant="neutral" loading={loadingMore} onClick={more}>
-              Load more projects
+              Load more
             </Button>
           </div>
         ) : null}
@@ -119,58 +138,61 @@ function PersonPageContent({
   );
 }
 
-function ProjectProfileRow({ project }: { project: PublicProjectView }) {
+function ProjectProfileTile({ project }: { project: PublicProjectView }) {
   const when = timeAgo(project.updatedAt);
   return (
-    <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
-      <div className="grid min-w-0 flex-1 gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <PostLink path={project.path} className="truncate text-base font-semibold text-content-link hover:underline">
+    <li className="visual-project-card flex min-w-0 flex-col overflow-hidden rounded-2xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1">
+      <ProjectPreviewTile
+        name={project.name}
+        seed={`${project.owner.username}/${project.slug}`}
+        siteUrl={project.siteUrl}
+        siteFrameable={project.siteFrameable}
+        href={project.path}
+      />
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <PostLink
+            path={project.path}
+            className="truncate text-base font-semibold text-content-primary hover:underline"
+          >
             {project.name}
           </PostLink>
           {project.siteUrl ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-              <RocketIcon className="size-3" aria-hidden />
-              Live
-            </span>
-          ) : (
-            <span className="rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
-              Code
-            </span>
-          )}
+            <a
+              href={project.siteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${project.name} live site`}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2.5 py-0.5 text-[11px] font-medium text-content-secondary no-underline hover:bg-bolt-elements-background-depth-2 hover:text-content-primary"
+            >
+              Visit
+              <ExternalLinkIcon className="size-3" aria-hidden />
+            </a>
+          ) : null}
         </div>
         {project.description ? (
-          <p className="line-clamp-2 text-sm text-content-secondary wrap-anywhere">{project.description}</p>
+          <p className="line-clamp-2 text-xs leading-relaxed text-content-secondary wrap-anywhere">
+            {project.description}
+          </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-tertiary">
-          <span>Updated {/^\d/.test(when) ? `${when} ago` : when}</span>
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-content-tertiary">
+          <span>{/^\d/.test(when) ? `${when} ago` : when}</span>
           {project.remixedFrom ? (
-            <span>
-              Remixed from{' '}
+            <span className="truncate">
+              Remix of{' '}
               <PostLink path={project.remixedFrom.path} className="text-content-secondary hover:underline">
-                {project.remixedFrom.username}/{project.remixedFrom.title}
+                @{project.remixedFrom.username}/{project.remixedFrom.title}
               </PostLink>
             </span>
           ) : null}
           {project.commentCount > 0 ? (
-            <span className="inline-flex items-center gap-1">
+            <span className="ml-auto inline-flex items-center gap-1">
               <ChatBubbleIcon className="size-3" aria-hidden />
               {project.commentCount}
             </span>
           ) : null}
         </div>
       </div>
-      {project.siteUrl ? (
-        <a
-          href={project.siteUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 text-xs font-medium text-content-primary no-underline hover:bg-bolt-elements-background-depth-2"
-        >
-          Open live site
-          <ExternalLinkIcon className="size-3.5" aria-hidden />
-        </a>
-      ) : null}
     </li>
   );
 }
@@ -180,50 +202,63 @@ function EditBioButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: st
   const [text, setText] = useState(bio ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      onSaved(await setBio(text));
+      const saved = await setBio(text);
+      onSaved(saved);
       setOpen(false);
     } catch (cause) {
-      setError(messageOf(cause, 'That couldn’t be saved. Try again.'));
+      setError(messageOf(cause, 'Your bio couldn’t be saved.'));
     } finally {
       setSaving(false);
     }
   };
+
   return (
     <>
-      <Button size="xs" variant="neutral" onClick={() => setOpen(true)}>
+      <Button
+        size="xs"
+        variant="neutral"
+        onClick={() => {
+          setText(bio ?? '');
+          setError(null);
+          setOpen(true);
+        }}
+      >
         Edit bio
       </Button>
       {open ? (
         <Suspense fallback={null}>
-          <Modal onClose={() => setOpen(false)} title="Edit bio">
+          <Modal onClose={saving ? undefined : () => setOpen(false)} title="Edit bio">
             <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
               <textarea
-                rows={3}
+                rows={4}
                 maxLength={BIO_MAX}
-                aria-label="Bio"
                 value={text}
+                disabled={saving}
+                placeholder="Tell people what you build."
                 onChange={(event) => setText(event.target.value)}
-                className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
-                autoFocus
+                className="w-full rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary"
               />
-              <p className="text-right text-xs tabular-nums text-content-tertiary">
-                {text.length} / {BIO_MAX}
-              </p>
-              {error ? (
-                <p role="alert" className="text-content-error">
-                  {error}
-                </p>
-              ) : null}
+              <div className="flex items-center justify-between text-xs text-content-tertiary">
+                <span>
+                  {countLabel(text.length, 'character')} / {BIO_MAX}
+                </span>
+                {error ? (
+                  <span role="alert" className="text-content-error">
+                    {error}
+                  </span>
+                ) : null}
+              </div>
               <div className="flex justify-end gap-2">
-                <Button variant="neutral" onClick={() => setOpen(false)}>
+                <Button variant="neutral" size="sm" disabled={saving} onClick={() => setOpen(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" loading={saving}>
+                <Button type="submit" variant="primary" size="sm" loading={saving}>
                   Save
                 </Button>
               </div>

@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { createCloudflareReturnURL } from '~/lib/auth-client';
+import { createSameOriginReturnURL } from '~/lib/auth-client';
 import { getJson, postJson } from '~/lib/json-request';
 
 /**
@@ -30,7 +30,7 @@ const IMPORT_RETURN_VALUE = 'github';
 export async function startGitHubAppInstall(orgId: string | null, returnURL: string): Promise<void> {
   const { installUrl } = await postJson(
     '/api/organizations/github/start',
-    { orgId: orgId ?? undefined, callbackURL: createCloudflareReturnURL(returnURL) },
+    { orgId: orgId ?? undefined, callbackURL: createSameOriginReturnURL(returnURL) },
     installStartedSchema,
   );
   window.location.assign(installUrl);
@@ -47,7 +47,7 @@ export async function startGitHubAccountReuse(
 ): Promise<void> {
   const { authorizeUrl } = await postJson(
     '/api/organizations/github/reuse',
-    { orgId: orgId ?? undefined, installationId, callbackURL: createCloudflareReturnURL(returnURL) },
+    { orgId: orgId ?? undefined, installationId, callbackURL: createSameOriginReturnURL(returnURL) },
     reuseStartedSchema,
   );
   window.location.assign(authorizeUrl);

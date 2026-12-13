@@ -98,6 +98,8 @@ export async function listConnectionsNeedingAccountRuntime(
   db: D1Database,
   args: { runtimeVersion: string; imageDigest: string },
 ): Promise<AccountRuntimeCandidate[]> {
+  // Only provision/upgrade canonical host connections (or accounts without a shared platform runtime yet),
+  // never spawning redundant per-user runtime Workers for managed user spaces that share the platform runtime.
   const { results } = await db
     .prepare(
       `SELECT connections.id AS connection_id,
@@ -106,6 +108,17 @@ export async function listConnectionsNeedingAccountRuntime(
        FROM cloudflare_connections AS connections
        LEFT JOIN account_runtimes AS runtimes ON runtimes.connection_id = connections.id
        WHERE connections.status = 'active'
+         AND (
+           runtimes.connection_id IS NOT NULL
+           OR NOT EXISTS (
+             SELECT 1
+             FROM account_runtimes AS shared_runtimes
+             JOIN cloudflare_connections AS shared_connections ON shared_connections.id = shared_runtimes.connection_id
+             WHERE shared_connections.account_id = connections.account_id
+               AND shared_connections.status = 'active'
+               AND shared_runtimes.status = 'ready'
+           )
+         )
          AND (
            runtimes.connection_id IS NULL
            OR runtimes.status <> 'ready'
