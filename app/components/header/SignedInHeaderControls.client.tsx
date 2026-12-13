@@ -17,7 +17,8 @@ const WaitingCopies = lazy(() =>
  */
 export function SignedInHeaderControls({ session }: { session: CloudflareAuthSession }) {
   const navigate = useNavigate();
-  const { user, context } = session;
+  const { user, context, contexts } = session;
+  const hasOwnCloudflare = contexts.some((option) => option.personal);
   const unread = useUnreadNotifications(true);
   const username = user.username ?? null;
 
@@ -47,10 +48,10 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
           <div className="truncate">{user.email}</div>
         </div>
         <MenuSeparator />
-        {context ? null : (
+        {hasOwnCloudflare ? null : (
           <MenuItemComponent action={() => void navigate({ to: '/sign-in' })}>
             <RocketIcon className="text-content-secondary" />
-            Connect Cloudflare
+            {context ? 'Connect your Cloudflare' : 'Connect Cloudflare'}
           </MenuItemComponent>
         )}
         {username ? (

@@ -10,6 +10,7 @@ import { findReadableProject } from '~/lib/cloudflare/data/org-projects.server';
 import { claimDeployment, reportDeployment } from '~/lib/cloudflare/data/project-deployments.server';
 import {
   commandLineCopyProjectAction,
+  commandLineCreateProjectAction,
   commandLineGitAction,
   commandLineProjectsAction,
   commandLineRerunAction,
@@ -506,5 +507,23 @@ describe('running a publish again from the command line', () => {
     const { rerun } = await world();
 
     expect((await rerun('44444444-4444-4444-8444-444444444444')).status).toBe(404);
+  });
+});
+
+describe('creating a project from the command line without an own Cloudflare account', () => {
+  it('tells an invited collaborator to connect their own Cloudflare account at /sign-in', async () => {
+    const { env, token } = await setup();
+    const answer = await commandLineCreateProjectAction({
+      request: new Request('https://cloudchef.build/api/command-line/projects/create?name=my-app&empty=1', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      env,
+    });
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toEqual({
+      error:
+        'Connect your own Cloudflare account at https://cloudchef.build/sign-in to create or remix your own projects (projects shared with you keep working as they are).',
+    });
   });
 });

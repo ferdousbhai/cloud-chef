@@ -125,7 +125,7 @@ export const viewerAction: Handler = ({ request, env }) =>
         username: session.user.username,
         name: session.user.name,
         image: session.user.image,
-        hasSpace: session.context !== null,
+        hasSpace: session.contexts.some((option) => option.role === 'admin'),
       },
       managed: viewerState.managed,
       editable: viewerState.editable,

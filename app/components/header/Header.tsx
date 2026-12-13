@@ -31,7 +31,7 @@ export function Header() {
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">
-        {session?.context ? (
+        {session ? (
           <Button
             variant="primary"
             size="xs"

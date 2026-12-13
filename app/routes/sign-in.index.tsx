@@ -18,15 +18,16 @@ export const Route = createFileRoute('/sign-in/')({
 function SignIn() {
   const { data: session, isPending } = authClient.useSession();
   const navigate = useNavigate();
-  const signedIn = session !== null && session.context !== null;
+  // Collaborators who only belong to someone else's space can still visit /sign-in to connect their own Cloudflare.
+  const hasOwnAccount = session !== null && session.contexts.some((option) => option.personal);
 
   useEffect(() => {
-    if (signedIn) {
+    if (hasOwnAccount) {
       void navigate({ to: '/' });
     }
-  }, [signedIn, navigate]);
+  }, [hasOwnAccount, navigate]);
 
-  if (isPending || signedIn) {
+  if (isPending || hasOwnAccount) {
     return <Loading />;
   }
   return <SignInPrompt title="Sign in to CloudChef" returnTo="/" />;

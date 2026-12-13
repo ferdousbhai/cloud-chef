@@ -594,11 +594,9 @@ export async function commandLineCreateProjectAction({
     return Response.json({ error: 'Name the project.' }, { status: 400 });
   }
   const wanted = url.searchParams.get('account') ?? PERSONAL_WORKSPACE_NAME;
-  const contexts = await listWorkspaceContexts(env.DB, userId);
-  const context = contexts.find((option) => workspaceName(option) === wanted);
-  if (!context) {
-    const names = contexts.map((option) => workspaceName(option));
-    return Response.json({ error: `No account named ${wanted}. Yours: ${names.join(', ')}.` }, { status: 404 });
+  const context = await creatableAccountNamed(request, env, userId, wanted);
+  if ('error' in context) {
+    return Response.json({ error: context.error }, { status: context.status });
   }
   const runtime = await accountRuntimeFor(request, env, userId, context.connectionId);
   if ('refusal' in runtime) {
@@ -885,9 +883,9 @@ export async function commandLineCopyProjectAction({
   if (!source) {
     return Response.json({ error: 'That project isn’t one you can copy.' }, { status: 404 });
   }
-  const context = await accountNamed(env, userId, body.data.account ?? PERSONAL_WORKSPACE_NAME);
+  const context = await creatableAccountNamed(request, env, userId, body.data.account ?? PERSONAL_WORKSPACE_NAME);
   if ('error' in context) {
-    return Response.json({ error: context.error }, { status: 404 });
+    return Response.json({ error: context.error }, { status: context.status });
   }
   const copied = await copyReadable(request, env, {
     userId,
@@ -911,15 +909,26 @@ export async function commandLineCopyProjectAction({
   );
 }
 
-/** The account the person calls `name`: Personal, or one of their teams by its name. */
-async function accountNamed(env: Env, userId: string, name: string) {
+/**
+ * An account the user can create or remix projects into (`Personal`, or a space where they're an admin). If they
+ * haven't connected their own Cloudflare account yet (e.g. an invited collaborator), point straight to `/sign-in`.
+ */
+async function creatableAccountNamed(request: Request, env: Env, userId: string, name: string) {
   const contexts = await listWorkspaceContexts(env.DB, userId);
-  const context = contexts.find((option) => workspaceName(option) === name);
-  if (!context) {
-    const names = contexts.map((option) => workspaceName(option));
-    return { error: `No account named ${name}. Yours: ${names.join(', ')}.` };
+  const creatable = contexts.filter((option) => option.role === 'admin');
+  const context = creatable.find((option) => workspaceName(option) === name);
+  if (context) {
+    return context;
   }
-  return context;
+  if (creatable.length === 0) {
+    const origin = publicOrigin(request);
+    return {
+      status: 409,
+      error: `Connect your own Cloudflare account at ${origin}/sign-in to create or remix your own projects (projects shared with you keep working as they are).`,
+    };
+  }
+  const names = creatable.map((option) => workspaceName(option));
+  return { status: 404, error: `No account named ${name}. Yours: ${names.join(', ')}.` };
 }
 
 const safetyScanResponseSchema = z.object({

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ANTIGRAVITY_DOWNLOAD_URL } from '~/lib/ai-prompts';
+import { refreshSession } from '~/lib/auth-client';
 import { ShipAppDialog } from './ShipAppDialog.client';
 
 let root: Root | undefined;
@@ -65,6 +66,46 @@ describe('ShipAppDialog', () => {
     await act(async () => installToggle?.click());
     expect(document.querySelector('[aria-label="CLI install command"]')?.textContent).toContain(
       '/install.sh | bash && cloudchef auth login',
+    );
+  });
+
+  it('offers a 1-click Connect Cloudflare upgrade when an invited collaborator clicks New project', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          session: { id: 's1', userId: 'u-sara', expiresAt: Date.now() + 60_000, createdAt: Date.now() },
+          user: { id: 'u-sara', name: 'Sara', email: 'sara@example.com', image: null, username: 'sara' },
+          context: {
+            connectionId: 'conn-ferdous',
+            accountName: 'Ferdous',
+            orgId: 'org-ferdous',
+            orgName: "Ferdous's account",
+            role: 'member',
+            solo: false,
+            personal: false,
+          },
+          contexts: [
+            {
+              connectionId: 'conn-ferdous',
+              accountName: 'Ferdous',
+              orgId: 'org-ferdous',
+              orgName: "Ferdous's account",
+              role: 'member',
+              solo: false,
+              personal: false,
+            },
+          ],
+        }),
+      ),
+    );
+    await refreshSession();
+    await renderDialog();
+
+    expect(document.body.textContent).toContain('Create your own projects');
+    expect(document.body.textContent).toContain('Projects shared with you stay right where they are.');
+    expect([...document.querySelectorAll('button')].map((button) => button.textContent)).toContain(
+      'Connect Cloudflare',
     );
   });
 });
