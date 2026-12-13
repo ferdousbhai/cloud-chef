@@ -311,10 +311,16 @@ export async function runtimeDeploymentCredentialAction(args: { request: Request
   }
   try {
     const config = readPlatformHostingConfig(args.env);
+    const hasPlatformToken = Boolean(
+      config.apiToken && (!config.accountId || config.accountId === opened.connection.accountId),
+    );
+    if (!hasPlatformToken && !credentialHandle) {
+      return json({ error: 'The hosting backend is unavailable.' }, 503);
+    }
     const accessToken =
-      config.apiToken && (!config.accountId || config.accountId === opened.connection.accountId)
+      hasPlatformToken && config.apiToken
         ? config.apiToken
-        : await D1CloudflareCredentialVault.fromEnv(args.env).resolve(credentialHandle, {
+        : await D1CloudflareCredentialVault.fromEnv(args.env).resolve(credentialHandle!, {
             forceRefresh: 'forceRefresh' in body && body.forceRefresh === true,
           });
     return json({ accessToken, expiresWithin: DEPLOYMENT_LEASE_MS }, 200);

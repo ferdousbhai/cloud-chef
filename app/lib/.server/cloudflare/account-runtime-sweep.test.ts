@@ -104,4 +104,26 @@ describe('sweepAccountRuntimes', () => {
     expect(summary).toEqual({ started: 2, restarted: 0, running: 0, left: 0, skipped: 0 });
     expect(wf.created).toEqual(['conn-missing', 'conn-outdated']);
   });
+
+  it('provisions and upgrades a connection without an OAuth grant when PLATFORM_HOSTING_API_TOKEN covers its account', async () => {
+    const { database, db } = controlPlaneDatabase();
+    database.exec(`
+      INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt)
+        VALUES ('u-1', 'U1', 'u1@example.com', 1, 1, 1);
+      INSERT INTO organizations (id, name, personal_user_id, created_at, updated_at)
+        VALUES ('o-1', 'P1', 'u-1', 1, 1);
+      INSERT INTO cloudflare_connections (id, user_id, org_id, account_id, account_name, status, connection_generation, created_at, updated_at)
+        VALUES ('conn-platform', NULL, 'o-1', 'acc-platform', 'Managed', 'active', 1, 1, 10);
+    `);
+
+    const wf = workflows(() => null);
+    const env = Object.assign(envWith({ DB: db, ACCOUNT_RUNTIME_PROVISIONING: wf.binding }), {
+      PLATFORM_HOSTING_API_TOKEN: 'cf-platform-token',
+      PLATFORM_HOSTING_ACCOUNT_ID: 'acc-platform',
+    });
+    const summary = await sweepAccountRuntimes({ env, scheduledTime: 0 });
+
+    expect(summary).toEqual({ started: 1, restarted: 0, running: 0, left: 0, skipped: 0 });
+    expect(wf.created).toEqual(['conn-platform']);
+  });
 });

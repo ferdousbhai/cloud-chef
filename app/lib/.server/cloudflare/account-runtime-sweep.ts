@@ -36,7 +36,7 @@ export async function sweepAccountRuntimes(args: {
     }
     try {
       const connection = await findActiveCloudflareConnection(args.env.DB, candidate.connectionId);
-      if (!connection || !connectionProvisionsAccountRuntime(connection, candidate.connectionGeneration)) {
+      if (!connection || !connectionProvisionsAccountRuntime(connection, candidate.connectionGeneration, args.env)) {
         summary.skipped += 1;
         continue;
       }

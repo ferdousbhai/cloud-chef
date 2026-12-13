@@ -7,14 +7,14 @@ import {
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
-import { isPlatformHostConnection, isPlatformHostingAccount } from '~/lib/.server/hosting';
+import { isPlatformHostConnection, isPlatformHostingAccount, readPlatformHostingConfig } from '~/lib/.server/hosting';
 import { readRuntimeIdentityHeaders, type RuntimeIdentity } from '~/lib/.server/cloudflare/runtime-identity-headers';
 
 type AuthenticatedRuntimeRequest<T> = {
   body: T;
   identity: RuntimeIdentity;
   connection: CloudflareConnection;
-  credentialHandle: string;
+  credentialHandle: string | null;
   isPlatformHost: boolean;
 };
 
@@ -92,14 +92,22 @@ async function authenticateRuntime(
   request: Request,
   identity: RuntimeIdentity,
   options: { allowAccountPublicReader?: boolean } = {},
-): Promise<{ connection: CloudflareConnection; credentialHandle: string; isPlatformHost: boolean } | Response> {
+): Promise<{ connection: CloudflareConnection; credentialHandle: string | null; isPlatformHost: boolean } | Response> {
   const encryptionKey = env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY;
   const bearer = readBearerToken(request);
   if (!encryptionKey || !bearer || identity.runtimeKind !== 'account') {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
   const connection = await findActiveCloudflareConnection(env.DB, identity.connectionId);
-  if (!connection || connection.generation !== identity.connectionGeneration || !connection.credentialHandle) {
+  const config = readPlatformHostingConfig(env);
+  const hasPlatformToken = Boolean(
+    connection && config.apiToken && (!config.accountId || config.accountId === connection.accountId),
+  );
+  if (
+    !connection ||
+    connection.generation !== identity.connectionGeneration ||
+    (!connection.credentialHandle && !hasPlatformToken)
+  ) {
     return credentialResponse({ error: 'Unauthorized.' }, 401);
   }
   let expected: string;

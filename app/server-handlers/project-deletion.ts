@@ -8,8 +8,7 @@ import {
   planProjectDeletion,
   type ProjectDeletionApi,
 } from '~/lib/.server/cloudflare/project-deletion';
-import { CloudflareAccountApiError, UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
-import { readPlatformHostingConfig } from '~/lib/.server/hosting';
+import { CloudflareAccountApiError } from '~/lib/.server/cloudflare/user-account-api';
 import { deleteProjectCoverBestEffort } from '~/lib/.server/showcase/cover-media';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
@@ -21,13 +20,7 @@ import { connectionMatchesRuntimeAccount, readAuthenticatedRuntimeRequest } from
 import { json } from './runtime-projects';
 import { signedIn } from './signed-in';
 
-const defaultOpenDeletionAccount: OpenDeletionAccountApi = async (env, connection) => {
-  const config = readPlatformHostingConfig(env);
-  if (config.apiToken && (!config.accountId || config.accountId === connection.accountId)) {
-    return new UserCloudflareAccountApi(connection.accountId, config.apiToken);
-  }
-  return openConnectionAccountApi(env, connection);
-};
+const defaultOpenDeletionAccount: OpenDeletionAccountApi = openConnectionAccountApi;
 
 type OpenDeletionAccountApi = (
   env: Env,

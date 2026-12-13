@@ -44,7 +44,7 @@ function trimOptional(value: string | undefined): string | null {
 }
 
 /** Reads optional internal platform hosting environment settings via schema boundary parsing. */
-export function readPlatformHostingConfig(env: Env): PlatformHostingConfig {
+export function readPlatformHostingConfig(env: PlatformHostingEnv): PlatformHostingConfig {
   const parsed = platformEnvSchema.safeParse(env);
   if (!parsed.success) {
     return { appBaseDomain: null, accountId: null, apiToken: null };

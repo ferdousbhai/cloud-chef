@@ -473,7 +473,7 @@ export async function openProject<T extends z.infer<typeof projectSchema>>(
       body: T;
       connection: CloudflareConnection;
       identity: { userId: string };
-      credentialHandle: string;
+      credentialHandle: string | null;
     }
   | Response
 > {

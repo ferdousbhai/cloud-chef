@@ -14,6 +14,7 @@ import {
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { missingCoreOAuthScopes } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
+import { readPlatformHostingConfig, type PlatformHostingEnv } from '~/lib/.server/hosting/types';
 import type { UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
 import {
   changeAccountRuntimeUpgradeWindow,
@@ -108,12 +109,18 @@ export async function accountRuntimeWorkerName(connection: { accountId: string; 
 export function connectionProvisionsAccountRuntime(
   connection: CloudflareConnection,
   connectionGeneration: number,
-): connection is CloudflareConnection & { credentialHandle: string } {
-  return (
-    connection.generation === connectionGeneration &&
-    connection.credentialHandle !== null &&
-    missingCoreOAuthScopes(connection.grantedOAuthScopes).length === 0
-  );
+  env?: PlatformHostingEnv,
+): boolean {
+  if (connection.generation !== connectionGeneration) {
+    return false;
+  }
+  if (env) {
+    const config = readPlatformHostingConfig(env);
+    if (config.apiToken && (!config.accountId || config.accountId === connection.accountId)) {
+      return true;
+    }
+  }
+  return connection.credentialHandle !== null && missingCoreOAuthScopes(connection.grantedOAuthScopes).length === 0;
 }
 
 export function isCurrentAccountRuntime(runtime: { runtimeVersion: string; imageDigest: string }): boolean {
@@ -502,12 +509,12 @@ async function expectedConnection(
   env: Env,
   params: ProvisioningParams,
   dependencies: Pick<AccountRuntimeProvisioningDependencies, 'requireConnection'>,
-): Promise<CloudflareConnection & { credentialHandle: string }> {
+): Promise<CloudflareConnection> {
   if (!env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY) {
     throw new Error('Cloudflare credential encryption is not configured.');
   }
   const connection = await dependencies.requireConnection(env.DB, params.connectionId);
-  if (!connectionProvisionsAccountRuntime(connection, params.connectionGeneration)) {
+  if (!connectionProvisionsAccountRuntime(connection, params.connectionGeneration, env)) {
     throw new Error('The Cloudflare connection cannot provision an account runtime.');
   }
   return connection;

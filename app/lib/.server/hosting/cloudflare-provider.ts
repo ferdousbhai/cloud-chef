@@ -2,7 +2,6 @@ import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/pro
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
-import { UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
@@ -67,7 +66,11 @@ export const cloudflareHostingProvider: HostingProvider = {
       };
     }
 
-    if (env.ACCOUNT_RUNTIME_PROVISIONING && connection.credentialHandle) {
+    const config = readPlatformHostingConfig(env);
+    const hasPlatformToken = Boolean(
+      config.apiToken && (!config.accountId || config.accountId === connection.accountId),
+    );
+    if (env.ACCOUNT_RUNTIME_PROVISIONING && (connection.credentialHandle || hasPlatformToken)) {
       await startAccountRuntimeProvisioning({
         env,
         connectionId: connection.id,
@@ -81,11 +84,7 @@ export const cloudflareHostingProvider: HostingProvider = {
     };
   },
 
-  async openOperations({ env, connection }) {
-    const config = readPlatformHostingConfig(env);
-    if (config.apiToken && (!config.accountId || config.accountId === connection.accountId)) {
-      return new UserCloudflareAccountApi(connection.accountId, config.apiToken);
-    }
+  openOperations({ env, connection }) {
     return openConnectionAccountApi(env, connection);
   },
 
