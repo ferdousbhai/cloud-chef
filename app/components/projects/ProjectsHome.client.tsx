@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { lazyToast } from '~/lib/lazy-toast';
 import {
+  CheckIcon,
   CopyIcon,
   CounterClockwiseClockIcon,
   DesktopIcon,
@@ -15,10 +16,14 @@ import {
   UploadIcon,
 } from '~/components/ui/inline-icons';
 import { Button, buttonClassNames } from '@ui/Button';
-import { LinkButton } from '~/components/ui/LinkButton';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Menu, MenuItem } from '@ui/Menu';
-import { authClient } from '~/lib/auth-client';
+import {
+  authClient,
+  createCloudflareReturnURL,
+  ReauthenticationRequiredError,
+  signInWithCloudflare,
+} from '~/lib/auth-client';
 import { switchAccount } from '~/lib/account-actions.client';
 import {
   deleteProject,
@@ -33,9 +38,8 @@ import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/l
 import { useCloudflareReauthorizationRequired } from '~/lib/cloudflare/reauthorization';
 import { CloudflareReauthorizePrompt, noteCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
-import { saveProjectPrompt } from '~/lib/ai-prompts';
 import { messageOf } from '~/lib/json-request';
-import { AntigravityWalkthrough } from './AntigravityWalkthrough';
+import { StartWithAiPrompt } from './AntigravityWalkthrough';
 import { CloneDialog } from './CloneDialog.client';
 import { CopyProjectDialog } from './CopyProjectDialog.client';
 import { DeleteProjectDialog } from './DeleteProjectDialog.client';
@@ -47,6 +51,10 @@ import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sh
 import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { ShipAppDialog } from './ShipAppDialog.client';
 import { UploadZipDialog } from './UploadZipDialog.client';
+
+const ReauthenticatePrompt = lazy(() =>
+  import('~/components/settings/ReauthenticatePrompt').then((module) => ({ default: module.ReauthenticatePrompt })),
+);
 
 type OpenDialog =
   | { kind: 'new' }
@@ -210,9 +218,9 @@ function AddProjectMenu({ onDialog }: { onDialog: (dialog: OpenDialog) => void }
       buttonProps={{
         variant: 'neutral',
         size: 'xs',
-        title: 'New project',
+        title: 'Add a project',
         icon: <PlusIcon />,
-        children: 'New project',
+        children: 'Add',
       }}
     >
       <MenuItem action={() => onDialog({ kind: 'new' })}>
@@ -276,19 +284,7 @@ function OwnProjects({
           <ProjectCardSkeletons />
         </>
       ) : projects.length === 0 ? (
-        <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
-          <div className="grid gap-1">
-            <p className="font-semibold text-content-primary">No projects yet.</p>
-            <p className="text-xs text-content-secondary">
-              Create a blank project above, or ask Antigravity or any AI coding agent to build a personalized project or
-              save an existing folder here.
-            </p>
-          </div>
-          <AntigravityWalkthrough
-            prompt={saveProjectPrompt(window.location.origin)}
-            promptStepTitle="Open your project folder and paste this prompt"
-          />
-        </div>
+        <EmptyProjectsOnboarding />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
@@ -747,20 +743,7 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
     if (hasContext) {
       return null;
     }
-    return (
-      <section className="showcase-card grid max-w-lg gap-3 p-5 text-sm">
-        <h2 className="font-semibold text-content-primary">No projects yet</h2>
-        <p className="text-content-secondary">
-          Connect your Cloudflare account to store and ship your own projects, or open an invite link someone shared
-          with you.
-        </p>
-        <div>
-          <LinkButton to="/sign-in" variant="primary" size="xs">
-            Connect Cloudflare
-          </LinkButton>
-        </div>
-      </section>
-    );
+    return <FirstTimeSetup />;
   }
   return (
     <section aria-labelledby="shared-with-you" className="grid gap-4">
@@ -899,5 +882,110 @@ function SectionHeading({ id, action, children }: { id: string; action: ReactNod
       </h2>
       {action}
     </div>
+  );
+}
+
+/** Shown on `/` when Cloudflare is connected and the user has no projects yet. */
+function EmptyProjectsOnboarding() {
+  return (
+    <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold text-content-primary">Start your first project</p>
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <CheckIcon className="size-3" aria-hidden />
+          Cloudflare connected
+        </span>
+      </div>
+      <StartWithAiPrompt />
+    </div>
+  );
+}
+
+/** Shown on `/` right after signing in with Google/email before connecting Cloudflare. */
+function FirstTimeSetup() {
+  const { data: session } = authClient.useSession();
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reauthReason, setReauthReason] = useState<string | null>(null);
+
+  const connectCloudflare = async () => {
+    setConnecting(true);
+    setError(null);
+    try {
+      await signInWithCloudflare(createCloudflareReturnURL(window.location.href));
+    } catch (failure) {
+      if (failure instanceof ReauthenticationRequiredError) {
+        setReauthReason(failure.message);
+      } else {
+        setError(messageOf(failure, 'Unable to connect Cloudflare. Try again.'));
+      }
+      setConnecting(false);
+    }
+  };
+
+  return (
+    <section className="showcase-card grid max-w-xl gap-5 p-6 text-sm" aria-labelledby="get-started-heading">
+      <h2 id="get-started-heading" className="text-base font-semibold text-content-primary">
+        Get started
+      </h2>
+      <ol className="grid gap-4">
+        <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3">
+          <span
+            aria-hidden
+            className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full bg-content-primary text-xs font-semibold text-bolt-elements-background-depth-1"
+          >
+            1
+          </span>
+          <div className="grid gap-2">
+            <p className="font-medium text-content-primary">Connect your Cloudflare account</p>
+            <p className="text-xs text-content-secondary">
+              Your code, builds, and shipped apps live in your own Cloudflare account (Workers Paid starts at $5/mo from
+              Cloudflare).
+            </p>
+            {error ? (
+              <p role="alert" className="text-xs text-content-error">
+                {error}
+              </p>
+            ) : null}
+            {reauthReason ? (
+              <Suspense fallback={null}>
+                <ReauthenticatePrompt
+                  className="text-xs text-content-secondary"
+                  reason={reauthReason}
+                  next="connect Cloudflare"
+                  onError={setError}
+                />
+              </Suspense>
+            ) : (
+              <div>
+                <Button variant="primary" size="sm" loading={connecting} onClick={() => void connectCloudflare()}>
+                  Connect Cloudflare
+                </Button>
+              </div>
+            )}
+          </div>
+        </li>
+        <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 opacity-60">
+          <span
+            aria-hidden
+            className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-xs font-semibold text-content-secondary"
+          >
+            2
+          </span>
+          <div className="grid gap-0.5">
+            <p className="font-medium text-content-primary">Connect Antigravity (or any AI coding agent)</p>
+            <p className="text-xs text-content-secondary">
+              Copy one prompt to build personalized projects, store code, and ship live.
+            </p>
+          </div>
+        </li>
+      </ol>
+      {session?.user.email ? (
+        <p className="border-t border-bolt-elements-borderColor pt-3 text-xs text-content-tertiary">
+          Only joining someone else&apos;s project? Ask them to share it with{' '}
+          <span className="break-all text-content-secondary">{session.user.email}</span> — no Cloudflare account needed.
+        </p>
+      ) : null}
+    </section>
   );
 }

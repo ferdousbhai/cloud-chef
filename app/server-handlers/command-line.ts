@@ -373,6 +373,19 @@ export async function commandLineLoginAction({ request, env }: { request: Reques
   );
 }
 
+async function userHasActiveCloudflare(db: D1Database, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM cloudflare_connections cc
+       JOIN organization_members om ON om.org_id = cc.org_id
+       WHERE om.user_id = ? AND om.role = 'admin' AND cc.status = 'active'
+       LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 /** `POST /api/command-line/login/poll`: the token, once the person approved; 428 while they haven't yet. */
 export async function commandLineLoginPollAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const body = await readJsonRequest(request, loginPollSchema, 'Send the sign-in’s device code.');
@@ -386,11 +399,12 @@ export async function commandLineLoginPollAction({ request, env }: { request: Re
   if (polled === 'expired') {
     return Response.json({ error: 'This sign-in expired. Run cloudchef auth login again.' }, { status: 410 });
   }
-  const user = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?')
-    .bind(polled.userId)
-    .first<{ email: string }>();
+  const [user, hasCloudflare] = await Promise.all([
+    env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(polled.userId).first<{ email: string }>(),
+    userHasActiveCloudflare(env.DB, polled.userId),
+  ]);
   return Response.json(
-    { token: polled.token, user: { email: user?.email ?? '' } },
+    { token: polled.token, user: { email: user?.email ?? '' }, hasCloudflare },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
@@ -430,10 +444,13 @@ export async function commandLineUserAction({ request, env }: { request: Request
   if (!userId) {
     return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
   }
-  const user = await env.DB.prepare('SELECT id, name, email FROM "user" WHERE id = ?')
-    .bind(userId)
-    .first<{ id: string; name: string; email: string }>();
-  return Response.json(user, { headers: { 'Cache-Control': 'no-store' } });
+  const [user, hasCloudflare] = await Promise.all([
+    env.DB.prepare('SELECT id, name, email FROM "user" WHERE id = ?')
+      .bind(userId)
+      .first<{ id: string; name: string; email: string }>(),
+    userHasActiveCloudflare(env.DB, userId),
+  ]);
+  return Response.json(user ? { ...user, hasCloudflare } : null, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /** `GET /api/command-line/runs?project=<id>`: the project's recent publishes, newest first. With `format=tsv` its

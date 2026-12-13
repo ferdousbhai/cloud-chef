@@ -23,14 +23,48 @@ export function Homepage() {
           </Suspense>
         </div>
       ) : (
-        <Suspense fallback={null}>
-          <SignInPrompt
-            title="Sign in to CloudChef"
-            description="Build personalized projects, store code, and ship on your own Cloudflare."
-            returnTo="/"
-            showBrand={false}
-          />
-        </Suspense>
+        <div className="mx-auto grid w-full max-w-lg gap-6 py-6 sm:py-10">
+          <Suspense fallback={null}>
+            <SignInPrompt
+              title="Sign in to CloudChef"
+              description="Build personalized projects, store code, and ship on your own Cloudflare."
+              returnTo="/"
+              showBrand={false}
+            />
+          </Suspense>
+          <ol
+            aria-label="How CloudChef works"
+            className="grid gap-2.5 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/50 p-4 text-xs text-content-secondary"
+          >
+            <li className="flex items-start gap-2.5">
+              <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 font-semibold text-content-primary">
+                1
+              </span>
+              <span>
+                <strong className="font-medium text-content-primary">Connect Cloudflare</strong> — your code and apps
+                stay in your own account.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 font-semibold text-content-primary">
+                2
+              </span>
+              <span>
+                <strong className="font-medium text-content-primary">Copy one prompt into Antigravity</strong> (or
+                Claude Code / Codex) to connect automatically.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 font-semibold text-content-primary">
+                3
+              </span>
+              <span>
+                <strong className="font-medium text-content-primary">Build, store, and ship</strong> — any code saves
+                cleanly; add <code className="font-mono">cloudflare.config.ts</code> to go live on every push.
+              </span>
+            </li>
+          </ol>
+        </div>
       )}
 
       <LazyToaster />

@@ -85,25 +85,21 @@ describe('the sign-in prompt', () => {
     expect(text.indexOf('In your own Cloudflare account')).toBeLessThan(text.indexOf("On someone else's project"));
     expect(text).toContain('In your own Cloudflare account');
     expect(text).toContain('Cloudflare bills you for them');
-    expect(buttons).toContain('Use my Cloudflare account');
+    expect(text).toContain('What happens next');
+    expect(buttons).toContain('Connect Cloudflare');
     expect(buttons).toContain('Sign out');
     expect(text).not.toContain('Continue with Google');
-    expect(text).not.toContain('What happens next');
   });
 
-  it("says what happens on Cloudflare's site before going there", async () => {
+  it("shows what happens on Cloudflare's site directly before connecting in one click", async () => {
     await renderPrompt(signedInWithoutAccount, { title: 'Sign in to open settings.' });
-    const choose = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Use my Cloudflare account',
-    );
-    await act(async () => choose?.click());
     const text = document.body.textContent ?? '';
     expect(text).toContain('What happens next');
     expect(text).toContain('Sign in to Cloudflare, or make a free account there.');
     expect(text).toContain('Workers Paid plan');
     expect(text).toContain('Approve CloudChef.');
-    expect([...document.querySelectorAll('button')].map((button) => button.textContent)).toEqual(
-      expect.arrayContaining(['Continue to Cloudflare', 'Back']),
+    expect([...document.querySelectorAll('button')].map((button) => button.textContent)).toContain(
+      'Connect Cloudflare',
     );
   });
 

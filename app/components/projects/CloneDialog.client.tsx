@@ -6,8 +6,8 @@ import { openProjectInAiPrompt, remixProjectInAiPrompt } from '~/lib/ai-prompts'
 import { AntigravityWalkthrough } from './AntigravityWalkthrough';
 
 /**
- * Work-with-AI modal for any CloudChef project: supports Antigravity and other coding agent harnesses via the
- * built-in skill, with direct CLI and git commands tucked underneath.
+ * Work-with-AI modal for any CloudChef project: 1-click prompt for Antigravity / Claude Code / Codex, with direct CLI
+ * and git commands tucked underneath.
  */
 export function CloneDialog({
   projectId,
@@ -28,40 +28,26 @@ export function CloneDialog({
   const aiPrompt = canEdit ? openProjectInAiPrompt(projectRef, origin) : remixProjectInAiPrompt(projectRef, origin);
 
   return (
-    <Modal onClose={onClose} title="Work on this project with AI" description={name}>
+    <Modal onClose={onClose} title={`Work on ${name} with AI`}>
       <div className="grid gap-4 text-sm">
         <AntigravityWalkthrough prompt={aiPrompt} promptLabel="AI prompt" />
         <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2.5">
           <summary className="cursor-pointer text-xs font-medium text-content-secondary">
-            Or use the terminal (CLI / git)
+            CLI &amp; git commands
           </summary>
-          <div className="mt-3 grid gap-3 text-xs">
-            <div className="grid gap-1.5">
-              <p className="font-medium text-content-primary">With the cloudchef CLI</p>
-              {!canEdit ? (
-                <CopyableCommand
-                  label="cloudchef remix command"
-                  command={`cloudchef repo fork ${projectRef} --clone`}
-                />
-              ) : null}
-              <CopyableCommand label="cloudchef command" command={`cloudchef repo clone ${projectRef}`} />
-              <p className="text-content-secondary">
-                Install once: <code className="font-mono">curl -fsSL {origin}/install.sh | bash</code>, then{' '}
-                <code className="font-mono">cloudchef auth login</code>.
-              </p>
-            </div>
-            <div className="grid gap-1.5 border-t border-bolt-elements-borderColor pt-3">
-              <p className="font-medium text-content-primary">Direct git address</p>
-              <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
-              <p className="text-content-secondary">
-                Use a command-line token from{' '}
-                <a className="underline" href="/settings#command-line">
-                  Settings
-                </a>{' '}
-                if git asks for a password. Pushing to <code className="font-mono">main</code> ships automatically when{' '}
-                <code className="font-mono">cloudflare.config.ts</code> is present.
-              </p>
-            </div>
+          <div className="mt-3 grid gap-2.5 text-xs">
+            {!canEdit ? (
+              <CopyableCommand label="cloudchef remix command" command={`cloudchef repo fork ${projectRef} --clone`} />
+            ) : null}
+            <CopyableCommand label="cloudchef command" command={`cloudchef repo clone ${projectRef}`} />
+            <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
+            <p className="text-content-tertiary">
+              If git asks for a password, use a token from{' '}
+              <a className="underline" href="/settings#command-line">
+                Settings
+              </a>
+              .
+            </p>
           </div>
         </details>
       </div>

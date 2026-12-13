@@ -28,7 +28,7 @@ afterEach(async () => {
 
 async function renderDialog() {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <ShipAppDialog onClose={() => undefined} initialMethod="ai" /> }),
+    routeTree: createRootRoute({ component: () => <ShipAppDialog onClose={() => undefined} /> }),
     history: createMemoryHistory(),
   });
   await router.load();
@@ -37,7 +37,7 @@ async function renderDialog() {
 }
 
 describe('ShipAppDialog', () => {
-  it('supports starting with Antigravity or another coding agent and switching prompts', async () => {
+  it('defaults to With AI with 1-click prompt copying, intent toggle, Antigravity download, and manual CLI toggle', async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await renderDialog();
@@ -45,29 +45,26 @@ describe('ShipAppDialog', () => {
     expect(document.querySelector(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`)?.textContent).toContain(
       'Download Antigravity',
     );
-    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
 
     const promptText = () => document.querySelector('[aria-label="AI prompt"]')?.textContent ?? '';
     expect(promptText()).toContain('personalized project');
 
-    const saveButton = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Save code');
+    const saveButton = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Save a local folder',
+    );
     await act(async () => saveButton?.click());
-    expect(promptText()).toContain('save this folder as a new project on my CloudChef account');
-
-    const shipButton = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Ship live to Cloudflare',
-    );
-    await act(async () => shipButton?.click());
-    expect(promptText()).toContain('working cloudflare.config.ts');
-
-    const existingButton = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Work on an existing project',
-    );
-    await act(async () => existingButton?.click());
-    expect(promptText()).toContain('cloudchef repo list');
+    expect(promptText()).toContain('save this folder as a project');
 
     const copyButton = document.querySelector<HTMLButtonElement>('button[aria-label="Copy the ai prompt"]');
     await act(async () => copyButton?.click());
     expect(writeText).toHaveBeenCalledWith(promptText());
+
+    const installToggle = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Install CLI manually',
+    );
+    await act(async () => installToggle?.click());
+    expect(document.querySelector('[aria-label="CLI install command"]')?.textContent).toContain(
+      '/install.sh | bash && cloudchef auth login',
+    );
   });
 });

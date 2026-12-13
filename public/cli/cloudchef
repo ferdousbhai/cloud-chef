@@ -816,6 +816,8 @@ cmd_auth_login() {
   done
   token="$(json_field token "$HTTP_BODY")"
   email="$(json_field email "$HTTP_BODY")"
+  local has_cf
+  has_cf="$(json_field hasCloudflare "$HTTP_BODY")"
   [ -n "$token" ] || die "The server didn't send a token."
   (
     umask 077
@@ -823,10 +825,13 @@ cmd_auth_login() {
   ) || die "Could not save the token to $TOKEN_FILE."
   cmd_auth_setup_git >/dev/null
   printf 'Logged in as %s\n' "${email:-your CloudChef account}"
+  if [ "$has_cf" = "false" ]; then
+    printf 'Next: connect your Cloudflare account at %s/sign-in to create and ship your own projects.\n' "$HOST"
+  fi
 }
 
 cmd_auth_status() {
-  local token source email
+  local token source email has_cf
   token="$(read_token)"
   if [ -z "$token" ]; then
     printf 'Not logged in to %s. Run: cloudchef auth login\n' "$(host_display)"
@@ -841,8 +846,12 @@ cmd_auth_status() {
   fi
   http_ok
   email="$(json_field email "$HTTP_BODY")"
+  has_cf="$(json_field hasCloudflare "$HTTP_BODY")"
   printf 'Logged in to %s as %s\n' "$(host_display)" "$email"
   printf 'Token: %s\n' "$source"
+  if [ "$has_cf" = "false" ]; then
+    printf 'Cloudflare: not connected (connect at %s/sign-in to create your own projects)\n' "$HOST"
+  fi
 }
 
 cmd_auth_logout() {
@@ -2024,10 +2033,11 @@ machine-readable JSON.
   - Say **project** (not repository/repo), **remix** (not fork), **ship / put live** (not deploy), **comments** (not issues).
 - Handle git commands, branches, and `cloudchef` CLI calls yourself; report outcomes clearly (e.g., saved link, live URL, or preview URL).
 
-## Setup
+## Setup (handle automatically)
 
-- If `cloudchef` is not installed yet: `curl -fsSL https://cloudchef.build/install.sh | bash` (installs the CLI and this skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
-- If not signed in (`cloudchef auth status` fails): `cloudchef auth login` (opens the browser to approve this computer).
+- If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
+- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened (and **Connect Cloudflare** if shown).
+- If creating a project fails because Cloudflare is not connected yet, send the user to `https://cloudchef.build/sign-in` to click **Connect Cloudflare** once, then retry.
 
 ## Storing code projects (and shipping live to Cloudflare)
 

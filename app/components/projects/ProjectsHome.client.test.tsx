@@ -157,7 +157,7 @@ function card(title: string): HTMLElement {
   return found;
 }
 
-const ADD = 'button[title="New project"]';
+const ADD = 'button[title="Add a project"]';
 
 /** Opens the "Add an existing project" menu and returns its choices. */
 async function addChoices(): Promise<string[]> {
@@ -252,15 +252,17 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).not.toMatch(/Owner|Can edit/);
   });
 
-  it('guides a person with no projects yet through AI coding agent setup', async () => {
+  it('guides a person with no projects yet through starting their first project with AI', async () => {
     context = personal;
     await render('user-empty');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('No projects yet.'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Start your first project'));
 
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector(ADD)).not.toBeNull();
+    expect(document.body.textContent).toContain('Cloudflare connected');
     expect(document.body.textContent).toContain('Download Antigravity');
-    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
+    expect(document.body.textContent).toContain('Build something new');
+    expect(document.body.textContent).toContain('Save a local folder');
   });
 
   it("shows a team admin the team's projects, with no section of their own", async () => {

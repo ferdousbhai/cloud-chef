@@ -17,10 +17,11 @@ machine-readable JSON.
   - Say **project** (not repository/repo), **remix** (not fork), **ship / put live** (not deploy), **comments** (not issues).
 - Handle git commands, branches, and `cloudchef` CLI calls yourself; report outcomes clearly (e.g., saved link, live URL, or preview URL).
 
-## Setup
+## Setup (handle automatically)
 
-- If `cloudchef` is not installed yet: `curl -fsSL https://cloudchef.build/install.sh | bash` (installs the CLI and this skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
-- If not signed in (`cloudchef auth status` fails): `cloudchef auth login` (opens the browser to approve this computer).
+- If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
+- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to click **Approve connection** in the browser tab that just opened (and **Connect Cloudflare** if shown).
+- If creating a project fails because Cloudflare is not connected yet, send the user to `https://cloudchef.build/sign-in` to click **Connect Cloudflare** once, then retry.
 
 ## Storing code projects (and shipping live to Cloudflare)
 

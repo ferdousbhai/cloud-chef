@@ -45,7 +45,7 @@ describe('CloneDialog', () => {
 
     const downloadLink = document.querySelector<HTMLAnchorElement>(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`);
     expect(downloadLink?.textContent).toContain('Download Antigravity');
-    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
+    expect(document.body.textContent).toContain('Install CLI manually');
     expect(command('AI prompt')).toContain('cloudchef repo clone sara/booking-site');
     expect(command('cloudchef command')).toBe('cloudchef repo clone sara/booking-site');
     expect(command('git command')).toBe(`git clone ${window.location.origin}/sara/booking-site.git`);

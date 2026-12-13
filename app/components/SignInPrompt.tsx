@@ -306,8 +306,6 @@ function ChooseSpace({ initialError = null, returnTo }: { initialError?: string 
   const { data: session } = authClient.useSession();
   const [busy, setBusy] = useState<'cloudflare' | 'sign-out' | null>(null);
   const [error, setError] = useState<string | null>(initialError);
-  // What happens on Cloudflare's site is said before going there, so its pages aren't a surprise.
-  const [showCloudflareSteps, setShowCloudflareSteps] = useState(false);
   // Connecting Cloudflare to a Google or emailed-link account asks for a recent sign-in first.
   const [reauthenticateReason, setReauthenticateReason] = useState<string | null>(null);
 
@@ -354,28 +352,18 @@ function ChooseSpace({ initialError = null, returnTo }: { initialError?: string 
       ) : null}
       <SpaceChoice
         title="In your own Cloudflare account"
-        details={showCloudflareSteps ? <CloudflareSteps /> : null}
+        details={<CloudflareSteps />}
         action={
-          showCloudflareSteps ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                loading={busy === 'cloudflare'}
-                onClick={() => void run('cloudflare', () => signInWithCloudflare(returnURLFor(returnTo)))}
-              >
-                Continue to Cloudflare
-              </Button>
-              <Button variant="neutral" disabled={busy === 'cloudflare'} onClick={() => setShowCloudflareSteps(false)}>
-                Back
-              </Button>
-            </div>
-          ) : (
-            <Button variant="neutral" onClick={() => setShowCloudflareSteps(true)}>
-              Use my Cloudflare account
-            </Button>
-          )
+          <Button
+            variant="primary"
+            loading={busy === 'cloudflare'}
+            onClick={() => void run('cloudflare', () => signInWithCloudflare(returnURLFor(returnTo)))}
+          >
+            Connect Cloudflare
+          </Button>
         }
       >
-        Your code, builds, and deployed apps run in your account, and Cloudflare bills you for them.
+        Your code, builds, and shipped apps run in your account, and Cloudflare bills you for them.
       </SpaceChoice>
       <SpaceChoice title="On someone else's project">
         Ask the owner to share a project with <span className="break-all">{session.user.email}</span>. It runs in their

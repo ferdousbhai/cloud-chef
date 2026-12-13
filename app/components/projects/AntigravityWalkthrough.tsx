@@ -1,37 +1,35 @@
 import { useState, type ReactNode } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
-import { Button, buttonClassNames } from '@ui/Button';
-import { ANTIGRAVITY_DOWNLOAD_URL } from '~/lib/ai-prompts';
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
+import { Button } from '@ui/Button';
+import { ANTIGRAVITY_DOWNLOAD_URL, buildPersonalProjectPrompt, saveProjectPrompt } from '~/lib/ai-prompts';
 import { classNames } from '~/utils/classNames';
 
-type Harness = 'antigravity' | 'other';
-
 /**
- * Harness-agnostic walkthrough for working on any CloudChef project with Antigravity desktop app or any other AI
- * coding agent (Claude Code, Codex, OpenCode, Cursor, etc.) via the built-in `cloudchef` skill and CLI.
+ * One-click prompt handoff for Antigravity, Claude Code, Codex, or any other AI coding agent, with an optional
+ * 1-line terminal install command tucked quietly underneath.
  */
 export function AntigravityWalkthrough({
   prompt,
   promptLabel = 'AI prompt',
-  promptStepTitle = 'Paste this prompt into your AI agent',
+  promptStepTitle = 'Paste into Antigravity, Claude Code, or Codex',
   beforePrompt,
   promptActions,
 }: {
   prompt: string;
   promptLabel?: string;
   promptStepTitle?: string;
-  /** Optional content rendered directly above the prompt box (e.g., mode switcher). */
+  /** Optional intent switcher rendered directly above the prompt box. */
   beforePrompt?: ReactNode;
   /** Optional inline actions shown beside the Copy prompt button. */
   promptActions?: ReactNode;
 }) {
-  const [harness, setHarness] = useState<Harness>('antigravity');
   const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
+  const [showTerminal, setShowTerminal] = useState(false);
   const [copiedInstall, setCopiedInstall] = useState(false);
   const [failed, setFailed] = useState(false);
   const copied = copiedPrompt === prompt;
   const origin = 'window' in globalThis ? window.location.origin : 'https://cloudchef.build';
-  const installCmd = `curl -fsSL ${origin}/install.sh | bash`;
+  const installCmd = `curl -fsSL ${origin}/install.sh | bash && cloudchef auth login`;
 
   const copyPrompt = async () => {
     try {
@@ -47,6 +45,7 @@ export function AntigravityWalkthrough({
   const copyInstall = async () => {
     try {
       await navigator.clipboard.writeText(installCmd);
+      setFailed(false);
       setCopiedInstall(true);
       window.setTimeout(() => setCopiedInstall(false), 2_000);
     } catch {
@@ -55,128 +54,120 @@ export function AntigravityWalkthrough({
   };
 
   return (
-    <div className="grid gap-4 text-sm">
-      <div
-        role="group"
-        aria-label="Choose your AI agent"
-        className="inline-flex w-fit rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-0.5 text-xs"
-      >
+    <div className="grid gap-3 text-sm">
+      {beforePrompt}
+      <div className="grid gap-2">
+        <p className="text-xs font-medium text-content-secondary">{promptStepTitle}</p>
+        <code
+          aria-label={promptLabel}
+          className="block select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary wrap-anywhere"
+        >
+          {prompt}
+        </code>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            icon={copied ? <CheckIcon /> : <CopyIcon />}
+            aria-label={`${copied ? 'Copied' : 'Copy'} the ${promptLabel.toLowerCase()}`}
+            onClick={() => void copyPrompt()}
+          >
+            {copied ? 'Copied' : 'Copy prompt'}
+          </Button>
+          {promptActions}
+        </div>
+        {failed ? (
+          <p role="alert" className="text-xs text-content-secondary">
+            Could not copy to clipboard.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-tertiary">
+        <a
+          href={ANTIGRAVITY_DOWNLOAD_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-content-secondary no-underline hover:text-content-primary hover:underline"
+        >
+          Download Antigravity
+          <ExternalLinkIcon className="size-3" aria-hidden />
+        </a>
+        <span aria-hidden>·</span>
         <button
           type="button"
-          aria-pressed={harness === 'antigravity'}
-          onClick={() => setHarness('antigravity')}
-          className={classNames(
-            'rounded px-2.5 py-1 font-medium transition-colors',
-            harness === 'antigravity'
-              ? 'bg-bolt-elements-background-depth-1 text-content-primary shadow-xs'
-              : 'text-content-secondary hover:text-content-primary',
-          )}
+          className="text-content-secondary hover:text-content-primary hover:underline"
+          aria-expanded={showTerminal}
+          onClick={() => setShowTerminal((open) => !open)}
         >
-          Antigravity
-        </button>
-        <button
-          type="button"
-          aria-pressed={harness === 'other'}
-          onClick={() => setHarness('other')}
-          className={classNames(
-            'rounded px-2.5 py-1 font-medium transition-colors',
-            harness === 'other'
-              ? 'bg-bolt-elements-background-depth-1 text-content-primary shadow-xs'
-              : 'text-content-secondary hover:text-content-primary',
-          )}
-        >
-          Claude Code / Codex / Other agents
+          {showTerminal ? 'Hide terminal install' : 'Install CLI manually'}
         </button>
       </div>
 
-      <ol className="grid gap-4" aria-label="Agent setup steps">
-        {harness === 'antigravity' ? (
-          <WalkthroughStep number={1} title="Open the Antigravity desktop app">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-content-secondary">
-                macOS, Windows, and Linux — open a folder or start a chat.
-              </p>
-              <a
-                href={ANTIGRAVITY_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonClassNames({ variant: 'neutral', size: 'xs' })}
-              >
-                <DownloadIcon aria-hidden />
-                Download Antigravity
-                <ExternalLinkIcon className="size-3" aria-hidden />
-              </a>
-            </div>
-          </WalkthroughStep>
-        ) : (
-          <WalkthroughStep number={1} title="Install the cloudchef skill & CLI once">
-            <p className="text-xs text-content-secondary">
-              Installs the <code className="font-mono">cloudchef</code> CLI and its agent skill (
-              <code className="font-mono">SKILL.md</code>) for Antigravity, Claude Code, Codex, OpenCode, and other
-              harnesses.
-            </p>
-            <div className="flex min-w-0 items-center gap-2">
-              <code className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere">
-                {installCmd}
-              </code>
-              <Button
-                size="xs"
-                variant="neutral"
-                icon={copiedInstall ? <CheckIcon /> : <CopyIcon />}
-                onClick={() => void copyInstall()}
-              >
-                {copiedInstall ? 'Copied' : 'Copy'}
-              </Button>
-            </div>
-          </WalkthroughStep>
-        )}
-
-        <WalkthroughStep number={2} title={promptStepTitle}>
-          <div className="grid gap-2">
-            {beforePrompt}
-            <code
-              aria-label={promptLabel}
-              className="block select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2.5 text-xs leading-relaxed text-content-primary wrap-anywhere"
-            >
-              {prompt}
-            </code>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                variant="primary"
-                icon={copied ? <CheckIcon /> : <CopyIcon />}
-                aria-label={`${copied ? 'Copied' : 'Copy'} the ${promptLabel.toLowerCase()}`}
-                onClick={() => void copyPrompt()}
-              >
-                {copied ? 'Copied' : 'Copy prompt'}
-              </Button>
-              {promptActions}
-            </div>
-            {failed ? (
-              <p role="alert" className="text-xs text-content-secondary">
-                Could not copy to clipboard.
-              </p>
-            ) : null}
-          </div>
-        </WalkthroughStep>
-      </ol>
+      {showTerminal ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <code
+            aria-label="CLI install command"
+            className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere"
+          >
+            {installCmd}
+          </code>
+          <Button
+            size="xs"
+            variant="neutral"
+            icon={copiedInstall ? <CheckIcon /> : <CopyIcon />}
+            aria-label={copiedInstall ? 'Copied the install command' : 'Copy the install command'}
+            onClick={() => void copyInstall()}
+          >
+            {copiedInstall ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function WalkthroughStep({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+/** Shared 2-intent ("Build something new" / "Save a local folder") AI prompt handoff used on `/` and in New project. */
+export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode }) {
+  const [mode, setMode] = useState<'personal' | 'save'>('personal');
+  const origin = 'window' in globalThis ? window.location.origin : 'https://cloudchef.build';
+  const prompt = mode === 'personal' ? buildPersonalProjectPrompt(origin) : saveProjectPrompt(origin);
+
   return (
-    <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5">
-      <span
-        aria-hidden
-        className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-xs font-semibold text-content-primary"
-      >
-        {number}
-      </span>
-      <div className="grid min-w-0 gap-1.5">
-        <p className="font-medium text-content-primary">{title}</p>
-        {children}
-      </div>
-    </li>
+    <AntigravityWalkthrough
+      prompt={prompt}
+      promptLabel="AI prompt"
+      promptStepTitle={
+        mode === 'personal'
+          ? 'Paste into Antigravity, Claude Code, or Codex'
+          : 'Open your project folder in your AI agent and paste'
+      }
+      beforePrompt={
+        <div role="group" aria-label="What are you starting?" className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ['personal', 'Build something new'],
+              ['save', 'Save a local folder'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={mode === key}
+              onClick={() => setMode(key)}
+              className={classNames(
+                'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                mode === key
+                  ? 'border-content-primary bg-content-primary text-bolt-elements-background-depth-1'
+                  : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 text-content-secondary hover:text-content-primary',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
+      promptActions={promptActions}
+    />
   );
 }

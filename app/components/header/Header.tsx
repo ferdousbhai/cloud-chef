@@ -31,26 +31,35 @@ export function Header() {
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">
-        <Button
-          variant="primary"
-          size="xs"
-          icon={
-            <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden>
-              <path
-                d="M8 2.75a.5.5 0 0 0-1 0V7H2.75a.5.5 0 0 0 0 1H7v4.25a.5.5 0 0 0 1 0V8h4.25a.5.5 0 0 0 0-1H8V2.75Z"
-                fill="currentColor"
-                fillRule="evenodd"
-                clipRule="evenodd"
-              />
-            </svg>
-          }
-          aria-label="New project"
-          onClick={() => setShowShip(true)}
-        >
-          <span>
-            New<span className="hidden sm:inline"> project</span>
-          </span>
-        </Button>
+        {session?.context ? (
+          <Button
+            variant="primary"
+            size="xs"
+            icon={
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 15 15"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden
+              >
+                <path
+                  d="M8 2.75a.5.5 0 0 0-1 0V7H2.75a.5.5 0 0 0 0 1H7v4.25a.5.5 0 0 0 1 0V8h4.25a.5.5 0 0 0 0-1H8V2.75Z"
+                  fill="currentColor"
+                  fillRule="evenodd"
+                  clipRule="evenodd"
+                />
+              </svg>
+            }
+            aria-label="New project"
+            onClick={() => setShowShip(true)}
+          >
+            <span>
+              New<span className="hidden sm:inline"> project</span>
+            </span>
+          </Button>
+        ) : null}
         {SignedInHeaderControls && session ? (
           <Suspense fallback={null}>
             {/* oxlint-disable-next-line react/static-components */}

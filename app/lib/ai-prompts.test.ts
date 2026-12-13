@@ -11,8 +11,6 @@ import {
   populateNewProjectPrompt,
   remixProjectInAiPrompt,
   saveProjectPrompt,
-  shipAppPrompt,
-  workOnAnyProjectPrompt,
 } from './ai-prompts';
 
 describe('AI prompt builders', () => {
@@ -20,15 +18,14 @@ describe('AI prompt builders', () => {
     expect(ANTIGRAVITY_DOWNLOAD_URL).toBe('https://antigravity.google/download');
   });
 
-  it('reference SKILL.md, cover personalized, code-first, and shipping flows, and avoid leaking secret values', () => {
+  it('reference SKILL.md and install.sh fallback, cover personalized, code-first, and shipping flows, and avoid leaking secret values', () => {
+    expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
+    expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/install.sh');
     expect(buildPersonalProjectPrompt()).toContain('personalized project');
     expect(buildPersonalProjectPrompt()).toContain('cloudflare.config.ts');
-    expect(saveProjectPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
-    expect(saveProjectPrompt()).toContain('install cloudchef');
-    expect(shipAppPrompt()).toContain('cloudflare.config.ts');
+    expect(saveProjectPrompt()).toContain('save this folder as a project');
     expect(populateNewProjectPrompt('ferdous/demo')).toContain('ferdous/demo');
     expect(enableShippingPrompt('ferdous/demo')).toContain('cloudflare.config.ts');
-    expect(workOnAnyProjectPrompt()).toContain('cloudchef repo list');
     expect(openProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo clone ferdous/demo');
     expect(remixProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo fork ferdous/demo --clone');
     expect(

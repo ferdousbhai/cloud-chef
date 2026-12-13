@@ -91,6 +91,7 @@ class FakeCloudChef {
   rewrites: Record<string, string>[] = [];
   /** What a rewrite of main answers instead of moving it, when set. */
   rewriteRefusal: { status: number; error: string } | null = null;
+  hasCloudflare = true;
   gitRoot: string;
 
   constructor(gitRoot: string) {
@@ -167,14 +168,14 @@ class FakeCloudChef {
       if (this.polls < 2) {
         return json(428, { error: 'pending' });
       }
-      return json(200, { token: TOKEN, user: { email: 'sara@example.com' } });
+      return json(200, { token: TOKEN, user: { email: 'sara@example.com' }, hasCloudflare: this.hasCloudflare });
     }
 
     if (request.headers.authorization !== `Bearer ${TOKEN}`) {
       return json(401, { error: 'Use a command-line token from CloudChef Settings.' });
     }
     if (route === 'GET /api/command-line/user') {
-      return json(200, { id: 'u1', name: 'Sara', email: 'sara@example.com' });
+      return json(200, { id: 'u1', name: 'Sara', email: 'sara@example.com', hasCloudflare: this.hasCloudflare });
     }
     if (route === 'GET /api/command-line/projects') {
       if (url.searchParams.get('format') === 'tsv') {
@@ -573,6 +574,21 @@ describe('cloudchef auth', () => {
 
     const status = await cli(home, ['auth', 'status']);
     expect(status.stdout).toContain(`Logged in to 127.0.0.1:${port} as sara@example.com`);
+    expect(status.stdout).not.toContain('not connected');
+
+    // When Cloudflare isn't connected yet, auth login and status point straight to /sign-in.
+    fake.hasCloudflare = false;
+    try {
+      const noCfLogin = await cli(makeHome(false), ['auth', 'login']);
+      expect(noCfLogin.code).toBe(0);
+      expect(noCfLogin.stdout).toContain(`${fake.host}/sign-in`);
+
+      const noCfStatus = await cli(home, ['auth', 'status']);
+      expect(noCfStatus.code).toBe(0);
+      expect(noCfStatus.stdout).toContain(`Cloudflare: not connected (connect at ${fake.host}/sign-in`);
+    } finally {
+      fake.hasCloudflare = true;
+    }
   });
 
   it('answers git only for the CloudChef host', async () => {

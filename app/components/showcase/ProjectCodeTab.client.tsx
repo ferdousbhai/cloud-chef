@@ -12,6 +12,7 @@ import {
 } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
+import { AntigravityWalkthrough } from '~/components/projects/AntigravityWalkthrough';
 import { populateNewProjectPrompt } from '~/lib/ai-prompts';
 import {
   carriedVersions,
@@ -78,7 +79,6 @@ export function ProjectCodeTab({
   const [markdownMode, setMarkdownMode] = useState<'rendered' | 'raw'>('rendered');
   const [downloading, setDownloading] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
-  const [copiedQuickstart, setCopiedQuickstart] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const treeKey = `${projectId}:${selectedRef}`;
@@ -190,16 +190,9 @@ export function ProjectCodeTab({
 
   const projectRef = fullName ?? projectId;
   const quickstartPrompt = populateNewProjectPrompt(projectRef, window.location.origin);
-  const copyQuickstart = async () => {
-    try {
-      await navigator.clipboard.writeText(quickstartPrompt);
-      setCopiedQuickstart(true);
-      lazyToast.success('Prompt copied for your AI agent.');
-      window.setTimeout(() => setCopiedQuickstart(false), 2_000);
-    } catch {
-      lazyToast.error('Could not copy prompt.');
-    }
-  };
+  const gitUrl = fullName
+    ? `${window.location.origin}/${fullName}.git`
+    : `${window.location.origin}/git/${projectId}.git`;
 
   return (
     <div className="grid gap-4">
@@ -263,9 +256,11 @@ export function ProjectCodeTab({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
-            Open with AI
-          </Button>
+          {tree?.files.length !== 0 ? (
+            <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
+              Open with AI
+            </Button>
+          ) : null}
           {tree?.commit ? (
             <Button
               size="xs"
@@ -291,32 +286,18 @@ export function ProjectCodeTab({
           <Spinner /> Loading files…
         </div>
       ) : tree.files.length === 0 ? (
-        <div className="showcase-card grid gap-4 p-6 text-sm text-content-secondary">
-          <div className="grid gap-1">
-            <h2 className="text-base font-semibold text-content-primary">This project is ready for code</h2>
-            <p>
-              Paste this prompt into Antigravity (or Claude Code, Codex, OpenCode, or any other AI coding agent) from
-              your local folder to save your code here. Add a{' '}
-              <code className="font-mono text-xs">cloudflare.config.ts</code> whenever you want CloudChef to ship it
-              live.
-            </p>
-          </div>
-          <code className="block select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary wrap-anywhere">
-            {quickstartPrompt}
-          </code>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="xs"
-              variant="primary"
-              icon={copiedQuickstart ? <CheckIcon /> : <CopyIcon />}
-              onClick={() => void copyQuickstart()}
-            >
-              {copiedQuickstart ? 'Copied prompt' : 'Copy prompt for AI'}
-            </Button>
-            <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
-              Setup & terminal commands
-            </Button>
-          </div>
+        <div className="showcase-card grid max-w-2xl gap-4 p-6 text-sm text-content-secondary">
+          <h2 className="text-base font-semibold text-content-primary">Ready for code</h2>
+          <AntigravityWalkthrough
+            prompt={quickstartPrompt}
+            promptStepTitle="Open your folder in Antigravity, Claude Code, or Codex and paste"
+          />
+          <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-medium text-content-secondary">Push directly with git</summary>
+            <pre className="mt-2 overflow-x-auto rounded bg-bolt-elements-background-depth-2 p-2 font-mono text-[11px] leading-relaxed text-content-primary select-all">
+              <code>{`git remote add origin ${gitUrl}\ngit push -u origin main`}</code>
+            </pre>
+          </details>
         </div>
       ) : (
         <div className="showcase-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">
