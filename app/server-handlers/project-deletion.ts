@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
+import { CloudflareAuthorizationEndedError } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
 import {
   deleteProjectResources,
@@ -57,13 +58,35 @@ async function readPlan(env: Env, userId: string, projectId: string, openAccount
   if (!connection) {
     throw new OrganizationError('This project’s hosting backend is unavailable.', 409);
   }
-  const [api, workerNames] = await Promise.all([openAccount(env, connection), projectWorkerNames(env.DB, project.id)]);
+  const workerNames = await projectWorkerNames(env.DB, project.id);
+  const hasWorkers = workerNames.length > 0 || Boolean(project.deployWorkerName);
+  if (!hasWorkers) {
+    return {
+      project,
+      api: null,
+      plan: {
+        sites: project.siteUrl ? [project.siteUrl] : [],
+        workers: [],
+        resources: [],
+        kept: [],
+        repository: project.repo,
+      },
+    };
+  }
+  const api = await openAccount(env, connection);
   const plan = await planProjectDeletion(api, project, workerNames);
   return { project, api, plan };
 }
 
 function accountUnreadable(error: CloudflareAccountApiError): Response {
   return Response.json({ error: `The hosting backend couldn’t be read: ${error.message}` }, { status: 502 });
+}
+
+function backendCredentialsUnavailable(): Response {
+  return Response.json(
+    { error: 'CloudChef hosting credentials need to be refreshed. Try again shortly.' },
+    { status: 503, headers: NO_STORE },
+  );
 }
 
 /** `POST /api/projects/delete/preview`: what deleting a project would remove, and what it would keep. */
@@ -83,12 +106,12 @@ export function projectDeletionPreviewAction({
     }
     try {
       const read = await readPlan(env, session.user.id, body.data.projectId, openAccount);
-      if (read instanceof Response) {
-        return read;
-      }
       const { project, plan } = read;
       return Response.json({ name: project.name, ...plan }, { headers: NO_STORE });
     } catch (error) {
+      if (error instanceof CloudflareAuthorizationEndedError) {
+        return backendCredentialsUnavailable();
+      }
       if (error instanceof CloudflareAccountApiError) {
         return accountUnreadable(error);
       }
@@ -111,19 +134,20 @@ export async function deleteManagedProject(args: {
   const deleteRepository = args.deleteRepository ?? deleteRepositoryThroughRuntime;
   try {
     const read = await readPlan(args.env, args.userId, args.projectId, openAccount);
-    if (read instanceof Response) {
-      return read;
-    }
     const { project, api, plan } = read;
     if (args.confirm !== undefined && args.confirm !== project.name) {
       return Response.json({ error: `Type ${project.name} to confirm.` }, { status: 400 });
     }
-    const result = await deleteProjectResources(
-      api,
-      plan,
-      () => deleteRepository({ request: args.request, env: args.env, userId: args.userId, project }),
-      async () => undefined,
-    );
+    const result = api
+      ? await deleteProjectResources(
+          api,
+          plan,
+          () => deleteRepository({ request: args.request, env: args.env, userId: args.userId, project }),
+          async () => undefined,
+        )
+      : await deleteCodeOnlyProjectResources(plan.repository, () =>
+          deleteRepository({ request: args.request, env: args.env, userId: args.userId, project }),
+        );
     if (result.failed) {
       return Response.json(
         {
@@ -137,11 +161,34 @@ export async function deleteManagedProject(args: {
     await deleteProjectCoverBestEffort(args.env, project.coverKey);
     return Response.json({ deleted: result.deleted, name: project.name }, { headers: NO_STORE });
   } catch (error) {
+    if (error instanceof CloudflareAuthorizationEndedError) {
+      return backendCredentialsUnavailable();
+    }
     if (error instanceof CloudflareAccountApiError) {
       return accountUnreadable(error);
     }
     throw error;
   }
+}
+
+async function deleteCodeOnlyProjectResources(
+  repository: string | null,
+  deleteRepository: () => Promise<void>,
+): Promise<{ deleted: string[]; failed: { step: string; reason: string } | null }> {
+  const deleted: string[] = [];
+  if (repository) {
+    try {
+      await deleteRepository();
+    } catch (error) {
+      return {
+        deleted,
+        failed: { step: 'Code and its history', reason: error instanceof Error ? error.message : String(error) },
+      };
+    }
+    deleted.push('Code and its history');
+  }
+  deleted.push('Everyone’s workspaces of it');
+  return { deleted, failed: null };
 }
 
 /**

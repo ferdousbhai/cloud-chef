@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import type { CloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
+import { CloudflareAuthorizationEndedError } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { getHostingProvider, isPlatformHostingAccount } from '~/lib/.server/hosting';
 import {
   CloudflareAccountApiError,
@@ -120,6 +121,12 @@ function tsvResponse(rows: readonly (readonly (string | number | null | undefine
 function formatError(error: Error | null, fallback: string): Response {
   if (error instanceof OrganizationError || error instanceof ProjectShareError || error instanceof ShowcaseError) {
     return Response.json({ error: error.message }, { status: error.status, headers: NO_STORE });
+  }
+  if (error instanceof CloudflareAuthorizationEndedError) {
+    return Response.json(
+      { error: 'CloudChef hosting credentials need to be refreshed. Try again shortly.' },
+      { status: 503, headers: NO_STORE },
+    );
   }
   if (error instanceof CloudflareAccountApiError) {
     return Response.json(

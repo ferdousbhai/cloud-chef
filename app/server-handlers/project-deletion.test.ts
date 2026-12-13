@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CORE_CLOUDFLARE_OAUTH_SCOPES } from '~/lib/.server/cloudflare/cloudflare-oauth-scope-manifest';
+import { CloudflareAuthorizationEndedError } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import type { ProjectDeletionApi } from '~/lib/.server/cloudflare/project-deletion';
 import type { WorkerBinding } from '~/lib/.server/cloudflare/user-account-api';
 import { ORG, teamFixture } from '~/test/project-fixture';
@@ -205,5 +206,43 @@ describe('deleting a project', () => {
     expect((await asked(sara.userId)).status).toBe(403);
     const allowed = await asked(admin.userId);
     expect(await allowed.json()).toEqual({ repo: 't-storefront' });
+  });
+
+  it('deletes a code-only project without opening the hosting account API, and returns 503 when backend auth expired', async () => {
+    const team = await teamFixture();
+    const CODE_ONLY = '55555555-5555-4555-8555-555555555555';
+    team.database.exec(`
+      INSERT INTO org_projects (id, connection_id, org_id, name, slug, artifact_repo, created_from, created_at)
+        VALUES ('${CODE_ONLY}', 'team-connection', '${ORG}', 'Notes CLI', 'notes-cli', 't-notes', 'zip', 1),
+               ('${SITE}', 'team-connection', '${ORG}', 'Storefront', 'storefront', 't-storefront', 'zip', 2);
+      INSERT INTO project_deployments (id, project_id, kind, branch, commit_sha, state, worker_name, created_at, updated_at)
+        VALUES ('d1', '${SITE}', 'production', 'main', '${'a'.repeat(40)}', 'succeeded', 'storefront', 1, 1);
+    `);
+    const expiredAccount = async () => {
+      throw new CloudflareAuthorizationEndedError('Hosting backend authorization expired.');
+    };
+    const deletedRepos: string[] = [];
+
+    const codeOnlyResponse = await deleteProjectAction({
+      request: team.browser(team.admin.cookie, '/api/projects/delete', { projectId: CODE_ONLY, confirm: 'Notes CLI' }),
+      env: team.env,
+      openAccount: expiredAccount,
+      deleteRepository: async ({ project }) => {
+        deletedRepos.push(project.repo ?? '');
+      },
+    });
+    expect(codeOnlyResponse.status).toBe(200);
+    expect(deletedRepos).toEqual(['t-notes']);
+
+    const liveResponse = await deleteProjectAction({
+      request: team.browser(team.admin.cookie, '/api/projects/delete', { projectId: SITE, confirm: 'Storefront' }),
+      env: team.env,
+      openAccount: expiredAccount,
+      deleteRepository: async () => undefined,
+    });
+    expect(liveResponse.status).toBe(503);
+    expect(await liveResponse.json()).toMatchObject({
+      error: expect.stringContaining('hosting credentials'),
+    });
   });
 });

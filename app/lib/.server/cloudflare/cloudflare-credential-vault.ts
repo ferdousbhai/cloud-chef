@@ -22,7 +22,7 @@ const CONCURRENT_REFRESH_SETTLE_MS = 2_000;
 const FORCED_REFRESH_INTERVAL_MS = 60_000;
 
 /** The credential no longer authorizes anything: it is gone, or Cloudflare refuses to refresh its grant. */
-class CloudflareAuthorizationEndedError extends Error {
+export class CloudflareAuthorizationEndedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CloudflareAuthorizationEndedError';
@@ -231,7 +231,7 @@ export class D1CloudflareCredentialVault {
         }
       }
       throw refused
-        ? new CloudflareAuthorizationEndedError('Cloudflare authorization expired. Connect Cloudflare again.')
+        ? new CloudflareAuthorizationEndedError('Hosting backend authorization expired.')
         : new Error("Cloudflare couldn't be reached just now. Try again.");
     }
     const refreshed: OAuthCredential = {
