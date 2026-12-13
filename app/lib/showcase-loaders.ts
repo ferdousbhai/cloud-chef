@@ -1,13 +1,12 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
-import { findPersonPage, findPostByAddress } from '~/lib/cloudflare/data/posts.server';
-import type { PostView, PublicPerson, ShowcaseCursor } from '~/lib/showcase';
+import { findPersonPage, findProjectByAddress } from '~/lib/cloudflare/data/posts.server';
+import type { PublicPerson, PublicProjectView, ShowcaseCursor } from '~/lib/showcase';
 
 /**
- * What the public showcase pages (a person's page, a post) are rendered from, on the server for a first
- * visit and through these same functions when the browser moves between them. Only what anyone may see is read
- * here: nothing about who is looking, so the pages render the same for everyone and a link preview shows them too.
- * What differs for a signed-in person (likes, follows, their own controls) comes after, from /api/showcase/viewer.
+ * Server loaders for public profile pages (`/<username>`) and project pages (`/<owner>/<slug>`).
+ * Only public data is read here so SSR responses are identical for every visitor. Private projects and signed-in
+ * permissions load in the browser after hydration.
  */
 
 const USERNAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/;
@@ -19,9 +18,13 @@ function database(): D1Database | null {
   return (env as Partial<Env> | undefined)?.DB ?? null;
 }
 
-export type PersonPageData = { person: PublicPerson; posts: PostView[]; next: ShowcaseCursor | null } | null;
+export type PersonPageData = {
+  person: PublicPerson;
+  projects: PublicProjectView[];
+  next: ShowcaseCursor | null;
+} | null;
 
-/** `/<username>`: the person and their newest posts, or null when nobody by that name has a page. */
+/** `/<username>`: the person and their public projects, or null when nobody by that name has a public profile. */
 export const loadPersonPage = createServerFn({ method: 'GET' })
   .validator((username: string) => username)
   .handler(async ({ data: username }): Promise<PersonPageData> => {
@@ -32,22 +35,15 @@ export const loadPersonPage = createServerFn({ method: 'GET' })
     return findPersonPage(db, username);
   });
 
-export type PostPageData = {
-  post: PostView | null;
-  project: { id: string; name: string; slug: string; isPublic: boolean; siteUrl: string | null };
-} | null;
+export type ProjectPageData = PublicProjectView | null;
 
-/**
- * `/<owner>/<slug>`: the post of the public project at that address. `post` is null when the project is public but
- * its post isn't shown; the whole answer is null when there is no public project there.
- */
-export const loadPostPage = createServerFn({ method: 'GET' })
+/** `/<owner>/<slug>`: the public project at that address, or null when missing or private. */
+export const loadProjectPage = createServerFn({ method: 'GET' })
   .validator((address: { owner: string; slug: string }) => address)
-  .handler(async ({ data }): Promise<PostPageData> => {
+  .handler(async ({ data }): Promise<ProjectPageData> => {
     const db = database();
     if (!db || !USERNAME.test(data.owner) || !SLUG.test(data.slug)) {
       return null;
     }
-    const found = await findPostByAddress(db, data.owner, data.slug);
-    return found.project ? { post: found.post, project: found.project } : null;
+    return findProjectByAddress(db, data.owner, data.slug);
   });

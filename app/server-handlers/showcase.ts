@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { requireManagedProject } from '~/lib/cloudflare/data/org-projects.server';
+import { findAccessibleProject, requireManagedProject } from '~/lib/cloudflare/data/org-projects.server';
 import { getAuthSession, type CloudflareAuthSession } from '~/lib/.server/auth';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { publicOrigin } from '~/lib/.server/public-origin';
@@ -7,26 +7,19 @@ import { sha256Hex } from '~/lib/hex-digest';
 import {
   addPendingCopy,
   decideReports,
-  deletePost,
+  ensureProjectThreadAnchor,
   fileReport,
-  listFollowPeople,
-  listLikers,
+  findProjectByAddress,
   listNotifications,
   listOpenReports,
-  listOwnHiddenPosts,
   listPendingCopies,
-  listPersonPosts,
+  listPersonProjects,
   markNotificationsRead,
   readShowcaseViewer,
   removePendingCopy,
   setBio,
-  setFollowing,
-  setLiked,
-  setPostCaption,
-  setPostShown,
   ShowcaseError,
   unpausePerson,
-  findPostByAddress,
 } from '~/lib/cloudflare/data/posts.server';
 import {
   addReply,
@@ -36,25 +29,21 @@ import {
   listOwnSuggestableCopies,
   listReplies,
   listThreads,
+  listThreadsByProject,
   reopenThread,
   setThreadFollowing,
   setThreadLocked,
   setThreadPinned,
   startThread,
+  startThreadOnProject,
 } from '~/lib/cloudflare/data/post-threads.server';
-import { recordRunsInPost } from '~/lib/.server/showcase/jobs';
-import { deleteGoneMediaBestEffort, serveMediaForReview } from '~/lib/.server/showcase/media';
-import { BIO_MAX, CAPTION_MAX, COMMENT_MAX, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
+import { BIO_MAX, COMMENT_MAX, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
 import { SENDER } from './email-auth';
 import { copyProjectFor } from './command-line';
-import { findAccessibleProject } from '~/lib/cloudflare/data/org-projects.server';
 import { answeringOrganizationErrors } from './signed-in';
 
 /**
- * The showcase's routes (docs/proposals/showcase-and-feed.md): what a page shows a signed-in person differently,
- * following, likes, comments, reports, an author's controls on their post, notifications, copies
- * waiting for a space, and the operators' reports page. Reading pages and posts is public (the routes' loaders, in
- * `app/lib/showcase-loaders.ts`); changing anything needs sign-in, except reporting.
+ * Profile, project-page, comment-thread, notification, pending-remix, and moderation routes.
  */
 
 type Handler = (args: { request: Request; env: Env }) => Promise<Response>;
@@ -66,7 +55,6 @@ function json<Answer>(body: Answer, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-/** Answers a showcase refusal with its words and status; anything else is the route's crash. */
 async function answering(run: () => Promise<Response>): Promise<Response> {
   try {
     return await answeringOrganizationErrors(run);
@@ -82,10 +70,6 @@ function sameOrigin(request: Request): boolean {
   return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-/**
- * Runs `handler` for a signed-in person. A change (any POST) must come from CloudChef's own pages, and is limited per
- * person, so a script can't follow or like at volume.
- */
 function signedInShowcase(
   request: Request,
   env: Env,
@@ -110,20 +94,16 @@ function signedInShowcase(
 }
 
 function cursorFrom(url: URL): ShowcaseCursor | null {
-  const shownAt = Number(url.searchParams.get('before'));
+  const updatedAt = Number(url.searchParams.get('before'));
   const id = url.searchParams.get('beforeId');
-  return Number.isSafeInteger(shownAt) && shownAt > 0 && id && ID.safeParse(id).success ? { shownAt, id } : null;
+  return Number.isSafeInteger(updatedAt) && updatedAt > 0 && id && ID.safeParse(id).success ? { updatedAt, id } : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------------------------------------------
 
-/**
- * `GET /api/showcase/viewer?posts=<ids>&person=<username>`: what the signed-in person sees differently on a page:
- * who they are, which of its posts they liked and manage, and whether they follow the person whose page or post it is.
- * A visitor gets `signedIn: false`.
- */
+/** `GET /api/showcase/viewer?projects=<ids>`: signed-in viewer identity, project permissions, and unread count. */
 export const viewerAction: Handler = ({ request, env }) =>
   answering(async () => {
     const session = await getAuthSession(env, request);
@@ -131,15 +111,13 @@ export const viewerAction: Handler = ({ request, env }) =>
       return json({ signedIn: false });
     }
     const url = new URL(request.url);
-    const postIds = (url.searchParams.get('posts') ?? '')
+    const projectIds = (url.searchParams.get('projects') ?? '')
       .split(',')
       .filter((id) => ID.safeParse(id).success)
       .slice(0, 100);
-    const person = USERNAME.safeParse(url.searchParams.get('person'));
     const viewerState = await readShowcaseViewer(env.DB, {
       userId: session.user.id,
-      postIds,
-      followUsername: person.success && person.data !== session.user.username ? person.data : null,
+      projectIds,
     });
     return json({
       signedIn: true,
@@ -149,54 +127,40 @@ export const viewerAction: Handler = ({ request, env }) =>
         image: session.user.image,
         hasSpace: session.context !== null,
       },
-      liked: viewerState.liked,
       managed: viewerState.managed,
       editable: viewerState.editable,
-      following: viewerState.following,
       unread: viewerState.unread,
     });
   });
 
-/** `GET /api/showcase/person?username=&before=&beforeId=`: the next page of a person's posts, for anyone. */
+/** `GET /api/showcase/person?username=&before=&beforeId=`: the next page of a person's public projects. */
 export const personPageAction: Handler = async ({ request, env }) => {
   const url = new URL(request.url);
   const username = USERNAME.safeParse(url.searchParams.get('username'));
   return username.success
-    ? json(await listPersonPosts(env.DB, username.data, cursorFrom(url)))
+    ? json(await listPersonProjects(env.DB, username.data, cursorFrom(url)))
     : json({ error: 'Name a person.' }, 400);
 };
 
-/** `GET /api/showcase/threads?postId=`: a post's comment threads, for anyone who may see it. */
+/** `GET /api/showcase/threads?projectId=<id>` (or legacy `postId=<id>`): a project's comment threads. */
 export const threadsAction: Handler = ({ request, env }) =>
   answering(async () => {
-    const postId = ID.safeParse(new URL(request.url).searchParams.get('postId'));
-    if (!postId.success) {
-      return json({ error: 'Name a post.' }, 400);
-    }
+    const url = new URL(request.url);
     const session = await getAuthSession(env, request);
-    return json(await listThreads(env.DB, postId.data, session?.user.id ?? null));
+    const projectId = ID.safeParse(url.searchParams.get('projectId'));
+    if (projectId.success) {
+      return json(await listThreadsByProject(env.DB, projectId.data, session?.user.id ?? null));
+    }
+    const postId = ID.safeParse(url.searchParams.get('postId'));
+    if (postId.success) {
+      return json({ postId: postId.data, ...(await listThreads(env.DB, postId.data, session?.user.id ?? null)) });
+    }
+    return json({ error: 'Name a project.' }, 400);
   });
 
-/** A refusing site is asked again at most this often for a post, in this isolate, so a page view rarely waits on it. */
-const RECHECK_INTERVAL_MS = 10 * 60_000;
-const rechecked = new Map<string, number>();
-
-function recheckDue(postId: string, now = Date.now()): boolean {
-  const last = rechecked.get(postId);
-  if (last !== undefined && now - last < RECHECK_INTERVAL_MS) {
-    return false;
-  }
-  if (rechecked.size > 1_000) {
-    rechecked.clear();
-  }
-  rechecked.set(postId, now);
-  return true;
-}
-
 /**
- * `GET /api/showcase/post?owner=&slug=`: the post at a project's address as the signed-in person sees it, a private
- * project's among them when they may view it. The page itself is rendered the same for everyone, from public posts
- * only; the browser asks this when that found none.
+ * `GET /api/showcase/post?owner=&slug=`: the project at `/<owner>/<slug>` as the signed-in person sees it (including
+ * private projects they may view/edit), along with `canManage` and `canEdit`.
  */
 export const postByAddressAction: Handler = ({ request, env }) =>
   answering(async () => {
@@ -210,29 +174,21 @@ export const postByAddressAction: Handler = ({ request, env }) =>
       return json({ error: 'Name a project.' }, 400);
     }
     const session = await getAuthSession(env, request);
-    const found = session ? await findPostByAddress(env.DB, owner.data, slug.data, session.user.id) : null;
-    if (!found?.project) {
+    const project = await findProjectByAddress(env.DB, owner.data, slug.data, session?.user.id ?? null);
+    if (!project) {
       return json({ error: 'Not found.' }, 404);
     }
     const [canManage, accessible] = session
       ? await Promise.all([
-          requireManagedProject(env.DB, session.user.id, found.project.id).then(
+          requireManagedProject(env.DB, session.user.id, project.id).then(
             () => true,
             () => false,
           ),
-          findAccessibleProject(env.DB, found.project.id, session.user.id),
+          findAccessibleProject(env.DB, project.id, session.user.id),
         ])
       : [false, null];
     const canEdit = canManage || accessible?.role === 'edit';
-    // A private project's post has no picture to fall back on, and its site is checked only at a publish: one recorded
-    // as refusing is asked again here, so a fix made since shows the working app at once.
-    if (found.post && !found.post.siteFrameable && !found.project.isPublic && recheckDue(found.post.id)) {
-      await recordRunsInPost(env.DB, { postId: found.post.id, siteUrl: found.post.siteUrl });
-      const again = await findPostByAddress(env.DB, owner.data, slug.data, session!.user.id);
-      const chosen = again.project ? again : found;
-      return json({ post: chosen.post, project: { ...chosen.project!, canManage, canEdit } });
-    }
-    return json({ post: found.post, project: { ...found.project, canManage, canEdit } });
+    return json({ project, canManage, canEdit });
   });
 
 /** `GET /api/showcase/threads/replies?threadId=`: every reply in a thread. */
@@ -245,75 +201,33 @@ export const repliesAction: Handler = ({ request, env }) =>
     return json({ replies: await listReplies(env.DB, threadId.data) });
   });
 
-/** `GET /api/showcase/post-copies?postId=`: a post's public copies, and the signed-in person's own they could suggest from. */
+/** `GET /api/showcase/post-copies?projectId=`: a project's public remixes, and the signed-in person's own remixes. */
 export const copiesAction: Handler = ({ request, env }) =>
   answering(async () => {
-    const postId = ID.safeParse(new URL(request.url).searchParams.get('postId'));
-    if (!postId.success) {
-      return json({ error: 'Name a post.' }, 400);
+    const url = new URL(request.url);
+    const projectId = ID.safeParse(url.searchParams.get('projectId'));
+    if (!projectId.success) {
+      return json({ error: 'Name a project.' }, 400);
     }
     const session = await getAuthSession(env, request);
     const [copies, own] = await Promise.all([
-      listCopies(env.DB, postId.data, session?.user.id ?? null),
-      session ? listOwnSuggestableCopies(env.DB, { userId: session.user.id, postId: postId.data }) : [],
+      listCopies(env.DB, projectId.data, session?.user.id ?? null),
+      session ? listOwnSuggestableCopies(env.DB, { userId: session.user.id, projectId: projectId.data }) : [],
     ]);
     return json({ copies, own });
   });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Following, likes, comments
+// Comment threads
 // ---------------------------------------------------------------------------------------------------------------
 
-const followSchema = z.strictObject({ username: USERNAME, follow: z.boolean() });
-
-/** `POST /api/showcase/follow`: follow or stop following someone. */
-export const followAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, followSchema, 'Name the person to follow.');
-    if ('response' in body) {
-      return body.response;
-    }
-    return json(await setFollowing(env.DB, { userId: session.user.id, ...body.data }));
-  });
-
-/** `GET /api/showcase/follows?which=followers|following`: the signed-in person's own lists. */
-export const followListAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const which = new URL(request.url).searchParams.get('which') === 'following' ? 'following' : 'followers';
-    return json({ people: await listFollowPeople(env.DB, session.user.id, which) });
-  });
-
-const likeSchema = z.strictObject({ postId: ID, like: z.boolean() });
-
-/** `POST /api/showcase/like`: like or unlike a post. */
-export const likeAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, likeSchema, 'Name the post to like.');
-    if ('response' in body) {
-      return body.response;
-    }
-    return json(await setLiked(env.DB, { userId: session.user.id, ...body.data }));
-  });
-
-/** `GET /api/showcase/likers?postId=`: who liked a post, for the people who manage it. */
-export const likersAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const postId = ID.safeParse(new URL(request.url).searchParams.get('postId'));
-    if (!postId.success) {
-      return json({ error: 'Name a post.' }, 400);
-    }
-    return json({ people: await listLikers(env.DB, { postId: postId.data, userId: session.user.id }) });
-  });
-
 const commentSchema = z.union([
+  z.strictObject({ projectId: ID, body: z.string().check(z.maxLength(COMMENT_MAX * 2)), suggestFrom: z.optional(ID) }),
   z.strictObject({ postId: ID, body: z.string().check(z.maxLength(COMMENT_MAX * 2)), suggestFrom: z.optional(ID) }),
   z.strictObject({ threadId: ID, body: z.string().check(z.maxLength(COMMENT_MAX * 2)) }),
 ]);
 
-/**
- * `POST /api/showcase/comments/add`: a new thread on a post (`postId`, or a suggestion from a copy with
- * `suggestFrom`), or a reply in one (`threadId`).
- */
+/** `POST /api/showcase/comments/add`: starts a thread on a project or replies in an existing thread. */
 export const addCommentAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, commentSchema, 'Write a comment.', 8_192);
@@ -325,13 +239,22 @@ export const addCommentAction: Handler = ({ request, env }) =>
       const comment = await addReply(env.DB, { userId, threadId: body.data.threadId, body: body.data.body });
       return json({ comment }, 201);
     }
+    if ('projectId' in body.data) {
+      const created = await startThreadOnProject(env.DB, {
+        userId,
+        projectId: body.data.projectId,
+        body: body.data.body,
+        suggestFrom: body.data.suggestFrom,
+      });
+      return json(created, 201);
+    }
     const thread = await startThread(env.DB, {
       userId,
       postId: body.data.postId,
       body: body.data.body,
       suggestFrom: body.data.suggestFrom,
     });
-    return json({ thread }, 201);
+    return json({ postId: body.data.postId, thread }, 201);
   });
 
 const threadStateSchema = z.discriminatedUnion('action', [
@@ -372,7 +295,7 @@ export const threadStateAction: Handler = ({ request, env }) =>
 
 const commentIdSchema = z.strictObject({ commentId: ID });
 
-/** `POST /api/showcase/comments/delete`: by the person who wrote it, or who makes the app. */
+/** `POST /api/showcase/comments/delete`: deletes a comment by its author or a project editor. */
 export const deleteCommentAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, commentIdSchema, 'Name the comment.');
@@ -388,16 +311,14 @@ export const deleteCommentAction: Handler = ({ request, env }) =>
 // ---------------------------------------------------------------------------------------------------------------
 
 const reportSchema = z.strictObject({
-  postId: ID,
+  projectId: z.optional(ID),
+  postId: z.optional(ID),
   commentId: z._default(z.nullable(ID), null),
   reason: z.enum(REPORT_REASONS),
   note: z._default(z.string().check(z.trim(), z.maxLength(1000)), ''),
 });
 
-/**
- * `POST /api/showcase/report`: a report of a post or comment, by anyone, signed in or not. A visitor is known only by
- * the SHA-256 of their address, and limited per address (a few a minute, five a day).
- */
+/** `POST /api/showcase/report`: files an abuse report on a public project or comment. */
 export const reportAction: Handler = ({ request, env }) =>
   answering(async () => {
     if (!sameOrigin(request)) {
@@ -413,71 +334,30 @@ export const reportAction: Handler = ({ request, env }) =>
       return body.response;
     }
     const session = await getAuthSession(env, request);
+    const postId =
+      body.data.postId ??
+      (body.data.projectId ? await ensureProjectThreadAnchor(env.DB, body.data.projectId, session?.user.id) : null);
+    if (!postId) {
+      return json({ error: 'That project isn’t on CloudChef any more.' }, 404);
+    }
     await fileReport(env.DB, {
-      postId: body.data.postId,
+      postId,
       commentId: body.data.commentId,
       reporterId: session?.user.id ?? null,
       reporterIpHash: ipHash,
       reason: body.data.reason,
       note: body.data.note || null,
     });
-    // Whether it is now held is CloudChef's to know: the reporter is thanked the same either way.
     return json({ reported: true }, 201);
   });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The author's controls
+// Profile bio
 // ---------------------------------------------------------------------------------------------------------------
-
-const captionSchema = z.strictObject({ postId: ID, caption: z.string().check(z.maxLength(CAPTION_MAX)) });
-
-/** `POST /api/showcase/posts/caption`: set or clear a post's caption. */
-export const captionAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, captionSchema, 'Write a caption of up to 2,000 characters.', 16_384);
-    if ('response' in body) {
-      return body.response;
-    }
-    await setPostCaption(env.DB, { userId: session.user.id, ...body.data });
-    return json({ caption: body.data.caption.trim() || null });
-  });
-
-const shownSchema = z.strictObject({ postId: ID, shown: z.boolean() });
-
-/** `POST /api/showcase/posts/shown`: "Hide from my page" or "Show on my page". */
-export const shownAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, shownSchema, 'Choose to show or hide the post.');
-    if ('response' in body) {
-      return body.response;
-    }
-    await setPostShown(env.DB, { userId: session.user.id, ...body.data });
-    return json({ shown: body.data.shown });
-  });
-
-const postIdSchema = z.strictObject({ postId: ID });
-
-/** `POST /api/showcase/posts/delete`: delete a post and its media. */
-export const deletePostAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, postIdSchema, 'Name the post.');
-    if ('response' in body) {
-      return body.response;
-    }
-    await deletePost(env.DB, { userId: session.user.id, postId: body.data.postId });
-    await deleteGoneMediaBestEffort(env);
-    return json({ deleted: true });
-  });
-
-/** `GET /api/showcase/posts/hidden`: the signed-in person's own hidden posts, for their page. */
-export const hiddenPostsAction: Handler = ({ request, env }) =>
-  signedInShowcase(request, env, async ({ session }) =>
-    json({ posts: await listOwnHiddenPosts(env.DB, session.user.id) }),
-  );
 
 const bioSchema = z.strictObject({ bio: z.string().check(z.maxLength(BIO_MAX)) });
 
-/** `POST /api/showcase/profile`: the line under the person's name on their page. */
+/** `POST /api/showcase/profile`: updates the signed-in person's profile bio. */
 export const profileAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, bioSchema, 'Write up to 300 characters.');
@@ -492,13 +372,13 @@ export const profileAction: Handler = ({ request, env }) =>
 // Notifications
 // ---------------------------------------------------------------------------------------------------------------
 
-/** `GET /api/showcase/notifications`: the signed-in person's notifications, newest first. */
+/** `GET /api/showcase/notifications`: the signed-in person's project notifications, newest first. */
 export const notificationsAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) =>
     json({ notifications: await listNotifications(env.DB, session.user.id) }),
   );
 
-/** `POST /api/showcase/notifications/read`: marks them all read. */
+/** `POST /api/showcase/notifications/read`: marks all notifications read. */
 export const readNotificationsAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
     await markNotificationsRead(env.DB, session.user.id);
@@ -506,7 +386,7 @@ export const readNotificationsAction: Handler = ({ request, env }) =>
   });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Copies waiting for a space
+// Pending remixes waiting for a Cloudflare account
 // ---------------------------------------------------------------------------------------------------------------
 
 const copyLaterSchema = z.strictObject({
@@ -514,13 +394,9 @@ const copyLaterSchema = z.strictObject({
   name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
 });
 
-/**
- * `POST /api/showcase/copies/wait`: "Make a copy" by someone signed in with no space to copy into yet. The copy is
- * kept waiting and made once they have one (`POST /api/showcase/copies/make`).
- */
 export const waitingCopyAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, copyLaterSchema, 'Choose the project to copy.');
+    const body = await readJsonRequest(request, copyLaterSchema, 'Choose the project to remix.');
     if ('response' in body) {
       return body.response;
     }
@@ -528,7 +404,6 @@ export const waitingCopyAction: Handler = ({ request, env }) =>
     return json({ waiting: true }, 201);
   });
 
-/** `GET /api/showcase/copies`: the copies waiting for the signed-in person's space. */
 export const waitingCopiesAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) =>
     json({ copies: await listPendingCopies(env.DB, session.user.id) }),
@@ -536,24 +411,20 @@ export const waitingCopiesAction: Handler = ({ request, env }) =>
 
 const makeCopySchema = z.strictObject({ projectId: ID });
 
-/**
- * `POST /api/showcase/copies/make`: makes one waiting copy now, in the account the person works in. It stays waiting
- * when their workspace isn't ready yet, and goes when it can never be made (the project went private or was deleted).
- */
 export const makeWaitingCopyAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, makeCopySchema, 'Choose the copy to make.');
+    const body = await readJsonRequest(request, makeCopySchema, 'Choose the remix to create.');
     if ('response' in body) {
       return body.response;
     }
     if (!session.context) {
-      return json({ error: 'Connect a Cloudflare account first, for the copy to go into.' }, 409);
+      return json({ error: 'Connect a Cloudflare account first, for the remix to go into.' }, 409);
     }
     const waiting = (await listPendingCopies(env.DB, session.user.id)).find(
       (copy) => copy.projectId === body.data.projectId,
     );
     if (!waiting) {
-      return json({ error: 'That copy isn’t waiting any more.' }, 404);
+      return json({ error: 'That remix isn’t waiting any more.' }, 404);
     }
     const copied = await copyProjectFor(request, env, {
       userId: session.user.id,
@@ -571,10 +442,9 @@ export const makeWaitingCopyAction: Handler = ({ request, env }) =>
     return json(copied, 201);
   });
 
-/** `POST /api/showcase/copies/forget`: stop waiting for a copy. */
 export const forgetWaitingCopyAction: Handler = ({ request, env }) =>
   signedInShowcase(request, env, async ({ session }) => {
-    const body = await readJsonRequest(request, makeCopySchema, 'Choose the copy.');
+    const body = await readJsonRequest(request, makeCopySchema, 'Choose the remix.');
     if ('response' in body) {
       return body.response;
     }
@@ -586,7 +456,6 @@ export const forgetWaitingCopyAction: Handler = ({ request, env }) =>
 // Operators: reports and takedown
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Whether `userId` is one of the operators named in `OPERATOR_USER_IDS`. */
 function isOperator(env: Env, userId: string): boolean {
   return (env.OPERATOR_USER_IDS ?? '')
     .split(',')
@@ -612,16 +481,8 @@ function operatorOnly(
   });
 }
 
-/** `GET /api/showcase/reports`: every post and comment with open reports. */
 export const listReportsAction: Handler = ({ request, env }) =>
   operatorOnly(request, env, async () => json({ items: await listOpenReports(env.DB) }));
-
-/** `GET /api/showcase/reports/media?id=`: a reported post's picture, whatever its status. */
-export const reportMediaAction: Handler = ({ request, env }) =>
-  operatorOnly(request, env, async () => {
-    const id = ID.safeParse(new URL(request.url).searchParams.get('id'));
-    return id.success ? serveMediaForReview(env, id.data) : json({ error: 'Name a picture.' }, 400);
-  });
 
 const decideSchema = z.strictObject({
   postId: ID,
@@ -629,10 +490,6 @@ const decideSchema = z.strictObject({
   decision: z.enum(['dismiss', 'remove', 'pause_author']),
 });
 
-/**
- * `POST /api/showcase/reports/decide`: dismiss the reports, remove the post or comment, or pause its author's page.
- * A removed post's author is told in CloudChef and by email.
- */
 export const decideReportAction: Handler = ({ request, env }) =>
   operatorOnly(request, env, async (session) => {
     const body = await readJsonRequest(request, decideSchema, 'Choose what to do.');
@@ -640,17 +497,16 @@ export const decideReportAction: Handler = ({ request, env }) =>
       return body.response;
     }
     const { removedPostAuthor } = await decideReports(env.DB, { ...body.data, operatorId: session.user.id });
-    await deleteGoneMediaBestEffort(env);
     if (removedPostAuthor && env.SIGN_IN_EMAIL) {
       const support = new URL('/support', publicOrigin(request)).toString();
       const text =
-        `Hi ${removedPostAuthor.name},\n\n${removedPostAuthor.title} was taken off your CloudChef page because it was ` +
+        `Hi ${removedPostAuthor.name},\n\n${removedPostAuthor.title} was taken off your public CloudChef profile because it was ` +
         `reported as ${removedPostAuthor.reason}. The project itself is unchanged.\n\n` +
         `If you think that's wrong, tell us at ${support}.\n\nCloudChef`;
       await env.SIGN_IN_EMAIL.send({
         from: SENDER,
         to: removedPostAuthor.email,
-        subject: `${removedPostAuthor.title} was taken off your CloudChef page`,
+        subject: `${removedPostAuthor.title} was taken off your CloudChef profile`,
         text,
         html: text
           .split('\n\n')
@@ -663,7 +519,6 @@ export const decideReportAction: Handler = ({ request, env }) =>
 
 const unpauseSchema = z.strictObject({ userId: z.string().check(z.minLength(1), z.maxLength(200)) });
 
-/** `POST /api/showcase/reports/unpause`: lifts the pause on a person's page. */
 export const unpauseAction: Handler = ({ request, env }) =>
   operatorOnly(request, env, async () => {
     const body = await readJsonRequest(request, unpauseSchema, 'Name the person.');
@@ -674,7 +529,6 @@ export const unpauseAction: Handler = ({ request, env }) =>
     return json({ unpaused: true });
   });
 
-/** `GET /api/showcase/operator`: whether the signed-in person may open /reports. */
 export const operatorAction: Handler = async ({ request, env }) => {
   const session = await getAuthSession(env, request);
   return json({ operator: session ? isOperator(env, session.user.id) : false });

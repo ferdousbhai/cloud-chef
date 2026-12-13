@@ -6,7 +6,6 @@ import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudfl
 import { prepareAccountRuntimeInBackground } from './cloudflare-integration';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { listSharedProjects, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
-import { listPublicProjectScreenshots } from '~/lib/cloudflare/data/posts.server';
 import { shownName } from '~/lib/shown-name';
 import {
   acceptInvitation,
@@ -92,11 +91,7 @@ export function addProjectShareAction({ request, env }: { request: Request; env:
       const link = invitationLink(request, outcome.token);
       await sendSharedEmail(env, { to: outcome.email, sharer, project, role: body.data.role, link, invitation: true });
     } else if (outcome.email) {
-      const targetPath = project.fullName
-        ? body.data.role === 'edit'
-          ? `/${project.fullName}?ask=1`
-          : `/${project.fullName}`
-        : '/';
+      const targetPath = project.fullName ? `/${project.fullName}` : '/';
       await sendSharedEmail(env, {
         to: outcome.email,
         sharer,
@@ -169,22 +164,18 @@ export function sharedWithMeAction({ request, env }: { request: Request; env: En
     await acceptInvitationsForUser(env.DB, session.user.id);
     const shared = await listSharedProjects(env.DB, session.user.id, session.context?.connectionId ?? null);
     const sharedIds = shared.map((project) => project.id);
-    const [people, screenshots] = await Promise.all([
-      listProjectPeople(env.DB, sharedIds),
-      listPublicProjectScreenshots(env.DB, sharedIds),
-    ]);
+    const people = await listProjectPeople(env.DB, sharedIds);
     return Response.json(
       {
         projects: shared.map((project) => ({
           id: project.id,
           connectionId: project.connectionId,
           name: project.name,
+          description: project.description,
           role: project.role,
           ownerName: project.ownerName ? shownName(project.ownerName) : null,
           repo: project.repo,
           siteUrl: project.siteUrl,
-          siteFrameable: project.siteFrameable,
-          screenshotUrl: screenshots.get(project.id) ?? null,
           fullName: project.fullName,
           visibility: project.visibility,
           sharedAt: new Date(project.sharedAt).toISOString(),

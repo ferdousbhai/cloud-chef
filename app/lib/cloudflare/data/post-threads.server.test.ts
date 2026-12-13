@@ -149,7 +149,7 @@ describe('threads', () => {
 describe('copies', () => {
   it('lists public copies and takes a suggestion only from the copy’s maker', async () => {
     const { database, db, postId } = await seeded();
-    expect(await listCopies(db, postId, null)).toEqual([
+    expect(await listCopies(db, 'recipes', null)).toEqual([
       {
         name: "Ben's Recipe Box",
         path: '/ben/recipe-box',

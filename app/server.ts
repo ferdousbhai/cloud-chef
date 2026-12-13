@@ -13,6 +13,7 @@ import {
 } from './server-handlers/project-shares';
 import {
   commandLineCreateProjectAction,
+  commandLineDeleteProjectAction,
   commandLineGitAction,
   commandLineLogAction,
   commandLineLoginAction,
@@ -38,6 +39,8 @@ import {
   commandLineCopyProjectAction,
 } from './server-handlers/command-line';
 import {
+  commandLineBranchDeleteAction,
+  commandLineBranchesAction,
   commandLineDomainsAddAction,
   commandLineDomainsDeleteAction,
   commandLineDomainsListAction,
@@ -69,16 +72,6 @@ import {
   projectSecretsDeleteAction,
   projectSecretsSetAction,
 } from './server-handlers/project-operations';
-import {
-  PROJECT_AI_EDIT_DISCARD_ROUTE,
-  PROJECT_AI_EDIT_PUBLISH_ROUTE,
-  PROJECT_AI_EDIT_START_ROUTE,
-  PROJECT_AI_EDIT_STATUS_ROUTE,
-  projectAiEditDiscardAction,
-  projectAiEditPublishAction,
-  projectAiEditStartAction,
-  projectAiEditStatusAction,
-} from './server-handlers/ai-edits';
 import {
   commandLineRewriteMainAction,
   runtimeMainRewriteAction,
@@ -131,27 +124,36 @@ import {
   startGitHubInstallAction,
 } from './server-handlers/github-projects';
 import {
+  createProjectAction,
   importProjectAction,
   listMyProjectsAction,
   listProjectMainChangesAction,
   PROJECT_ARCHIVE_ROUTE,
   PROJECT_BLOB_ROUTE,
+  PROJECT_BRANCH_DELETE_ROUTE,
+  PROJECT_BRANCHES_ROUTE,
+  PROJECT_COMMIT_DIFF_ROUTE,
   PROJECT_COMMITS_ROUTE,
   PROJECT_DEPLOY_LOG_ROUTE,
   PROJECT_DEPLOY_RETRY_ROUTE,
   PROJECT_DEPLOYMENTS_ROUTE,
+  PROJECT_DESCRIPTION_ROUTE,
   PROJECT_MAIN_CHANGES_ROUTE,
   PROJECT_RESTORE_ROUTE,
   PROJECT_TREE_ROUTE,
   projectArchiveAction,
   projectBlobAction,
+  projectBranchesAction,
+  projectCommitDiffAction,
   projectCommitsAction,
+  projectDeleteBranchAction,
   projectDeployLogAction,
   projectDeploymentsAction,
   projectDeployRetryAction,
   projectRestoreAction,
   projectRoute,
   projectTreeAction,
+  setProjectDescriptionAction,
   uploadProjectAction,
 } from './server-handlers/projects';
 import { deleteAccountAction } from './server-handlers/account-deletion';
@@ -162,8 +164,6 @@ import {
   runtimeDeletableProjectAction,
 } from './server-handlers/project-deletion';
 import * as showcase from './server-handlers/showcase';
-import { deleteGoneMediaBestEffort, serveMediaAction } from './lib/.server/showcase/media';
-import { runShowcaseJobs, type ShowcaseJob } from './lib/.server/showcase/jobs';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
 import { sweepAccountRuntimesBestEffort } from './lib/.server/cloudflare/account-runtime-sweep';
@@ -183,10 +183,7 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob:",
         "font-src 'self' data:",
-        // OpenRouter OAuth PKCE exchanges the auth code directly from the user's browser so CloudChef never holds AI keys.
-        "connect-src 'self' https://openrouter.ai",
-        // Public posts can embed each project's live site at its own address: workers.dev or any custom domain.
-        'frame-src https:',
+        "connect-src 'self'",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
         APPLICATION_CSP_BASELINE,
@@ -242,6 +239,10 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [PROJECT_COMMITS_ROUTE]: ['GET', projectCommitsAction],
     [PROJECT_TREE_ROUTE]: ['GET', projectTreeAction],
     [PROJECT_BLOB_ROUTE]: ['GET', projectBlobAction],
+    [PROJECT_BRANCHES_ROUTE]: ['GET', projectBranchesAction],
+    [PROJECT_BRANCH_DELETE_ROUTE]: ['POST', projectDeleteBranchAction],
+    [PROJECT_COMMIT_DIFF_ROUTE]: ['GET', projectCommitDiffAction],
+    [PROJECT_DESCRIPTION_ROUTE]: ['POST', setProjectDescriptionAction],
     [PROJECT_ARCHIVE_ROUTE]: ['GET', projectArchiveAction],
     [PROJECT_DEPLOYMENTS_ROUTE]: ['GET', projectDeploymentsAction],
     [PROJECT_DEPLOY_LOG_ROUTE]: ['GET', projectDeployLogAction],
@@ -259,10 +260,7 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [PROJECT_DOMAINS_DELETE_ROUTE]: ['POST', projectDomainsDeleteAction],
     [PROJECT_LOGS_ROUTE]: ['GET', projectLogsAction],
     [PROJECT_HEALTH_ROUTE]: ['GET', projectHealthAction],
-    [PROJECT_AI_EDIT_STATUS_ROUTE]: ['GET', projectAiEditStatusAction],
-    [PROJECT_AI_EDIT_START_ROUTE]: ['POST', projectAiEditStartAction],
-    [PROJECT_AI_EDIT_PUBLISH_ROUTE]: ['POST', projectAiEditPublishAction],
-    [PROJECT_AI_EDIT_DISCARD_ROUTE]: ['POST', projectAiEditDiscardAction],
+    '/api/projects/create': ['POST', createProjectAction],
     '/api/projects/shared': ['GET', sharedWithMeAction],
     '/api/projects/import': ['POST', importProjectAction],
     '/api/projects/upload': ['POST', uploadProjectAction],
@@ -309,9 +307,12 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/explore': ['GET', exploreAction],
     '/api/command-line/projects/visibility': ['POST', commandLineVisibilityAction],
     '/api/command-line/projects/rename': ['POST', commandLineRenameAction],
+    '/api/command-line/projects/delete': ['POST', commandLineDeleteProjectAction],
     '/api/command-line/projects/moved': ['GET', commandLineMovedAction],
     '/api/command-line/projects/copy': ['POST', commandLineCopyProjectAction],
     '/api/command-line/projects/rewrite-main': ['POST', commandLineRewriteMainAction],
+    '/api/command-line/branches': ['GET', commandLineBranchesAction],
+    '/api/command-line/branches/delete': ['POST', commandLineBranchDeleteAction],
     '/api/command-line/secrets': ['GET', commandLineSecretsListAction],
     '/api/command-line/secrets/set': ['POST', commandLineSecretsSetAction],
     '/api/command-line/secrets/delete': ['POST', commandLineSecretsDeleteAction],
@@ -343,15 +344,7 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/showcase/post-copies': ['GET', showcase.copiesAction],
     '/api/showcase/comments/add': ['POST', showcase.addCommentAction],
     '/api/showcase/comments/delete': ['POST', showcase.deleteCommentAction],
-    '/api/showcase/follow': ['POST', showcase.followAction],
-    '/api/showcase/follows': ['GET', showcase.followListAction],
-    '/api/showcase/like': ['POST', showcase.likeAction],
-    '/api/showcase/likers': ['GET', showcase.likersAction],
     '/api/showcase/report': ['POST', showcase.reportAction],
-    '/api/showcase/posts/caption': ['POST', showcase.captionAction],
-    '/api/showcase/posts/shown': ['POST', showcase.shownAction],
-    '/api/showcase/posts/delete': ['POST', showcase.deletePostAction],
-    '/api/showcase/posts/hidden': ['GET', showcase.hiddenPostsAction],
     '/api/showcase/profile': ['POST', showcase.profileAction],
     '/api/showcase/notifications': ['GET', showcase.notificationsAction],
     '/api/showcase/notifications/read': ['POST', showcase.readNotificationsAction],
@@ -361,7 +354,6 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/showcase/copies/forget': ['POST', showcase.forgetWaitingCopyAction],
     '/api/showcase/operator': ['GET', showcase.operatorAction],
     '/api/showcase/reports': ['GET', showcase.listReportsAction],
-    '/api/showcase/reports/media': ['GET', showcase.reportMediaAction],
     '/api/showcase/reports/decide': ['POST', showcase.decideReportAction],
     '/api/showcase/reports/unpause': ['POST', showcase.unpauseAction],
   }),
@@ -389,15 +381,11 @@ export default {
       Promise.all([
         pruneCloudflareAuthDataBestEffort(env.DB),
         sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
-        deleteGoneMediaBestEffort(env),
         retireEmptySpacesBestEffort(env),
       ]),
     );
   },
-  queue(batch: MessageBatch<ShowcaseJob>, env: Env) {
-    return runShowcaseJobs(batch, env);
-  },
-} satisfies ExportedHandler<Env, ShowcaseJob>;
+} satisfies ExportedHandler<Env>;
 
 /** The routes account runtimes call with their secret. */
 function isRuntimeRoute(pathname: string): boolean {
@@ -416,10 +404,6 @@ async function runtimeRateLimited(request: Request, env: Env): Promise<boolean> 
 }
 
 async function routeApplicationRequest(request: Request, env: Env, nonce: string, pathname: string): Promise<Response> {
-  // A post's picture, from CloudChef's own R2, at an address named by its id.
-  if (pathname.startsWith('/media/')) {
-    return serveMediaAction({ request, env });
-  }
   // git from a person's own computer: its paths name the project, and every request is limited per token.
   if (isCommandLineGitPath(pathname)) {
     return (await runtimeRateLimited(request, env))

@@ -7,7 +7,6 @@ import { LazyToaster } from '~/components/ui/LazyToaster';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
 import { CloudflareCard } from '~/components/settings/CloudflareCard.client';
-import { AiAccountCard } from '~/components/settings/AiAccountCard.client';
 import { AccountDataCard } from '~/components/settings/AccountDataCard.client';
 import { CommandLineCard } from '~/components/settings/CommandLineCard.client';
 import { OrganizationsCard } from '~/components/settings/OrganizationsCard.client';
@@ -27,7 +26,6 @@ const TAB_FOR_HASH = {
   account: 'account',
   profile: 'account',
   cloudflare: 'account',
-  ai: 'account',
   'command-line': 'account',
   appearance: 'account',
   teams: 'teams',
@@ -147,7 +145,6 @@ export function SettingsContent({ authorizationError }: { authorizationError?: s
               <>
                 <ProfileCard />
                 <CloudflareCard initialError={authorizationError} />
-                <AiAccountCard />
                 <CommandLineCard />
                 <AppearanceCard />
               </>,

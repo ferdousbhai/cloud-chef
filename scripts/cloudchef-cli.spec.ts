@@ -85,6 +85,8 @@ class FakeCloudChef {
   reruns: string[] = [];
   visibilityChanges: string[] = [];
   renames: string[] = [];
+  deletes: string[] = [];
+  deletedBranches: string[] = [];
   copies: Record<string, string>[] = [];
   rewrites: Record<string, string>[] = [];
   /** What a rewrite of main answers instead of moving it, when set. */
@@ -218,6 +220,30 @@ class FakeCloudChef {
       }
       this.renames.push(`${bodyField(body, 'project')}:${name}`);
       return json(200, { fullName: `ferdous/${name}` });
+    }
+    if (route === 'POST /api/command-line/projects/delete') {
+      this.deletes.push(bodyField(body, 'project'));
+      return json(200, { ok: true });
+    }
+    if (route === 'GET /api/command-line/branches') {
+      return url.searchParams.get('format') === 'tsv'
+        ? text(200, 'branch\tcommit\tdefault\nmain\tabcdef1234567890\tdefault\nfeature\t1234567aaaaaaaa\t-\n')
+        : json(200, {
+            defaultBranch: 'main',
+            branches: [
+              { name: 'main', sha: 'abcdef1234567890', isDefault: true },
+              { name: 'feature', sha: '1234567aaaaaaaa', isDefault: false },
+            ],
+          });
+    }
+    if (route === 'POST /api/command-line/branches/delete') {
+      const project = bodyField(body, 'project');
+      const branch = bodyField(body, 'branch');
+      if (branch === 'main') {
+        return json(400, { error: 'Cannot delete the main branch.' });
+      }
+      this.deletedBranches.push(`${project}:${branch}`);
+      return json(200, { ok: true, deleted: branch });
     }
     if (route === 'GET /api/command-line/projects/moved') {
       return url.searchParams.get('project') === 'ferdous/old-glossary'
@@ -1100,6 +1126,40 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     });
     expect(extracted.map((entry) => entry.path).sort()).toEqual(['.gitignore', 'index.html']);
   });
+
+  it('deletes a project only when --yes is passed', async () => {
+    const home = makeHome();
+    const before = fake.deletes.length;
+    const unconfirmed = await cli(home, ['repo', 'delete', 'ferdous/alberta-plan-glossary']);
+    expect(unconfirmed.code).toBe(1);
+    expect(unconfirmed.stderr).toContain('--yes');
+    expect(fake.deletes).toHaveLength(before);
+
+    const deleted = await cli(home, ['repo', 'delete', 'ferdous/alberta-plan-glossary', '--yes']);
+    expect(deleted.code).toBe(0);
+    expect(deleted.stdout).toContain('Deleted ferdous/alberta-plan-glossary');
+    expect(fake.deletes.at(-1)).toBe('proj-beta');
+  });
+
+  it('lists and deletes branches via cloudchef branch', async () => {
+    const home = makeHome();
+    const listed = await cli(home, ['branch', 'list', '-R', 'ferdous/alberta-plan-glossary']);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout).toContain('main');
+    expect(listed.stdout).toContain('feature');
+
+    const listedJson = await cli(home, ['branch', 'list', '-R', 'ferdous/alberta-plan-glossary', '--json']);
+    expect(listedJson.code).toBe(0);
+    expect(JSON.parse(listedJson.stdout)).toMatchObject({ defaultBranch: 'main' });
+
+    const deleted = await cli(home, ['branch', 'delete', 'feature', '-R', 'ferdous/alberta-plan-glossary']);
+    expect(deleted.code).toBe(0);
+    expect(deleted.stdout).toContain('Deleted branch feature');
+    expect(fake.deletedBranches.at(-1)).toBe('proj-beta:feature');
+
+    const refusedMain = await cli(home, ['branch', 'delete', 'main', '-R', 'ferdous/alberta-plan-glossary']);
+    expect(refusedMain.code).toBe(1);
+  });
 });
 
 describe('cloudchef run', { timeout: 30_000 }, () => {
@@ -1153,6 +1213,17 @@ describe('cloudchef run', { timeout: 30_000 }, () => {
     const failed = await cli(home, ['run', 'watch', '-R', 'broken', '--interval', '0']);
     expect(failed.code).toBe(1);
     expect(failed.stdout).toContain('cloudchef run view run-b --project ferdous/broken --log');
+  });
+
+  it('exits 0 immediately when watching a code-only commit without cloudflare.config.ts', async () => {
+    const home = makeHome();
+    expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
+    expect((await cli(home, ['repo', 'clone', 'ferdous/alberta-plan-glossary'])).code).toBe(0);
+    const clone = join(home, 'Code/ferdous/alberta-plan-glossary');
+    const head = git(clone, 'rev-parse', 'HEAD').trim();
+    const watched = await cli(home, ['run', 'watch', '--interval', '0'], { cwd: clone });
+    expect(watched.code).toBe(0);
+    expect(watched.stdout).toContain(`Saved ${head.slice(0, 7)} as code`);
   });
 
   it("browse opens the current branch's preview in a clone, and the site on main", async () => {
@@ -1239,6 +1310,17 @@ describe('cloudchef install and skill', () => {
     });
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
 
+    // Antigravity (~/.gemini) gets linked into ~/.gemini/config/skills/cloudchef when ~/.gemini exists.
+    const agy = makeHome();
+    mkdirSync(join(agy, '.gemini'));
+    const agyInstalled = await cli(agy, ['skill', 'install']);
+    const agyLink = join(agy, '.gemini/config/skills/cloudchef');
+    expect(agyInstalled.code).toBe(0);
+    expect(agyInstalled.stdout).toContain(`Linked ${agyLink} -> ${join(agy, '.agents/skills/cloudchef')}`);
+    expect(lstatSync(agyLink).isSymbolicLink()).toBe(true);
+    expect(realpathSync(agyLink)).toBe(realpathSync(join(agy, '.agents/skills/cloudchef')));
+    expect(existsSync(join(bare, '.gemini'))).toBe(false);
+
     // --dir writes only there.
     const only = await cli(claude, ['skill', 'install', '--dir', '~/mine']);
     expect(only.stdout).toBe(`Installed the cloudchef skill: ${join(claude, 'mine/cloudchef/SKILL.md')}\n`);
@@ -1324,6 +1406,8 @@ describe('cloudchef install and skill', () => {
       ['config', '--help'],
       ['repo', 'edit', '--help'],
       ['help', 'repo', 'fork'],
+      ['help', 'repo', 'delete'],
+      ['help', 'branch'],
       ['repo', 'list', '--help'],
       ['help', 'secret'],
       ['help', 'domain'],

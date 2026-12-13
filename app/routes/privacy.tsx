@@ -52,10 +52,10 @@ function PrivacyPage() {
             your choice whether AI Gateway logs your model requests
           </li>
           <li>
-            your page and posts: the line about you, a post for each public project you publish (its caption, live
-            address, and a screenshot of it, kept in CloudChef&apos;s own storage), who you follow, what you liked, your
-            comments, your notifications, copies you asked for before you connected Cloudflare, and reports you sent (a
-            visitor who reports is kept only as a one-way hash of their internet address, to limit reports)
+            your public profile and projects: the line about you, each public project&apos;s name, description, and live
+            address (when shipped), comment threads and replies, your notifications, remixes you asked for before you
+            connected Cloudflare, and reports you sent (a visitor who reports is kept only as a one-way hash of their
+            internet address, to limit reports)
           </li>
           <li>hashed authentication sessions and emailed sign-in links</li>
           <li>encrypted OAuth credentials</li>
@@ -74,12 +74,9 @@ function PrivacyPage() {
           <li>raw AI responses</li>
         </ul>
         <p>
-          Your page, your posts, their screenshots, their captions, comments and like and follower counts are public:
-          anyone on the web can see them. Who follows you is shown only to you; who liked a post, only to its author.
-          Your email is never shown. Making a project private takes its post off your page and deletes its screenshot;
-          erasing your account deletes all of it. Screenshots are taken by Cloudflare Browser Rendering in
-          CloudChef&apos;s own account, which opens your site&apos;s public address as any visitor would, and each
-          posted site&apos;s address is checked with Cloudflare&apos;s URL Scanner.
+          Your public profile, public projects, descriptions, and comment threads are public: anyone on the web can see
+          them. Your email is never shown. Making a project private removes it from your public profile; erasing your
+          account deletes all of it. CloudChef stores no project code, build output, or screenshots in its own account.
         </p>
         <p>
           Chat catalogs, transcripts, generated files, workspace state, deployment records, and generated Cloudflare
@@ -215,10 +212,9 @@ function PrivacyPage() {
 
       <TrustSection title="Browser storage">
         <p>
-          Essential browser storage includes a 30-day authentication cookie, short-lived OAuth and recovery state, theme
-          preferences, and any optional AI API key you choose to save for Ask Gemini (kept only in your browser and
-          never stored by CloudChef). Preferences remain until replaced or cleared in your browser. CloudChef does not
-          collect client-side product telemetry.
+          Essential browser storage includes a 30-day authentication cookie, short-lived OAuth and recovery state, and
+          theme preferences. Preferences remain until replaced or cleared in your browser. CloudChef does not collect
+          client-side product telemetry.
         </p>
       </TrustSection>
 
@@ -341,9 +337,8 @@ function PrivacyPage() {
           Chats, transcripts, project files, and deployment records also stay there under that account’s controls, and
           the account export does not contain them: download individual project source with Download ZIP on the project
           page, and use your Cloudflare account’s own tools for the rest. The browser holds no persistent project
-          replica. Its theme and optional local AI key are not reachable from the server and are in no export; the
-          authentication cookie is sent with requests so the server can verify sign-in. Settings lists exactly what to
-          clear.
+          replica. Its theme preference is not reachable from the server and is in no export; the authentication cookie
+          is sent with requests so the server can verify sign-in. Settings lists exactly what to clear.
         </p>
         <p>
           Workspace Worker and Computer container logs, AI Gateway request logs (when you have not turned them off), and

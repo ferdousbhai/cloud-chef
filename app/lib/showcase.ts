@@ -1,49 +1,44 @@
 /**
- * Showcase pages, as the browser and the server both see them: a person's public page, their posts,
- * comments and notifications. Everything here may be shown to anyone who can see the post, signed in or not.
+ * Public profile and project page types shared across the server and browser: profiles at `/<username>`, projects
+ * at `/<owner>/<slug>`, comment threads, notifications, and abuse reports.
  */
 
-/** A person as their public page shows them. Follower lists are theirs alone; only the counts are public. */
+/** A person as their public profile shows them. */
 export type PublicPerson = {
   username: string;
   name: string;
   image: string | null;
   bio: string | null;
-  followers: number;
-  following: number;
-  posts: number;
+  projects: number;
 };
 
-/** Who made a post, a comment, or something a notification is about. */
+/** Who owns a project, wrote a comment, or triggered a notification. */
 type ShowcaseAuthor = { username: string | null; name: string; image: string | null };
 
-/** A post as anyone sees it: one public project, its live site, and a screenshot of it. */
-export type PostView = {
+/** A project as `/<username>` and `/<owner>/<slug>` present it (shipped live or stored as code). */
+export type PublicProjectView = {
   id: string;
-  projectId: string;
-  /** The project's name. */
-  title: string;
-  /** Its page, `/<owner>/<slug>`: the project's own address on CloudChef. */
+  /** Internal thread anchor id (`posts.id`), when threads or a publish have created one. */
+  postId: string | null;
+  name: string;
+  slug: string;
+  /** Its page, `/<owner>/<slug>` (its git address without `.git`). */
   path: string;
-  caption: string | null;
-  siteUrl: string;
-  /** The live site lets itself be shown in a frame, so its post can show it running. */
-  siteFrameable: boolean;
-  author: { username: string; name: string; image: string | null };
-  /** The live site as it looked at its last publish; null until the first screenshot is taken. */
-  screenshot: { url: string; width: number; height: number } | null;
-  /** Published again since it was first posted. */
-  updated: boolean;
-  shownAt: number;
-  likeCount: number;
+  description: string | null;
+  isPublic: boolean;
+  /** The live site's address when shipped via Cloudflare, or null for code-only / unshipped projects. */
+  siteUrl: string | null;
+  owner: { username: string; name: string; image: string | null };
+  /** Most recent activity (publish or creation time), in Unix ms. */
+  updatedAt: number;
   commentCount: number;
   copyCount: number;
-  /** The public project this post was remixed/copied from, when its source is public. */
-  remixedFrom?: { title: string; path: string; username: string } | null;
+  /** The public project this one was remixed from, when its source is public. */
+  remixedFrom: { title: string; path: string; username: string } | null;
 };
 
-/** Where the next page of posts starts. */
-export type ShowcaseCursor = { shownAt: number; id: string };
+/** Where the next page of a person's public projects starts. */
+export type ShowcaseCursor = { updatedAt: number; id: string };
 
 export type PostComment = {
   id: string;
@@ -54,14 +49,11 @@ export type PostComment = {
   byAgent: boolean;
 };
 
-/** A thread's state: open; on its way (a change made for it is waiting to go live); closed. */
+/** A thread's state: open; on its way; closed. */
 export type ThreadState = 'open' | 'on_its_way' | 'closed';
 export type CloseReason = 'changed' | 'not_planned' | 'duplicate';
 
-/**
- * A comment thread on a post, the post's issue (docs/proposals/comment-threads.md): its first comment, numbered on
- * the post, with its latest replies and its state.
- */
+/** A numbered comment thread on a project: its opening comment, latest replies, and state. */
 export type PostThread = {
   id: string;
   number: number;
@@ -75,17 +67,13 @@ export type PostThread = {
   locked: boolean;
   pinned: boolean;
   activeAt: number;
-  /** Written about a version of the app that is no longer live. */
+  /** Written about an earlier shipped version of the project. */
   onEarlierVersion: boolean;
   first: PostComment;
   /** The latest replies, oldest first; `replyCount` says how many there are in all. */
   replies: PostComment[];
   replyCount: number;
-  /**
-   * For a suggestion: the public copy it came from; or, with `ownChange`, a change someone who may see the project
-   * made in their own workspace on it and offers, which the people who can change the project accept or decline;
-   * `siteUrl` is then the offered change's own preview, once built.
-   */
+  /** Optional remix origin referenced when someone suggested an improvement. */
   suggestion: { name: string; path: string | null; siteUrl: string | null; ownChange?: boolean } | null;
   /** What the viewer may do: null when nobody is signed in. */
   viewer: { following: boolean; canClose: boolean; canEdit: boolean } | null;
@@ -94,9 +82,7 @@ export type PostThread = {
 export type NotificationView = {
   id: string;
   kind:
-    | 'new_follower'
     | 'project_copied'
-    | 'post_liked'
     | 'post_commented'
     | 'post_removed'
     | 'comment_removed'
@@ -104,14 +90,11 @@ export type NotificationView = {
     | 'comment_replied'
     | 'comment_mentioned'
     | 'thread_closed'
-    | 'change_suggested'
-    | 'followed_posted';
+    | 'change_suggested';
   actor: ShowcaseAuthor | null;
-  /** For grouped likes: how many others liked it that day. */
-  others: number;
   projectName: string | null;
   postPath: string | null;
-  /** The thread's number on its post, for a thread notification. */
+  /** The thread's number on the project, for a thread notification. */
   threadNumber: number | null;
   /** A comment's first words, or the reason something was taken down. */
   detail: string | null;
@@ -139,11 +122,11 @@ export const REPORT_REASON_LABELS = {
   other: 'Something else',
 } satisfies Record<ReportReason, string>;
 
-export const CAPTION_MAX = 2000;
+export const DESCRIPTION_MAX = 300;
 export const BIO_MAX = 300;
 export const COMMENT_MAX = 1000;
 
-/** "3 likes", "1 like". */
+/** "3 projects", "1 project". */
 export function countLabel(count: number, one: string, many = `${one}s`): string {
   return `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? one : many}`;
 }

@@ -7,7 +7,7 @@ import { type OrganizationRole } from '~/lib/cloudflare/data/organization-access
  * Bumped whenever a field is added, removed, or reinterpreted, so a file a user
  * kept for years stays readable against the shape it was written in.
  */
-export const ACCOUNT_EXPORT_SCHEMA_VERSION = 14;
+export const ACCOUNT_EXPORT_SCHEMA_VERSION = 15;
 
 /**
  * Per-section ceiling on rows. A list section returns its most recent page and

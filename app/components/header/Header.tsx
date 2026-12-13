@@ -44,11 +44,11 @@ export function Header() {
               />
             </svg>
           }
-          aria-label="Ship an app"
+          aria-label="New project"
           onClick={() => setShowShip(true)}
         >
           <span>
-            Ship<span className="hidden sm:inline"> an app</span>
+            New<span className="hidden sm:inline"> project</span>
           </span>
         </Button>
         {SignedInHeaderControls && session ? (

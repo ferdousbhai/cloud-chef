@@ -27,12 +27,14 @@ import {
   deleteProjectSecret,
   loadProjectDomains,
   loadProjectSecrets,
+  setProjectDescription,
   setProjectSecret,
   type ProjectDomainsResponse,
   type ProjectSecretsResponse,
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
+import { DESCRIPTION_MAX } from '~/lib/showcase';
 
 const ShareProjectDialog = lazy(() =>
   import('~/components/projects/ShareProjectDialog.client').then((module) => ({ default: module.ShareProjectDialog })),
@@ -50,18 +52,25 @@ const DeleteProjectDialog = lazy(() =>
 export function ProjectSettingsTab({
   projectId,
   projectName,
+  description = null,
   owner,
   slug,
   isPublic,
+  onDescriptionChanged,
   onVisibilityChanged,
 }: {
   projectId: string;
   projectName: string;
+  description?: string | null;
   owner: string;
   slug: string;
   isPublic: boolean;
+  onDescriptionChanged?: (next: string | null) => void;
   onVisibilityChanged: (next: ProjectVisibility) => void;
 }) {
+  const [nextDescription, setNextDescription] = useState(description ?? '');
+  const [savingDescription, setSavingDescription] = useState(false);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [nextSlug, setNextSlug] = useState(slug);
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -71,6 +80,21 @@ export function ProjectSettingsTab({
   const [showShare, setShowShare] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const projectRef = owner && slug ? `${owner}/${slug}` : projectId;
+
+  const submitDescription = async (event: FormEvent) => {
+    event.preventDefault();
+    setSavingDescription(true);
+    setDescriptionError(null);
+    try {
+      const saved = await setProjectDescription(projectId, nextDescription);
+      onDescriptionChanged?.(saved);
+      lazyToast.success('Description saved.');
+    } catch (cause) {
+      setDescriptionError(messageOf(cause, 'The description could not be saved.'));
+    } finally {
+      setSavingDescription(false);
+    }
+  };
 
   const submitRename = async (event: FormEvent) => {
     event.preventDefault();
@@ -133,6 +157,41 @@ export function ProjectSettingsTab({
 
   return (
     <div className="grid max-w-2xl gap-4">
+      <section className="showcase-card grid gap-3 p-5">
+        <h2 className="text-sm font-semibold text-content-primary">Description</h2>
+        <form className="grid gap-2.5" onSubmit={(event) => void submitDescription(event)}>
+          <textarea
+            aria-label="Project description"
+            rows={2}
+            maxLength={DESCRIPTION_MAX}
+            placeholder="One short line explaining what this project does"
+            value={nextDescription}
+            disabled={savingDescription}
+            onChange={(event) => setNextDescription(event.target.value)}
+            className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden"
+          />
+          {descriptionError ? (
+            <p role="alert" className="text-xs text-content-error">
+              {descriptionError}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs tabular-nums text-content-tertiary">
+              {nextDescription.length} / {DESCRIPTION_MAX}
+            </span>
+            <Button
+              type="submit"
+              size="xs"
+              variant="neutral"
+              loading={savingDescription}
+              disabled={savingDescription || nextDescription.trim() === (description ?? '').trim()}
+            >
+              Save
+            </Button>
+          </div>
+        </form>
+      </section>
+
       <section className="showcase-card grid gap-3 p-5">
         <h2 className="text-sm font-semibold text-content-primary">Address</h2>
         <form className="grid gap-3" onSubmit={(event) => void submitRename(event)}>

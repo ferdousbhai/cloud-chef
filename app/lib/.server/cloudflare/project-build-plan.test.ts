@@ -6,7 +6,7 @@ import {
   deployApiDecision,
   deployBindingsCheck,
 } from './deploy-api-policy';
-import { buildPlan, deployWorkerName, unpublishedPreviewRefusal } from './project-build-plan';
+import { buildPlan, deployWorkerName, hasCloudflareConfig, unpublishedPreviewRefusal } from './project-build-plan';
 
 const PACKAGE = JSON.stringify({ scripts: { build: 'cf build' } });
 
@@ -293,5 +293,18 @@ describe('what a collaborator’s publish would add to a project', () => {
     expect(collaboratorRefusal(['the R2 bucket payroll', 'Workers AI'])).toBe(
       'This version adds the R2 bucket payroll, Workers AI to the project. Someone added to a project works with what it already has: its creator, or an admin of its space, publishes a version that adds something.',
     );
+  });
+});
+
+describe('hasCloudflareConfig', () => {
+  it('returns true only when a root cloudflare.config.{ts,mts,js,mjs} file is present', () => {
+    expect(hasCloudflareConfig([{ path: 'cloudflare.config.ts' }])).toBe(true);
+    expect(hasCloudflareConfig([{ path: 'README.md' }, { path: 'cloudflare.config.mts' }])).toBe(true);
+    expect(hasCloudflareConfig([{ path: 'cloudflare.config.js' }])).toBe(true);
+    expect(hasCloudflareConfig([{ path: 'cloudflare.config.mjs' }])).toBe(true);
+    // Code-only projects or nested configs do not trigger shipping.
+    expect(hasCloudflareConfig([{ path: 'README.md' }, { path: 'main.py' }])).toBe(false);
+    expect(hasCloudflareConfig([{ path: 'packages/web/cloudflare.config.ts' }])).toBe(false);
+    expect(hasCloudflareConfig([])).toBe(false);
   });
 });

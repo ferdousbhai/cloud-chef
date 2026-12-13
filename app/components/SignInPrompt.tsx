@@ -60,7 +60,7 @@ export function SignInPrompt({
   }
   if (session) {
     return (
-      <PromptCard title="Where should your apps live?" showBrand={showBrand}>
+      <PromptCard title="Where should your projects live?" showBrand={showBrand}>
         <ChooseSpace initialError={initialError} returnTo={returnTo} />
         <Suspense fallback={null}>
           <ChooseUsernamePrompt />

@@ -491,8 +491,10 @@ Projects
   repo create NAME     Make a new project from a repository or folder
   repo edit [PROJECT]  Make a project public or private
   repo rename [NAME]   Rename a project; its old address keeps working
-  repo fork PROJECT    Copy a project into your own account
+  repo fork PROJECT    Remix a project into your own account
+  repo delete [PROJECT]  Delete a project and its exclusive Cloudflare resources (owner only)
   repo rewrite-main BRANCH  Replace a project's main with a branch's history (owner only)
+  branch               List or delete branches (list, delete)
 
 Publishes & Operations
   run list [PROJECT]   List a project's publishes and previews
@@ -543,7 +545,7 @@ EOF
     "auth git-credential") echo "Usage: cloudchef auth git-credential <get|store|erase>${NL}${NL}The git credential helper protocol. Answers only for $HOST." ;;
     repo)
       cat <<EOF
-Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|rewrite-main>
+Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|delete|rewrite-main>
 
   list [--public] [--json]                         Your projects, or with --public everyone's public ones
   view [PROJECT] [--json] [--web]                  Show a project
@@ -551,7 +553,8 @@ Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|rewrite-main>
   create NAME [--source DIR] [--push]              Make a new project from a repository or folder
   edit [PROJECT] --visibility public|private       Make a project public or private
   rename [NEW-NAME] [-R PROJECT] [-y]              Rename a project; its old address keeps working
-  fork PROJECT [--name N] [--account A] [--clone]  Copy a project into your own account
+  fork PROJECT [--name N] [--account A] [--clone]  Remix a project into your own account
+  delete [PROJECT] [-y]                            Delete a project and its exclusive Cloudflare resources
   rewrite-main BRANCH [--project PROJECT]          Replace main's history with a branch's (owner only)
 
 PROJECT is OWNER/NAME, as in: cloudchef repo clone ferdous/alberta-plan-glossary
@@ -605,6 +608,23 @@ It asks you to type the project's name; --accept-history-rewrite answers for you
 in a terminal). Inside a clone, PROJECT defaults to that project.
 
 Example: cloudchef repo rewrite-main slim --project ferdous/alberta-plan-glossary
+EOF
+      ;;
+    "repo delete")
+      cat <<EOF
+Usage: cloudchef repo delete [PROJECT] [--yes]
+
+Permanently deletes PROJECT, its code in Cloudflare Artifacts, and any Cloudflare Workers or exclusive resources
+belonging only to it. Asks you to type the project's name to confirm; --yes skips the prompt (needed when not
+run in a terminal). Only the project's owner or a space admin can delete it.
+EOF
+      ;;
+    branch)
+      cat <<EOF
+Usage: cloudchef branch <list|delete> [-R PROJECT]
+
+  list [--json]          List branches on the project
+  delete BRANCH          Delete a branch other than main
 EOF
       ;;
     "repo fork")
@@ -730,8 +750,8 @@ EOF
 Usage: cloudchef skill install [--dir DIR]
 
 Writes the cloudchef agent skill (an Agent Skills folder, cloudchef/SKILL.md) to ~/.agents/skills, which
-Codex, OpenCode and other agents read. When ~/.claude exists, ~/.claude/skills/cloudchef becomes a link to
-it, for Claude Code. --dir DIR writes only DIR/cloudchef/SKILL.md.
+Antigravity, Codex, OpenCode and other agents read. Links it into ~/.claude/skills/cloudchef when ~/.claude
+exists and ~/.gemini/config/skills/cloudchef when ~/.gemini exists. --dir DIR writes only DIR/cloudchef/SKILL.md.
 EOF
       ;;
     *) return 1 ;;
@@ -1343,6 +1363,33 @@ cmd_repo_rewrite_main() {
   printf 'git reset --hard REMOTE/main (commits there that were never pushed are dropped), or clone it again.\n'
 }
 
+cmd_repo_delete() {
+  local project="" yes="" answer
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -y | --yes) yes=1 ;;
+      -R | --repo | --project) need_value "$1" $#; project="$2"; shift ;;
+      --repo=* | --project=*) project="${1#*=}" ;;
+      -*) die "Unknown flag: $1. See: cloudchef repo delete --help" ;;
+      *) [ -z "$project" ] || die "Too many arguments."; project="$1" ;;
+    esac
+    shift
+  done
+  resolve_project "$project"
+  if [ -z "$yes" ]; then
+    if [ -t 0 ]; then
+      note "This permanently deletes $P_REF, its code, and any exclusive Cloudflare resources."
+      printf 'Type %s to confirm: ' "$P_NAME" >&2
+      read -r answer || answer=""
+      [ "$answer" = "$P_NAME" ] || die "Left $P_REF as it was."
+    else
+      die "To permanently delete $P_REF, add --yes."
+    fi
+  fi
+  api_post_json /api/command-line/projects/delete "{\"project\":\"$(json_escape "$P_ID")\"}"
+  printf 'Deleted %s.\n' "$P_REF"
+}
+
 cmd_repo() {
   local sub="$1"
   [ $# -gt 0 ] && shift
@@ -1356,8 +1403,48 @@ cmd_repo() {
     edit) cmd_repo_edit "$@" ;;
     rename) cmd_repo_rename "$@" ;;
     fork) cmd_repo_fork "$@" ;;
+    delete | rm) cmd_repo_delete "$@" ;;
     rewrite-main) cmd_repo_rewrite_main "$@" ;;
     *) die "Unknown command: repo $sub. See: cloudchef help repo" ;;
+  esac
+}
+
+cmd_branch() {
+  local sub="$1" project="" json=0 branch="" body
+  [ $# -gt 0 ] && shift
+  if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage branch; return 0; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --project | --repo) need_value "$1" $#; project="$2"; shift ;;
+      --project=* | --repo=*) project="${1#*=}" ;;
+      --json) json=1 ;;
+      -*) die "Unknown flag: $1" ;;
+      *)
+        [ -z "$branch" ] || die "Unexpected argument: $1"
+        branch="$1"
+        ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    list | ls)
+      resolve_project "$project"
+      if [ "$json" -eq 1 ]; then
+        api_get "/api/command-line/branches?project=$(urlencode "$P_ID")"
+        printf '%s\n' "$HTTP_BODY"
+      else
+        api_get "/api/command-line/branches?project=$(urlencode "$P_ID")&format=tsv"
+        printf '%s\n' "$HTTP_BODY" | print_table
+      fi
+      ;;
+    delete | rm)
+      [ -n "$branch" ] || die "Usage: cloudchef branch delete BRANCH [-R PROJECT]"
+      resolve_project "$project"
+      body="{\"project\":\"$(json_escape "$P_ID")\",\"branch\":\"$(json_escape "$branch")\"}"
+      api_post_json "/api/command-line/branches/delete" "$body"
+      printf 'Deleted branch %s from %s.\n' "$branch" "$P_REF"
+      ;;
+    *) die "Unknown command: branch $sub. See: cloudchef help branch" ;;
   esac
 }
 
@@ -1436,13 +1523,23 @@ cmd_run_view() {
   fi
 }
 
+has_local_cf_config() {
+  local top
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -f "$top/cloudflare.config.ts" ] ||
+    [ -f "$top/cloudflare.config.mts" ] ||
+    [ -f "$top/cloudflare.config.js" ] ||
+    [ -f "$top/cloudflare.config.mjs" ]
+}
+
 cmd_run_watch() {
-  local head="" last="" waited=0 found url
+  local head="" last="" waited=0 found url local_code_only=""
   parse_run_args "$@"
   resolve_project "$PROJECT_ARG"
   # Inside a clone of the project, wait for the publish of its current commit, which may not have started yet.
   if [ -z "$RUN_ARG" ] && remote_is_project; then
     head="$(git rev-parse HEAD 2>/dev/null)"
+    has_local_cf_config || local_code_only=1
   fi
   while :; do
     runs_tsv "$P_ID"
@@ -1453,6 +1550,9 @@ cmd_run_watch() {
     elif [ -n "$head" ]; then
       if find_run_for_commit "$head"; then
         found=1
+      elif [ -n "$local_code_only" ]; then
+        printf 'Saved %s as code (no cloudflare.config.ts, so nothing to ship).\n' "${head:0:7}"
+        return 0
       elif [ "$waited" -ge 120 ]; then
         note "No publish of ${head:0:7} has started after ${waited}s; watching the newest publish instead."
         head=""
@@ -1907,103 +2007,102 @@ skill_text() {
   cat <<'CLOUDCHEF_SKILL_END'
 ---
 name: cloudchef
-description: Work on CloudChef (cloudchef.build) projects from this computer with the `cloudchef` command - list, clone, create, fork, and ship projects via git + Cloudflare `cf` (`cloudflare.config.ts`), manage Worker secrets, custom domains, runtime logs, threads, and collaborator shares, wait for publishes, and read build logs. Use when the user mentions CloudChef or cloudchef.build, or when the current git repository has a remote on a CloudChef host, such as https://cloudchef.build/ferdous/alberta-plan-glossary.git.
+description: Work on CloudChef (cloudchef.build) projects from Antigravity or any other AI coding agent via the `cloudchef` CLI — build personalized projects, store code (any language), and ship live to the owner's own Cloudflare account (`cloudflare.config.ts` + `cf`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions CloudChef or cloudchef.build, wants to build a personalized project or save/ship code on their Cloudflare account, or when the current folder has a git remote on a CloudChef host.
 ---
 
 # CloudChef
 
-CloudChef keeps each project as a git repository in Cloudflare Artifacts and builds and publishes it to the project
-owner's own Cloudflare account (`cloudflare.config.ts` + `cf`). The `cloudchef` command works with CloudChef the way
-`gh` works with GitHub. Run `cloudchef help` for every command.
+CloudChef is a home for building personalized projects, storing code, and shipping software in the owner's own
+Cloudflare account. Each project is stored as a git repository in Cloudflare Artifacts and automatically builds and
+ships whenever `cloudflare.config.ts` is present. Any language or code-only project works out of the box without a
+Cloudflare config. Run `cloudchef help` for every command, and pass `--json` on list/view commands when you want
+machine-readable JSON.
+
+## How to talk to the user
+
+- Use plain, everyday words instead of git or GitHub jargon unless the user asks for technical details:
+  - Say **project** (not repository/repo), **remix** (not fork), **ship / put live** (not deploy), **comments** (not issues).
+- Handle git commands, branches, and `cloudchef` CLI calls yourself; report outcomes clearly (e.g., saved link, live URL, or preview URL).
 
 ## Setup
 
-- If `cloudchef` is not installed yet: `curl -fsSL https://cloudchef.build/install.sh | bash`
+- If `cloudchef` is not installed yet: `curl -fsSL https://cloudchef.build/install.sh | bash` (installs the CLI and this skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`cloudchef auth status` fails): `cloudchef auth login` (opens the browser to approve this computer).
 
-## Projects are git repositories
+## Storing code projects (and shipping live to Cloudflare)
 
-- A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, and its git address is
-  `https://cloudchef.build/ferdous/alberta-plan-glossary.git`.
-- Every deployable project has a `package.json` with a `build` script (running `cf build` or `vite build` with
-  `@cloudflare/vite-plugin`) and a `cloudflare.config.ts` at the repository root.
-- `cloudchef repo list` lists the projects you can use: name, account, your role (view or edit), whether it is public
-  or private, last publish, site.
-- `cloudchef repo clone ferdous/alberta-plan-glossary` clones one into `~/Code/ferdous/alberta-plan-glossary`
-  (change the folder with `cloudchef config set clone-dir PATH`, or pass a folder as the second argument). Just the
-  name works too when only one of your projects has it.
-- Git signs in through `cloudchef` (set up by `cloudchef auth login`), so plain `git pull` and `git push` work.
-- Pushing to `main` builds and publishes the project to its live site. On owner/admin pushes, `cf deploy --prebuilt --provision=true` automatically provisions missing D1, KV, R2, Queue, and Workflow resources and applies `migrations/*.sql` to a single D1 database.
-- Pushing any other branch builds a preview of that branch and leaves the live site alone.
-- With the view role you can clone and pull but not push.
-- A push only adds to `main`'s history: one that would rewrite it is refused (`git pull`, then push again). When the
-  project's owner means to rewrite it (to drop large files from old commits, say), push the rewritten history to a
-  branch, then run `cloudchef repo rewrite-main BRANCH`: main becomes that branch's history and publishes. Only the
-  owner (for a team's project, one of its admins) can; it asks to type the project's name, or needs
-  `--accept-history-rewrite` when not run in a terminal, so ask the user before passing it. Every other copy of the
-  project must then be cloned again or reset to the new main.
-- `cloudchef repo create NAME --push`, run in a git repository, makes a new project from it with its whole history:
-  it adds the git remote `cloudchef` and pushes the current commit to the project's `main`, which publishes it (then
-  `cloudchef run watch`). Without `--push` the project stays empty until `git push -u cloudchef HEAD:main`.
-  `--remote NAME` names the remote, `--account ACCOUNT` picks the account, `--source DIR` another folder. A folder
-  that isn't a git repository (or has no commits) is uploaded as files instead, and publishes by itself.
+- A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, its web page is
+  `https://cloudchef.build/owner/name`, and its git address is `https://cloudchef.build/owner/name.git`.
+- **Code-only projects**: any folder or codebase (Python, Go, Rust, docs, scripts, libraries) can be stored on CloudChef
+  with zero Cloudflare config. Pushing code stores it cleanly without starting a build.
+- **Shipping live to Cloudflare**: whenever the user wants a project live on the web, add `cloudflare.config.ts` and a
+  `package.json` `build` script (`cf build` or `vite build` with `@cloudflare/vite-plugin`) at the root:
+  - Pushing to `main` ships the project live in the owner's Cloudflare account (`cf deploy --prebuilt --provision=true`
+    on owner/admin pushes automatically provisions missing D1, KV, R2, Queue, and Workflow resources and applies
+    `migrations/*.sql`).
+  - Pushing any other branch ships a preview URL and leaves the live site untouched.
+- `cloudchef repo list [--json]` lists projects you can use (`--public` lists everyone's public projects).
+- `cloudchef repo view [OWNER/NAME] [--json]` inspects one project.
+- `cloudchef repo clone OWNER/NAME [DIR]` clones into `~/Code/OWNER/NAME` by default (change with `cloudchef config set clone-dir PATH`).
+- `cloudchef repo create NAME --push` inside a git repo creates a new CloudChef project with its full history, adds the
+  `cloudchef` remote, and pushes to `main`. Without `--push` it creates an empty project. On a folder without git
+  commits, it uploads the files as the first save. Flags: `--remote NAME`, `--account ACCOUNT`, `--source DIR`.
+- `cloudchef repo edit OWNER/NAME --visibility public|private` changes visibility. Making a project public requires
+  `--accept-visibility-change-consequences` when non-interactive — ask the user first, since anyone on the web can then
+  read and remix the code.
+- `cloudchef repo rename NEW-NAME [-R OWNER/NAME]` renames the project and updates local git remotes (old links keep
+  redirecting). Needs `--yes` when non-interactive — ask the user first.
+- `cloudchef repo delete [OWNER/NAME] [--yes]` permanently deletes the project, its code, and exclusive Cloudflare
+  resources (owner/admin only). Needs `--yes` when non-interactive — ALWAYS ask the user before deleting.
+- `cloudchef branch list [-R PROJECT] [--json]` lists branches; `cloudchef branch delete BRANCH [-R PROJECT]` deletes a
+  non-`main` branch.
+- `cloudchef repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner/admin only; normal pushes to
+  `main` never rewrite history). Needs `--accept-history-rewrite` when non-interactive — ask the user first.
 
-## Public projects
+## Public projects and remixes
 
-- A public project can be found, read and copied by anyone signed in to CloudChef. Only people with the edit role on it can push.
-- `cloudchef repo list --public` lists everyone's public projects. `cloudchef repo view OWNER/NAME` and
-  `cloudchef repo clone OWNER/NAME` work for them too (read only: clone and pull, no push).
-- `cloudchef repo fork OWNER/NAME` copies a project, with its history, into a new project of your own and prints its
-  name; `--name NAME` names the copy, `--account ACCOUNT` picks the account (default Personal), and `--clone` clones the
-  copy with the original as the git remote `upstream`. Copying can take a minute. Change and push the copy, not the
-  original.
-- `cloudchef repo edit OWNER/NAME --visibility public` makes a project public and `--visibility private` makes it
-  private again. Making one public needs `--accept-visibility-change-consequences`; ask the user before passing it,
-  since everyone signed in can then read and copy the code.
-- `cloudchef repo rename NEW-NAME` renames this folder's project (`-R OWNER/NAME` names another) and points this
-  folder's git remotes at the new address. Its old address keeps working for clones and links, and its site doesn't
-  move. It asks first; `--yes` answers yes, so ask the user before passing it.
+- `cloudchef repo list --public [--json]` lists public projects. `cloudchef repo view` and `cloudchef repo clone` work
+  read-only on any public project.
+- `cloudchef repo fork OWNER/NAME [--name NAME] [--account ACCOUNT] [--clone]` remixes a project with its history into
+  your own account (`--clone` clones it locally with `upstream` pointing to the original). Make changes on the remix.
 
 ## After a push
 
-1. `cloudchef run watch` waits for the publish of what you pushed. It exits 0 when the publish succeeded and 1 when it
-   failed. When it succeeds it prints where to see it: `Live at` the site for `main`, `Preview at` the preview's
-   address for any other branch. `cloudchef run view` shows the same address as `url:`.
-2. When it failed, `cloudchef run view --log` prints the publish log. Find the error, fix it, commit, push, and watch
-   again.
-3. `cloudchef run rerun` publishes the same commit again, for failures the code didn't cause (a timeout, a service
-   outage).
-4. `cloudchef logs [--since 1h] [--errors] [--limit 50]` reads recent Workers Observability runtime logs from the
-   project's Cloudflare account.
-5. `cloudchef browse` opens the live site, or, on a branch other than `main`, that branch's preview.
+1. `cloudchef run watch` waits for the shipping run of what you pushed and exits 0 on success (`Live at <url>` for
+   `main`, `Preview at <url>` for other branches) or 1 on failure. If the project has no `cloudflare.config.ts`, it
+   exits 0 immediately confirming the code was saved.
+2. On failure, `cloudchef run view --log` prints the build log. Fix the issue, commit, push, and watch again.
+3. `cloudchef run list [--json]` lists recent shipping runs; `cloudchef run rerun` retries a transient failure.
+4. `cloudchef logs [--since 1h] [--errors] [--limit 50] [--json]` reads recent Cloudflare Worker runtime logs.
+5. `cloudchef browse` opens the live site, branch preview, or project page.
 
-Run these inside the clone. Elsewhere, name the project: `cloudchef run watch --project ferdous/alberta-plan-glossary`.
+Run these inside a clone, or pass `-R OWNER/NAME` / `--project OWNER/NAME` from anywhere.
 
-## Secrets, domains, threads, and sharing
+## Secrets, domains, comments, and sharing
 
 - **Secrets** (owner/admin only; stored directly on the Cloudflare Worker, never in CloudChef):
-  - `cloudchef secret list` — list secret names
-  - `cloudchef secret set NAME [VALUE]` — set or update a secret (reads stdin or prompts if `VALUE` is omitted)
-  - `cloudchef secret delete NAME` — remove a secret
+  - `cloudchef secret list [--json]`
+  - `cloudchef secret set NAME [VALUE]` (reads stdin or prompts if `VALUE` is omitted)
+  - `cloudchef secret delete NAME`
 - **Custom domains** (owner/admin only; any hostname inside an active zone in the Cloudflare account):
-  - `cloudchef domain list`
+  - `cloudchef domain list [--json]`
   - `cloudchef domain add app.example.com`
   - `cloudchef domain remove app.example.com`
-- **Threads** (issues and feedback on a project's page):
-  - `cloudchef thread list` / `cloudchef thread view NUMBER`
+- **Comments** (works on every project, code-only or shipped, public or private):
+  - `cloudchef thread list [--json]` / `cloudchef thread view NUMBER [--json]`
   - `cloudchef thread create "Title and details"` / `cloudchef thread reply NUMBER "Reply"`
   - `cloudchef thread close NUMBER [--reason done|not_planned|duplicate]` / `cloudchef thread reopen NUMBER`
-- **Collaborators** (owner/admin only):
-  - `cloudchef share list`
+- **Sharing** (owner/admin only):
+  - `cloudchef share list [--json]`
   - `cloudchef share add USERNAME_OR_EMAIL [--role edit|view]`
   - `cloudchef share remove USERNAME_OR_EMAIL`
 
 ## Security
 
-- API keys and other secrets belong in Cloudflare (`cloudchef secret set`), never in files in the repository.
-- `.env` and `.dev.vars` files aren't pushed; keep them listed in `.gitignore`.
+- API keys and other secrets belong in Cloudflare (`cloudchef secret set`), never in files in the project.
+- `.env` and `.dev.vars` files are refused on push; keep them in `.gitignore`.
 - Never print, log, commit, or paste the CloudChef token (`cloudchef auth token`, `~/.config/cloudchef/token`, or
-  `CLOUDCHEF_TOKEN`). Git gets it from `cloudchef` by itself.
+  `CLOUDCHEF_TOKEN`). Git authenticates through `cloudchef` automatically.
 CLOUDCHEF_SKILL_END
 }
 
@@ -2032,29 +2131,28 @@ remove_our_skill() {
   rm -f "$1/SKILL.md" "$1/.managed-by-cloudchef" && rmdir "$1"
 }
 
-# Claude Code reads only ~/.claude/skills, so its cloudchef skill is a link to the one copy in ~/.agents/skills. An
-# existing link or earlier copy of the skill is replaced; anything else there is left alone.
-link_claude_skill() {
-  local real="$HOME/.agents/skills/cloudchef" link="$HOME/.claude/skills/cloudchef"
+link_skill_into() {
+  local skills_dir="$1" label="$2" real="$HOME/.agents/skills/cloudchef" link="$1/cloudchef"
   if [ -L "$link" ]; then
     rm -f "$link" || die "Could not replace the link $link."
   elif [ -e "$link" ]; then
     if [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$(cd "$real" && pwd -P)" ]; then
-      return 0 # ~/.claude/skills and ~/.agents/skills are already the same folder.
+      return 0
     fi
     if ! holds_only_our_skill "$link"; then
-      note "Left $link alone: it holds more than the cloudchef skill. Remove it and run cloudchef skill install again to link Claude Code to $real."
+      note "Left $link alone: it holds more than the cloudchef skill. Remove it and run cloudchef skill install again to link $label to $real."
       return 0
     fi
     remove_our_skill "$link" || die "Could not replace the earlier copy $link."
   fi
   # shellcheck disable=SC2015 # either step failing is the same failure
-  mkdir -p "$HOME/.claude/skills" && ln -s "$real" "$link" || die "Could not link $link to $real."
+  mkdir -p "$skills_dir" && ln -s "$real" "$link" || die "Could not link $link to $real."
   printf 'Linked %s -> %s\n' "$link" "$real"
 }
 
-# The skill is one Agent Skills folder (cloudchef/SKILL.md) in ~/.agents/skills, which Codex, OpenCode and other agents
-# read, linked into Claude Code's ~/.claude/skills when Claude Code is installed.
+# The skill is one Agent Skills folder (cloudchef/SKILL.md) in ~/.agents/skills, which Antigravity, Codex, OpenCode and
+# other agents read, linked into Claude Code (~/.claude/skills) and Antigravity global config (~/.gemini/config/skills)
+# when those directories exist.
 cmd_skill() {
   local sub="$1" dir=""
   [ $# -gt 0 ] && shift
@@ -2073,7 +2171,8 @@ cmd_skill() {
     return 0
   fi
   write_skill "$HOME/.agents/skills"
-  [ ! -d "$HOME/.claude" ] || link_claude_skill
+  [ ! -d "$HOME/.claude" ] || link_skill_into "$HOME/.claude/skills" "Claude Code"
+  [ ! -d "$HOME/.gemini" ] || link_skill_into "$HOME/.gemini/config/skills" "Antigravity"
   # Earlier versions also copied it to ~/.codex/skills, which Codex doesn't read.
   if holds_only_our_skill "$HOME/.codex/skills/cloudchef"; then
     remove_our_skill "$HOME/.codex/skills/cloudchef" &&
@@ -2094,6 +2193,7 @@ main() {
     --version | version) printf 'cloudchef %s\n' "$CLOUDCHEF_VERSION" ;;
     auth) cmd_auth "$@" ;;
     repo) cmd_repo "$@" ;;
+    branch) cmd_branch "$@" ;;
     run) cmd_run "$@" ;;
     secret) cmd_secret "$@" ;;
     domain) cmd_domain "$@" ;;

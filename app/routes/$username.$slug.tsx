@@ -1,66 +1,45 @@
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router';
 import { MemberPost, PostPage } from '~/components/showcase/PostPage';
 import { ShowcaseShell } from '~/components/showcase/ShowcaseShell';
-import { loadPostPage } from '~/lib/showcase-loaders';
+import { loadProjectPage } from '~/lib/showcase-loaders';
 import { createPublicPageHead } from '~/lib/social-meta';
 import showcaseStyles from '~/styles/showcase.css?url';
 
 /**
- * A project's post at its own address, `/<owner>/<slug>` (its clone address without `.git`). A public project's is
- * rendered on the server, for anyone, no sign-in to look. Anything else is rendered the same for everyone too, and the
- * browser then asks for a private project's post with the person's session (`MemberPost`).
+ * A project's page at `/<owner>/<slug>` (its git address without `.git`). Public projects render on the server for
+ * anyone; private projects resolve in the browser for invited members (`MemberPost`).
  */
 export const Route = createFileRoute('/$username/$slug')({
   loader: async ({ params }) => {
-    const data = await loadPostPage({ data: { owner: params.username, slug: params.slug } });
-    if (!data) {
+    const project = await loadProjectPage({ data: { owner: params.username, slug: params.slug } });
+    if (!project) {
       throw notFound();
     }
-    if (data.project.slug !== params.slug) {
+    if (project.slug !== params.slug) {
       throw redirect({
         to: '/$username/$slug',
-        params: { username: params.username, slug: data.project.slug },
+        params: { username: params.username, slug: project.slug },
         statusCode: 301,
       });
     }
-    return data;
+    return project;
   },
   head: ({ loaderData, params }) => {
     if (!loaderData) {
       return { links: [{ rel: 'stylesheet', href: showcaseStyles }] };
     }
-    const { post, project } = loaderData;
     const path = `/${params.username}/${params.slug}`;
-    if (!post) {
-      return createPublicPageHead({
-        title: `${project.name} | CloudChef`,
-        description: 'An app on CloudChef.',
-        path,
-      });
-    }
-    const picture = post.screenshot ?? null;
     return createPublicPageHead({
-      title: `${post.title} by ${post.author.name} | CloudChef`,
-      description: post.caption?.slice(0, 200) || `${post.title} by ${post.author.name}. Try it live on CloudChef.`,
+      title: `${loaderData.owner.username}/${loaderData.name} | CloudChef`,
+      description: loaderData.description || `${loaderData.name} by ${loaderData.owner.name} on CloudChef.`,
       path,
-      image: picture
-        ? {
-            path: picture.url,
-            width: picture.width,
-            height: picture.height,
-            alt: `${post.title} preview`,
-            type: 'image/webp',
-          }
-        : null,
     });
   },
-  component: PostRoute,
-  // The same for everyone on the server: nothing here. Someone who may view a private project there sees its post, in
-  // the browser.
-  notFoundComponent: PostMissing,
+  component: ProjectRoute,
+  notFoundComponent: ProjectMissing,
 });
 
-function PostMissing() {
+function ProjectMissing() {
   const { username, slug } = Route.useParams();
   return (
     <ShowcaseShell>
@@ -69,23 +48,11 @@ function PostMissing() {
   );
 }
 
-function PostRoute() {
-  const data = Route.useLoaderData();
-  const { username } = Route.useParams();
+function ProjectRoute() {
+  const project = Route.useLoaderData();
   return (
     <ShowcaseShell>
-      <PostPage
-        key={data.post?.id ?? data.project.id}
-        post={data.post}
-        project={{
-          id: data.project.id,
-          name: data.project.name,
-          slug: data.project.slug,
-          owner: username,
-          isPublic: data.project.isPublic,
-          siteUrl: data.project.siteUrl,
-        }}
-      />
+      <PostPage key={project.id} project={project} />
     </ShowcaseShell>
   );
 }

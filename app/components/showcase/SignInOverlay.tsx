@@ -7,8 +7,8 @@ const SignInPrompt = lazy(() =>
 );
 
 /**
- * Signing in from a public page, to follow, like, comment or copy: the usual sign-in, over the page, returning to it
- * (with `returnTo`, such as the post with its copy dialog open) once signed in.
+ * Signing in from a public page, to comment or remix: the usual sign-in, over the page, returning to it
+ * (with `returnTo`, such as the project with its remix dialog open) once signed in.
  */
 export function SignInOverlay({ title, returnTo, onClose }: { title: string; returnTo: string; onClose: () => void }) {
   return (

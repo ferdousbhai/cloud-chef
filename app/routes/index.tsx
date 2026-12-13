@@ -8,7 +8,8 @@ export const Route = createFileRoute('/')({
   head: () =>
     createSocialPageHead({
       title: 'CloudChef',
-      description: 'Ship and share apps running on your own Cloudflare account.',
+      description:
+        'Build personalized projects, store code, and ship to your own Cloudflare account with Antigravity or any AI coding agent.',
       path: '/',
       imagePath: '/social-preview-home-v5.png',
       imageAlt: 'CloudChef',

@@ -15,6 +15,7 @@ import {
   ProjectAccessError,
   reportMainPushed,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
+import { hasCloudflareConfig } from '../../app/lib/.server/cloudflare/project-build-plan';
 import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
 import type { ProjectBuilder } from './project-builder';
 
@@ -41,18 +42,33 @@ async function recordMainPush(
     .catch((error: Error) => console.warn({ event: 'main_push_not_recorded', orgProjectId, message: error.message }));
 }
 
-/** A branch pushed to a project is built: main to go live, another for a preview. */
-async function publishPush(env: AccountGitEnv, userId: string, orgProjectId: string, update: RefUpdate): Promise<void> {
-  if (update.ref.startsWith('refs/heads/') && !/^0{40}$/.test(update.newOid)) {
-    await env.PROJECT_BUILDER.get(env.PROJECT_BUILDER.idFromName(orgProjectId))
-      .enqueue({
-        orgProjectId,
-        userId,
-        branch: update.ref.slice('refs/heads/'.length),
-        commit: update.newOid,
-      })
-      .catch((error: Error) => console.warn({ event: 'push_deploy_not_started', message: error.message }));
+/**
+ * A pushed branch auto-ships when the commit declares `cloudflare.config.*` at its root (`main` live, other branches
+ * as previews). Commits without a Cloudflare config are stored cleanly as code with zero build noise.
+ */
+async function publishPush(
+  env: AccountGitEnv,
+  repositories: ProjectRepositories,
+  repo: string,
+  userId: string,
+  orgProjectId: string,
+  update: RefUpdate,
+): Promise<void> {
+  if (!update.ref.startsWith('refs/heads/') || /^0{40}$/.test(update.newOid)) {
+    return;
   }
+  const tree = await repositories.readTreeAt(repo, update.newOid).catch(() => null);
+  if (tree && !hasCloudflareConfig(tree.files)) {
+    return;
+  }
+  await env.PROJECT_BUILDER.get(env.PROJECT_BUILDER.idFromName(orgProjectId))
+    .enqueue({
+      orgProjectId,
+      userId,
+      branch: update.ref.slice('refs/heads/'.length),
+      commit: update.newOid,
+    })
+    .catch((error: Error) => console.warn({ event: 'push_deploy_not_started', message: error.message }));
 }
 
 /**
@@ -107,7 +123,7 @@ export async function handleAccountGit(
     workspaceRefs: workspaceRefsPrefix(`command-line-${args.userId}`),
     recordPush: async (update) => {
       await recordMainPush(env, args.userId, args.orgProjectId, update);
-      await publishPush(env, args.userId, args.orgProjectId, update);
+      await publishPush(env, repositories, target.repo, args.userId, args.orgProjectId, update);
     },
     recordBase: async () => undefined,
     recordMainFetched: async () => undefined,

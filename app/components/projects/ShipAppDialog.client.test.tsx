@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANTIGRAVITY_DOWNLOAD_URL, ANTIGRAVITY_EFFORT, ANTIGRAVITY_MODEL } from '~/lib/ai-prompts';
+import { ANTIGRAVITY_DOWNLOAD_URL } from '~/lib/ai-prompts';
 import { ShipAppDialog } from './ShipAppDialog.client';
 
 let root: Root | undefined;
@@ -28,7 +28,7 @@ afterEach(async () => {
 
 async function renderDialog() {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <ShipAppDialog onClose={() => undefined} /> }),
+    routeTree: createRootRoute({ component: () => <ShipAppDialog onClose={() => undefined} initialMethod="ai" /> }),
     history: createMemoryHistory(),
   });
   await router.load();
@@ -37,7 +37,7 @@ async function renderDialog() {
 }
 
 describe('ShipAppDialog', () => {
-  it('walks through downloading Antigravity, picking Gemini 4 Neon + XHigh, and switching example prompts', async () => {
+  it('supports starting with Antigravity or another coding agent and switching prompts', async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await renderDialog();
@@ -45,14 +45,23 @@ describe('ShipAppDialog', () => {
     expect(document.querySelector(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`)?.textContent).toContain(
       'Download Antigravity',
     );
-    expect(document.body.textContent).toContain(ANTIGRAVITY_MODEL);
-    expect(document.body.textContent).toContain(ANTIGRAVITY_EFFORT);
+    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
 
     const promptText = () => document.querySelector('[aria-label="AI prompt"]')?.textContent ?? '';
-    expect(promptText()).toContain('ship this app to my CloudChef account');
+    expect(promptText()).toContain('personalized project');
+
+    const saveButton = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Save code');
+    await act(async () => saveButton?.click());
+    expect(promptText()).toContain('save this folder as a new project on my CloudChef account');
+
+    const shipButton = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Ship live to Cloudflare',
+    );
+    await act(async () => shipButton?.click());
+    expect(promptText()).toContain('working cloudflare.config.ts');
 
     const existingButton = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Work on a CloudChef project',
+      (button) => button.textContent === 'Work on an existing project',
     );
     await act(async () => existingButton?.click());
     expect(promptText()).toContain('cloudchef repo list');

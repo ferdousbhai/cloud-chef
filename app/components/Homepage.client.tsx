@@ -24,7 +24,12 @@ export function Homepage() {
         </div>
       ) : (
         <Suspense fallback={null}>
-          <SignInPrompt title="Sign in to CloudChef" returnTo="/" showBrand={false} />
+          <SignInPrompt
+            title="Sign in to CloudChef"
+            description="Build personalized projects, store code, and ship on your own Cloudflare."
+            returnTo="/"
+            showBrand={false}
+          />
         </Suspense>
       )}
 

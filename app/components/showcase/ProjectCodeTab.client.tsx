@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -12,6 +12,7 @@ import {
 } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
+import { populateNewProjectPrompt } from '~/lib/ai-prompts';
 import {
   carriedVersions,
   commitTitle,
@@ -19,12 +20,17 @@ import {
   HISTORY_PAGE_SIZE,
   loadMainPublishes,
   loadProjectBlob,
+  loadProjectBranches,
+  loadProjectCommitDiff,
   loadProjectHistory,
   loadProjectTree,
   shortCommit,
   type MainPublishes,
   type ProjectBlob,
+  type ProjectBranch,
   type ProjectCommit,
+  type ProjectCommitDiff,
+  type ProjectCommitDiffFile,
   type ProjectTree,
   type ProjectTreeEntry,
 } from '~/lib/cloudflare/projects.client';
@@ -32,6 +38,10 @@ import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
 import { timeAgo } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
+
+const ReadmeMarkdown = lazy(() =>
+  import('./ReadmeMarkdown.client').then((module) => ({ default: module.ReadmeMarkdown })),
+);
 
 type TreeNode = {
   name: string;
@@ -41,8 +51,8 @@ type TreeNode = {
 };
 
 /**
- * Code tab for a project page: browse the file tree and read files at `main`, switch to commit history,
- * download a ZIP archive, or open Clone instructions.
+ * Code tab for a project page: browse files and rendered Markdown docs across branches, view save history with
+ * per-save diffs, download a ZIP, or open the project with Antigravity / another coding agent.
  */
 export function ProjectCodeTab({
   projectId,
@@ -56,6 +66,8 @@ export function ProjectCodeTab({
   onClone: () => void;
 }) {
   const [view, setView] = useState<'files' | 'commits'>('files');
+  const [branches, setBranches] = useState<ProjectBranch[]>([]);
+  const [selectedRef, setSelectedRef] = useState('main');
   const [treeState, setTreeState] = useState<{ key: string; tree: ProjectTree | null; error: string | null } | null>(
     null,
   );
@@ -63,46 +75,68 @@ export function ProjectCodeTab({
   const [blobState, setBlobState] = useState<{ key: string; blob: ProjectBlob | null; error: string | null } | null>(
     null,
   );
+  const [markdownMode, setMarkdownMode] = useState<'rendered' | 'raw'>('rendered');
   const [downloading, setDownloading] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
+  const [copiedQuickstart, setCopiedQuickstart] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
-  const tree = treeState?.key === projectId ? treeState.tree : null;
-  const treeError = treeState?.key === projectId ? treeState.error : null;
-  const selectedPath = selected?.key === projectId ? selected.path : null;
-  const blobKey = selectedPath ? `${projectId}:${selectedPath}` : null;
+  const treeKey = `${projectId}:${selectedRef}`;
+  const tree = treeState?.key === treeKey ? treeState.tree : null;
+  const treeError = treeState?.key === treeKey ? treeState.error : null;
+  const selectedPath = selected?.key === treeKey ? selected.path : null;
+  const blobKey = selectedPath ? `${treeKey}:${selectedPath}` : null;
   const blob = blobKey && blobState?.key === blobKey ? blobState.blob : null;
   const blobError = blobKey && blobState?.key === blobKey ? blobState.error : null;
   const blobLoading = blobKey !== null && blobState?.key !== blobKey;
+  const isMarkdownFile = Boolean(selectedPath && /\.mdx?$/i.test(selectedPath));
 
   useEffect(() => {
     const controller = new AbortController();
-    loadProjectTree(projectId, 'main', controller.signal)
+    loadProjectBranches(projectId, controller.signal)
       .then((loaded) => {
         if (controller.signal.aborted) {
           return;
         }
-        setTreeState({ key: projectId, tree: loaded, error: null });
+        setBranches(loaded.branches);
+        if (loaded.branches.length > 0 && !loaded.branches.some((branch) => branch.name === 'main')) {
+          setSelectedRef(loaded.branches[0]!.name);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [projectId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadProjectTree(projectId, selectedRef, controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setTreeState({ key: treeKey, tree: loaded, error: null });
         const initial = pickInitialFile(loaded.files);
         if (initial) {
-          setSelected({ key: projectId, path: initial });
+          setSelected({ key: treeKey, path: initial });
           setExpanded(ancestorDirs(initial));
+        } else {
+          setSelected(null);
         }
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setTreeState({ key: projectId, tree: null, error: messageOf(error, 'Files could not be loaded.') });
+          setTreeState({ key: treeKey, tree: null, error: messageOf(error, 'Files could not be loaded.') });
         }
       });
     return () => controller.abort();
-  }, [projectId]);
+  }, [projectId, selectedRef, treeKey]);
 
   useEffect(() => {
     if (!selectedPath || !blobKey) {
       return undefined;
     }
     const controller = new AbortController();
-    loadProjectBlob(projectId, selectedPath, 'main', controller.signal)
+    loadProjectBlob(projectId, selectedPath, selectedRef, controller.signal)
       .then((loaded) => {
         if (!controller.signal.aborted) {
           setBlobState({ key: blobKey, blob: loaded, error: null });
@@ -114,7 +148,7 @@ export function ProjectCodeTab({
         }
       });
     return () => controller.abort();
-  }, [projectId, selectedPath, blobKey]);
+  }, [projectId, selectedPath, selectedRef, blobKey]);
 
   const nodes = useMemo(() => buildTree(tree?.files ?? []), [tree?.files]);
 
@@ -133,7 +167,7 @@ export function ProjectCodeTab({
   const downloadZip = async (commit?: string) => {
     setDownloading(true);
     try {
-      await downloadProjectArchive(projectId, projectName, commit);
+      await downloadProjectArchive(projectId, projectName, commit ?? selectedRef);
     } catch (error) {
       lazyToast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.'));
     } finally {
@@ -151,6 +185,19 @@ export function ProjectCodeTab({
       window.setTimeout(() => setCopiedFile(false), 2_000);
     } catch {
       lazyToast.error('Could not copy file contents.');
+    }
+  };
+
+  const projectRef = fullName ?? projectId;
+  const quickstartPrompt = populateNewProjectPrompt(projectRef, window.location.origin);
+  const copyQuickstart = async () => {
+    try {
+      await navigator.clipboard.writeText(quickstartPrompt);
+      setCopiedQuickstart(true);
+      lazyToast.success('Prompt copied for your AI agent.');
+      window.setTimeout(() => setCopiedQuickstart(false), 2_000);
+    } catch {
+      lazyToast.error('Could not copy prompt.');
     }
   };
 
@@ -187,19 +234,37 @@ export function ProjectCodeTab({
               History
             </button>
           </div>
+          {branches.length > 1 ? (
+            <label className="inline-flex items-center gap-1.5 text-xs text-content-secondary">
+              <span className="sr-only">Version line</span>
+              <select
+                aria-label="Version line"
+                value={selectedRef}
+                onChange={(event) => setSelectedRef(event.target.value)}
+                className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2 py-1 font-mono text-xs text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
+              >
+                {branches.map((branch) => (
+                  <option key={branch.name} value={branch.name}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : tree?.commit ? (
+            <code className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 font-mono text-xs text-content-primary">
+              {selectedRef}
+            </code>
+          ) : null}
           {tree?.commit ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-content-secondary">
-              <code className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 font-mono text-content-primary">
-                main
-              </code>
               <span className="font-mono">{shortCommit(tree.commit.hash)}</span>
-              <span className="hidden truncate max-w-xs sm:inline">{commitTitle(tree.commit.message)}</span>
+              <span className="hidden max-w-xs truncate sm:inline">{commitTitle(tree.commit.message)}</span>
             </span>
           ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
-            Open in Antigravity
+            Open with AI
           </Button>
           {tree?.commit ? (
             <Button
@@ -216,7 +281,7 @@ export function ProjectCodeTab({
       </div>
 
       {view === 'commits' ? (
-        <ProjectCommitsList projectId={projectId} projectName={projectName} />
+        <ProjectCommitsList projectId={projectId} projectName={projectName} refName={selectedRef} />
       ) : treeError ? (
         <div role="alert" className="showcase-card p-6 text-sm text-content-secondary">
           {treeError}
@@ -226,16 +291,30 @@ export function ProjectCodeTab({
           <Spinner /> Loading files…
         </div>
       ) : tree.files.length === 0 ? (
-        <div className="showcase-card grid gap-3 p-6 text-sm text-content-secondary">
-          <p className="font-medium text-content-primary">No files yet.</p>
-          <p>
-            Open this project in Antigravity or clone with{' '}
-            <code className="font-mono text-xs">cloudchef repo clone {fullName ?? projectId}</code>, add your code, and
-            push to <code className="font-mono text-xs">main</code>.
-          </p>
-          <div>
-            <Button size="xs" variant="primary" icon={<DesktopIcon />} onClick={onClone}>
-              Open in Antigravity
+        <div className="showcase-card grid gap-4 p-6 text-sm text-content-secondary">
+          <div className="grid gap-1">
+            <h2 className="text-base font-semibold text-content-primary">This project is ready for code</h2>
+            <p>
+              Paste this prompt into Antigravity (or Claude Code, Codex, OpenCode, or any other AI coding agent) from
+              your local folder to save your code here. Add a{' '}
+              <code className="font-mono text-xs">cloudflare.config.ts</code> whenever you want CloudChef to ship it
+              live.
+            </p>
+          </div>
+          <code className="block select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs leading-relaxed text-content-primary wrap-anywhere">
+            {quickstartPrompt}
+          </code>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant="primary"
+              icon={copiedQuickstart ? <CheckIcon /> : <CopyIcon />}
+              onClick={() => void copyQuickstart()}
+            >
+              {copiedQuickstart ? 'Copied prompt' : 'Copy prompt for AI'}
+            </Button>
+            <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
+              Setup & terminal commands
             </Button>
           </div>
         </div>
@@ -243,7 +322,7 @@ export function ProjectCodeTab({
         <div className="showcase-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">
           <nav
             aria-label="Files"
-            className="max-h-[65dvh] overflow-y-auto border-b border-bolt-elements-borderColor p-2 md:border-r md:border-b-0"
+            className="max-h-[68dvh] overflow-y-auto border-b border-bolt-elements-borderColor p-2 md:border-r md:border-b-0"
           >
             <TreeBranch
               nodes={nodes}
@@ -253,7 +332,7 @@ export function ProjectCodeTab({
               onToggleDir={toggleDir}
               onSelectFile={(path) => {
                 setCopiedFile(false);
-                setSelected({ key: projectId, path });
+                setSelected({ key: treeKey, path });
               }}
             />
           </nav>
@@ -262,6 +341,34 @@ export function ProjectCodeTab({
               <span className="truncate font-mono text-content-primary">{selectedPath ?? ''}</span>
               <div className="flex shrink-0 items-center gap-2 text-content-tertiary">
                 {blob ? <span>{formatBytes(blob.size)}</span> : null}
+                {isMarkdownFile && blob && !blob.binary ? (
+                  <div className="inline-flex rounded border border-bolt-elements-borderColor p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setMarkdownMode('rendered')}
+                      className={classNames(
+                        'rounded px-1.5 py-0.5 font-medium',
+                        markdownMode === 'rendered'
+                          ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                          : 'text-content-secondary hover:text-content-primary',
+                      )}
+                    >
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMarkdownMode('raw')}
+                      className={classNames(
+                        'rounded px-1.5 py-0.5 font-medium',
+                        markdownMode === 'raw'
+                          ? 'bg-bolt-elements-background-depth-2 text-content-primary'
+                          : 'text-content-secondary hover:text-content-primary',
+                      )}
+                    >
+                      Source
+                    </button>
+                  </div>
+                ) : null}
                 {blob && !blob.binary && blob.content !== null ? (
                   <Button
                     size="xs"
@@ -274,7 +381,7 @@ export function ProjectCodeTab({
                 ) : null}
               </div>
             </div>
-            <div className="max-h-[65dvh] flex-1 overflow-auto">
+            <div className="max-h-[68dvh] flex-1 overflow-auto">
               {blobLoading ? (
                 <div className="flex items-center gap-2 p-6 text-sm text-content-secondary" role="status">
                   <Spinner /> Loading file…
@@ -289,11 +396,23 @@ export function ProjectCodeTab({
                 <div className="grid">
                   {blob.truncated ? (
                     <p className="border-b border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-4 py-2 text-xs text-content-secondary">
-                      Showing the first {formatBytes(blob.content?.length ?? 0)} of {formatBytes(blob.size)}. Clone or
-                      download the ZIP for the full file.
+                      Showing the first {formatBytes(blob.content?.length ?? 0)} of {formatBytes(blob.size)}. Open with
+                      your AI agent or download the ZIP for the full file.
                     </p>
                   ) : null}
-                  <CodeLines content={blob.content ?? ''} />
+                  {isMarkdownFile && markdownMode === 'rendered' ? (
+                    <Suspense
+                      fallback={
+                        <div className="flex items-center gap-2 p-6 text-sm text-content-secondary" role="status">
+                          <Spinner /> Rendering document…
+                        </div>
+                      }
+                    >
+                      <ReadmeMarkdown content={blob.content ?? ''} />
+                    </Suspense>
+                  ) : (
+                    <CodeLines content={blob.content ?? ''} />
+                  )}
                 </div>
               ) : null}
             </div>
@@ -382,7 +501,16 @@ function TreeBranch({
   );
 }
 
-function ProjectCommitsList({ projectId, projectName }: { projectId: string; projectName: string }) {
+function ProjectCommitsList({
+  projectId,
+  projectName,
+  refName,
+}: {
+  projectId: string;
+  projectName: string;
+  refName: string;
+}) {
+  const key = `${projectId}:${refName}`;
   const [state, setState] = useState<{
     key: string;
     commits: ProjectCommit[] | null;
@@ -392,21 +520,31 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
   } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [downloadingCommit, setDownloadingCommit] = useState<string | null>(null);
+  const [expandedCommit, setExpandedCommit] = useState<string | null>(null);
+  const [diffState, setDiffState] = useState<{
+    commit: string;
+    diff: ProjectCommitDiff | null;
+    error: string | null;
+  } | null>(null);
 
-  const commits = state?.key === projectId ? state.commits : null;
-  const publishes = state?.key === projectId ? state.publishes : { by: new Map(), states: new Map() };
-  const error = state?.key === projectId ? state.error : null;
-  const hasMore = state?.key === projectId ? state.hasMore : false;
+  const commits = state?.key === key ? state.commits : null;
+  const publishes = state?.key === key ? state.publishes : { by: new Map(), states: new Map() };
+  const error = state?.key === key ? state.error : null;
+  const hasMore = state?.key === key ? state.hasMore : false;
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([loadProjectHistory(projectId, 0, controller.signal), loadMainPublishes(projectId, controller.signal)])
+    const emptyPublishes: MainPublishes = { by: new Map(), states: new Map() };
+    Promise.all([
+      loadProjectHistory(projectId, 0, controller.signal, refName),
+      refName === 'main' ? loadMainPublishes(projectId, controller.signal) : Promise.resolve(emptyPublishes),
+    ])
       .then(([loaded, main]) => {
         if (controller.signal.aborted) {
           return;
         }
         setState({
-          key: projectId,
+          key,
           commits: loaded,
           publishes: main,
           error: null,
@@ -416,7 +554,7 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
       .catch((cause) => {
         if (!controller.signal.aborted) {
           setState({
-            key: projectId,
+            key,
             commits: null,
             publishes: { by: new Map(), states: new Map() },
             error: messageOf(cause, 'History could not be loaded.'),
@@ -425,7 +563,30 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
         }
       });
     return () => controller.abort();
-  }, [projectId]);
+  }, [key, projectId, refName]);
+
+  useEffect(() => {
+    if (!expandedCommit) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    loadProjectCommitDiff(projectId, expandedCommit, controller.signal)
+      .then((diff) => {
+        if (!controller.signal.aborted) {
+          setDiffState({ commit: expandedCommit, diff, error: null });
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) {
+          setDiffState({
+            commit: expandedCommit,
+            diff: null,
+            error: messageOf(cause, 'Changes for that version could not be loaded.'),
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [projectId, expandedCommit]);
 
   const loadMore = async () => {
     if (!commits || loadingMore) {
@@ -433,9 +594,9 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
     }
     setLoadingMore(true);
     try {
-      const next = await loadProjectHistory(projectId, commits.length);
+      const next = await loadProjectHistory(projectId, commits.length, undefined, refName);
       setState((current) =>
-        current && current.key === projectId && current.commits
+        current && current.key === key && current.commits
           ? {
               ...current,
               commits: [...current.commits, ...next],
@@ -476,7 +637,7 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
     );
   }
   if (commits.length === 0) {
-    return <div className="showcase-card p-6 text-sm text-content-secondary">No history yet.</div>;
+    return <div className="showcase-card p-6 text-sm text-content-secondary">No saved versions yet.</div>;
   }
 
   const carried = carriedVersions(
@@ -488,47 +649,69 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
     <div className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
       {commits.map((commit) => {
         const directState = publishes.states.get(commit.hash);
-        const state = directState ?? carried.get(commit.hash);
+        const stateBadge = directState ?? carried.get(commit.hash);
         const pushedBy = publishes.by.get(commit.hash);
         const when = timeAgo(commit.committedAt);
+        const isOpen = expandedCommit === commit.hash;
+        const activeDiff = diffState?.commit === commit.hash ? diffState : null;
         return (
-          <div key={commit.hash} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-            <div className="min-w-0 flex-1 grid gap-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate font-medium text-content-primary">{commitTitle(commit.message)}</span>
-                {state === 'live' ? (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                    Live
-                  </span>
-                ) : state === 'publishing' ? (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                    Publishing
-                  </span>
-                ) : state === 'failed' ? (
-                  <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
-                    Failed
-                  </span>
+          <div key={commit.hash} className="grid">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+              <div className="grid min-w-0 flex-1 gap-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate font-medium text-content-primary">{commitTitle(commit.message)}</span>
+                  {stateBadge === 'live' ? (
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                      Live
+                    </span>
+                  ) : stateBadge === 'publishing' ? (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Shipping
+                    </span>
+                  ) : stateBadge === 'failed' ? (
+                    <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
+                      Failed
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-xs text-content-secondary">
+                  {commit.author.name}
+                  {pushedBy?.name && pushedBy.name !== commit.author.name ? ` · saved by ${pushedBy.name}` : ''} ·{' '}
+                  {/^\d/.test(when) ? `${when} ago` : when}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="xs" variant="subtle" onClick={() => setExpandedCommit(isOpen ? null : commit.hash)}>
+                  {isOpen ? 'Hide changes' : 'Changes'}
+                </Button>
+                <code className="rounded bg-bolt-elements-background-depth-2 px-2 py-0.5 font-mono text-xs text-content-secondary">
+                  {shortCommit(commit.hash)}
+                </code>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  icon={<DownloadIcon />}
+                  loading={downloadingCommit === commit.hash}
+                  aria-label={`Download ZIP at ${shortCommit(commit.hash)}`}
+                  onClick={() => void downloadCommit(commit.hash)}
+                />
+              </div>
+            </div>
+            {isOpen ? (
+              <div className="border-t border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/40 px-4 py-3">
+                {activeDiff === null ? (
+                  <div className="flex items-center gap-2 text-xs text-content-secondary" role="status">
+                    <Spinner className="size-3.5" /> Loading changes…
+                  </div>
+                ) : activeDiff.error ? (
+                  <p role="alert" className="text-xs text-content-error">
+                    {activeDiff.error}
+                  </p>
+                ) : activeDiff.diff ? (
+                  <CommitDiffView diff={activeDiff.diff} />
                 ) : null}
               </div>
-              <p className="text-xs text-content-secondary">
-                {commit.author.name}
-                {pushedBy?.name && pushedBy.name !== commit.author.name ? ` · pushed by ${pushedBy.name}` : ''} ·{' '}
-                {/^\d/.test(when) ? `${when} ago` : when}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <code className="rounded bg-bolt-elements-background-depth-2 px-2 py-0.5 font-mono text-xs text-content-secondary">
-                {shortCommit(commit.hash)}
-              </code>
-              <Button
-                size="xs"
-                variant="subtle"
-                icon={<DownloadIcon />}
-                loading={downloadingCommit === commit.hash}
-                aria-label={`Download ZIP at ${shortCommit(commit.hash)}`}
-                onClick={() => void downloadCommit(commit.hash)}
-              />
-            </div>
+            ) : null}
           </div>
         );
       })}
@@ -541,6 +724,108 @@ function ProjectCommitsList({ projectId, projectName }: { projectId: string; pro
       ) : null}
     </div>
   );
+}
+
+function CommitDiffView({ diff }: { diff: ProjectCommitDiff }) {
+  if (diff.files.length === 0) {
+    return <p className="text-xs text-content-secondary">No file changes in this save.</p>;
+  }
+  return (
+    <div className="grid gap-3">
+      <p className="text-xs text-content-secondary">
+        {diff.totalChanged} {diff.totalChanged === 1 ? 'file' : 'files'} changed
+        {diff.totalChanged > diff.files.length ? ` (showing first ${diff.files.length})` : ''}
+      </p>
+      {diff.files.map((file) => (
+        <DiffFileCard key={file.path} file={file} />
+      ))}
+    </div>
+  );
+}
+
+function DiffFileCard({ file }: { file: ProjectCommitDiffFile }) {
+  const rows = useMemo(() => computeSimpleLineDiff(file.before, file.after), [file.before, file.after]);
+  const badge =
+    file.status === 'added'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+      : file.status === 'removed'
+        ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+        : 'bg-bolt-elements-background-depth-2 text-content-secondary';
+  return (
+    <div className="overflow-hidden rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1">
+      <div className="flex items-center justify-between gap-2 border-b border-bolt-elements-borderColor px-3 py-1.5 text-xs">
+        <span className="truncate font-mono text-content-primary">{file.path}</span>
+        <span className={classNames('rounded-full px-2 py-0.5 text-[11px] font-medium capitalize', badge)}>
+          {file.status}
+        </span>
+      </div>
+      {file.binary ? (
+        <p className="px-3 py-2 text-xs text-content-secondary">Binary file changed.</p>
+      ) : file.truncated && file.before === null && file.after === null ? (
+        <p className="px-3 py-2 text-xs text-content-secondary">Diff omitted because this save is very large.</p>
+      ) : (
+        <pre className="m-0 max-h-72 overflow-auto p-2 font-mono text-[11px] leading-5">
+          {rows.map((row, index) => (
+            <div
+              key={index}
+              className={classNames(
+                'whitespace-pre px-2',
+                row.kind === 'add'
+                  ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                  : row.kind === 'del'
+                    ? 'bg-red-500/10 text-red-800 dark:text-red-300'
+                    : 'text-content-secondary',
+              )}
+            >
+              {row.kind === 'add' ? '+ ' : row.kind === 'del' ? '- ' : '  '}
+              {row.text}
+            </div>
+          ))}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** Compact line diff bounded for browser rendering (shows added/removed lines plus 2 lines of context). */
+function computeSimpleLineDiff(
+  before: string | null,
+  after: string | null,
+): { kind: 'ctx' | 'add' | 'del'; text: string }[] {
+  const a = before === null ? [] : before.split('\n');
+  const b = after === null ? [] : after.split('\n');
+  if (a.length === 0) {
+    return b.slice(0, 200).map((text) => ({ kind: 'add', text }));
+  }
+  if (b.length === 0) {
+    return a.slice(0, 200).map((text) => ({ kind: 'del', text }));
+  }
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const out: { kind: 'ctx' | 'add' | 'del'; text: string }[] = [];
+  for (let i = Math.max(0, prefix - 2); i < prefix; i += 1) {
+    out.push({ kind: 'ctx', text: a[i]! });
+  }
+  for (let i = prefix; i < a.length - suffix && out.length < 220; i += 1) {
+    out.push({ kind: 'del', text: a[i]! });
+  }
+  for (let i = prefix; i < b.length - suffix && out.length < 240; i += 1) {
+    out.push({ kind: 'add', text: b[i]! });
+  }
+  for (let i = a.length - suffix; i < Math.min(a.length, a.length - suffix + 2); i += 1) {
+    out.push({ kind: 'ctx', text: a[i]! });
+  }
+  return out;
 }
 
 function buildTree(files: readonly ProjectTreeEntry[]): TreeNode[] {

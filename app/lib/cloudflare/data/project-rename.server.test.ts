@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { controlPlaneDatabase } from '~/test/control-plane-d1';
-import { findReadableProject, renameProject } from './org-projects.server';
-import { findPostByAddress } from './posts.server';
+import { findReadableProject, renameProject, setProjectDescription } from './org-projects.server';
+import { findProjectByAddress } from './posts.server';
 
 function setup() {
   const { database, db } = controlPlaneDatabase();
@@ -57,11 +57,11 @@ describe('renaming a project', () => {
     expect(await findReadableProject(db, { owner: 'sara', slug: 'recipes' }, 'ben')).toBeNull();
   });
 
-  it('finds a public project’s post by its old address, saying where it is now', async () => {
+  it('finds a public project by its old address, saying where it is now', async () => {
     const { db } = setup();
     await renameProject(db, { userId: 'sara', projectId: 'notes', slug: 'journal' });
-    expect((await findPostByAddress(db, 'sara', 'notes')).project?.slug).toBe('journal');
-    expect((await findPostByAddress(db, 'sara', 'journal')).project?.slug).toBe('journal');
+    expect((await findProjectByAddress(db, 'sara', 'notes'))?.slug).toBe('journal');
+    expect((await findProjectByAddress(db, 'sara', 'journal'))?.slug).toBe('journal');
   });
 
   it('is refused for someone who does not manage it, a name in use, and a name that is no address', async () => {
@@ -77,7 +77,7 @@ describe('renaming a project', () => {
     await renameProject(db, { userId: 'sara', projectId: 'recipes', slug: 'recipe-box' });
     await renameProject(db, { userId: 'sara', projectId: 'notes', slug: 'recipes' });
     expect((await findReadableProject(db, { owner: 'sara', slug: 'recipes' }, 'sara'))?.id).toBe('notes');
-    expect((await findPostByAddress(db, 'sara', 'recipes')).project?.id).toBe('notes');
+    expect((await findProjectByAddress(db, 'sara', 'recipes'))?.id).toBe('notes');
   });
 
   it('can go back to a name it had', async () => {
@@ -85,5 +85,14 @@ describe('renaming a project', () => {
     await renameProject(db, { userId: 'sara', projectId: 'recipes', slug: 'recipe-box' });
     await renameProject(db, { userId: 'sara', projectId: 'recipes', slug: 'recipes' });
     expect(database.prepare('SELECT slug FROM project_slug_redirects').all()).toEqual([{ slug: 'recipe-box' }]);
+  });
+
+  it('sets and clears a project description', async () => {
+    const { db } = setup();
+    await setProjectDescription(db, 'notes', '  Markdown notes CLI  ');
+    expect((await findProjectByAddress(db, 'sara', 'notes'))?.description).toBe('Markdown notes CLI');
+
+    await setProjectDescription(db, 'notes', '   ');
+    expect((await findProjectByAddress(db, 'sara', 'notes'))?.description).toBeNull();
   });
 });

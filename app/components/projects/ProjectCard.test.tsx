@@ -2,13 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ProjectCard, type CardDeploy } from './ProjectCard';
 
-function card(screenshotUrl: string | null) {
+function card(options: { siteUrl?: string | null; description?: string | null } = {}) {
   return renderToStaticMarkup(
     <ProjectCard
       title="ff"
+      description={options.description ?? null}
       updatedAt={null}
-      siteUrl="https://theforbiddenfeminine.com/"
-      screenshotUrl={screenshotUrl}
+      siteUrl={options.siteUrl === undefined ? 'https://theforbiddenfeminine.com/' : options.siteUrl}
       primary={null}
       menuItems={null}
     />,
@@ -24,17 +24,20 @@ function published(deploy: CardDeploy, siteUrl: string | null = null) {
 const noop = () => undefined;
 
 describe('a project card', () => {
-  it('names a site with no picture to show', () => {
-    const markup = card(null);
+  it('shows the live host and Live site link when shipped, and never frames the site', () => {
+    const markup = card({ description: 'An editorial archive' });
     expect(markup).toContain('theforbiddenfeminine.com');
-    expect(markup).not.toContain('Not published yet');
-    expect(markup).toContain('Open site');
+    expect(markup).toContain('An editorial archive');
+    expect(markup).toContain('Live site');
+    expect(markup).not.toContain('<iframe');
+    expect(markup).not.toContain('<img');
   });
 
-  it('renders a screenshot when available, and never frames the site', () => {
-    const markup = card('/media/shot-1.webp');
-    expect(markup).toContain('src="/media/shot-1.webp"');
-    expect(markup).not.toContain('<iframe');
+  it('shows a calm Code badge for code-only projects with no live site', () => {
+    const markup = card({ siteUrl: null });
+    expect(markup).toContain('>Code<');
+    expect(markup).not.toContain('Live site');
+    expect(markup).not.toContain('Not published yet');
   });
 
   it('says who last changed it, when that is known', () => {
@@ -55,15 +58,14 @@ describe('a project card', () => {
   });
 });
 
-describe('a project card for a project CloudChef publishes', () => {
-  it.each(['building', 'deploying', 'superseded'] as const)('says it is publishing while %s', (state) => {
+describe('a project card for a project CloudChef ships', () => {
+  it.each(['building', 'deploying', 'superseded'] as const)('says it is shipping while %s', (state) => {
     const markup = published({ state, reason: null });
-    expect(markup).toContain('Publishing…');
+    expect(markup).toContain('Shipping…');
     expect(markup).toContain('animate-spin');
-    expect(markup).not.toContain('Not published yet');
   });
 
-  it('says what a publish is doing and for how long, and that one not started yet is waiting', () => {
+  it('says what a ship is doing and for how long, and that one not started yet is waiting', () => {
     expect(published({ state: 'queued', reason: null })).toContain('Waiting to start…');
     const building = published({
       state: 'building',
@@ -71,53 +73,42 @@ describe('a project card for a project CloudChef publishes', () => {
       step: 'installing',
       stepStartedAt: Date.now() - 83_000,
     });
-    expect(building).toContain('Installing the project’s packages…');
+    expect(building).toContain('Installing packages…');
     expect(building).toMatch(/1:2[34]/);
     expect(published({ state: 'deploying', reason: null, step: 'publishing' }, 'https://shop.example.com')).toContain(
-      'Putting it live on Cloudflare…',
+      'Shipping to Cloudflare…',
     );
   });
 
-  it('keeps the site in view while a new version is published, with a note that it is updating', () => {
+  it('keeps the Live site button available while a new version ships', () => {
     const markup = published({ state: 'building', reason: null }, 'https://shop.example.com');
-    expect(markup).toContain('Updating…');
-    expect(markup).not.toContain('Publishing…');
-    expect(markup).toContain('Open site');
+    expect(markup).toContain('Shipping…');
+    expect(markup).toContain('Live site');
   });
 
-  it('shows the site once published, with nothing more to say', () => {
+  it('shows the live site cleanly once shipped', () => {
     const markup = published({ state: 'succeeded', reason: null }, 'https://shop.example.com');
-    expect(markup).toContain('Open site');
-    expect(markup).not.toMatch(/Updating|Publishing|Didn&#x27;t publish|Code only/);
+    expect(markup).toContain('Live site');
+    expect(markup).toContain('shop.example.com');
+    expect(markup).not.toMatch(/Shipping…|Didn&#x27;t ship/);
   });
 
-  it("says it didn't publish and why, with a way to try again and to see what happened", () => {
+  it("says it didn't ship and why, with a way to try again and to view the log", () => {
     const markup = published({
       state: 'failed',
       reason: 'The build stopped with an error.',
       onRetry: noop,
       onShowLog: noop,
     });
-    expect(markup).toContain('Didn&#x27;t publish');
+    expect(markup).toContain('Didn&#x27;t ship');
     expect(markup).toContain('The build stopped with an error.');
     expect(markup).toContain('Try again');
-    expect(markup).toContain('Show what happened');
+    expect(markup).toContain('View log');
   });
 
   it('offers no Try again to someone who may only view the project', () => {
     const markup = published({ state: 'failed', reason: null, onShowLog: noop });
     expect(markup).not.toContain('Try again');
-    expect(markup).toContain('Show what happened');
-  });
-
-  it('says a project with nothing to publish is code only, and why', () => {
-    const markup = published({ state: 'not_deployable', reason: 'There is no app here to publish.' });
-    expect(markup).toContain('Code only');
-    expect(markup).toContain('There is no app here to publish.');
-    expect(markup).not.toContain('Not published yet');
-  });
-
-  it('says it is not published yet before its first publish', () => {
-    expect(published({ state: null, reason: null })).toContain('Not published yet');
+    expect(markup).toContain('View log');
   });
 });

@@ -56,12 +56,12 @@ export function SignedInHeaderControls({ session }: { session: CloudflareAuthSes
         {username ? (
           <MenuItemComponent action={() => void navigate({ to: '/$username', params: { username } })}>
             <PersonIcon className="text-content-secondary" />
-            Your page
+            Your profile
           </MenuItemComponent>
         ) : null}
         <MenuItemComponent action={() => void navigate({ to: '/' })}>
           <RocketIcon className="text-content-secondary" />
-          My apps
+          My projects
         </MenuItemComponent>
         <MenuItemComponent action={() => void navigate({ to: '/notifications' })}>
           <BellIcon className="text-content-secondary" />

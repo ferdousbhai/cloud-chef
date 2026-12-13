@@ -5,8 +5,7 @@ import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
 
 /**
- * `/notifications`: who followed, liked, commented on or copied the person's work, what the people they follow
- * posted, and anything taken down.
+ * `/notifications`: comments, replies, mentions, shared projects, remixes, and moderation notices.
  */
 export function Notifications() {
   const [items, setItems] = useState<NotificationView[] | null>(null);
@@ -16,7 +15,6 @@ export function Notifications() {
     loadNotifications(controller.signal)
       .then((loaded) => {
         setItems(loaded);
-        // Seeing them reads them; the unread ones stay marked on this page until it's left.
         if (loaded.some((item) => item.unread)) {
           void markNotificationsRead().catch(() => undefined);
         }
@@ -35,7 +33,7 @@ export function Notifications() {
       ) : null}
       {items?.length === 0 ? (
         <p className="px-1 py-12 text-center text-sm text-content-secondary">
-          Nothing yet. When people follow you, or like, comment on, or remix your apps, you’ll see it here.
+          Nothing yet. When people comment on, share, or remix your projects, you’ll see it here.
         </p>
       ) : null}
       {items && items.length > 0 ? (
@@ -83,7 +81,7 @@ function Person({ actor }: { actor: NotificationView['actor'] }) {
 }
 
 function Project({ item }: { item: NotificationView }) {
-  const name = item.projectName ?? 'your app';
+  const name = item.projectName ?? 'your project';
   return item.postPath ? (
     <a href={item.postPath} className="font-semibold text-content-primary no-underline hover:underline">
       {name}
@@ -93,33 +91,17 @@ function Project({ item }: { item: NotificationView }) {
   );
 }
 
-/** "thread #3", or "a thread" when its number isn't known. */
 function threadName(item: NotificationView, capital = false): string {
-  const name = item.threadNumber ? `thread #${item.threadNumber}` : 'a thread';
+  const name = item.threadNumber ? `comment #${item.threadNumber}` : 'a comment thread';
   return capital ? name[0].toUpperCase() + name.slice(1) : name;
 }
 
-/** "Sara started following you.", in everyday words. */
 function describe(item: NotificationView): ReactNode {
   switch (item.kind) {
-    case 'new_follower':
-      return (
-        <>
-          <Person actor={item.actor} /> started following you.
-        </>
-      );
     case 'project_copied':
       return (
         <>
           <Person actor={item.actor} /> remixed <Project item={item} />.
-        </>
-      );
-    case 'post_liked':
-      return (
-        <>
-          <Person actor={item.actor} />
-          {item.others > 0 ? ` and ${item.others} ${item.others === 1 ? 'other' : 'others'}` : ''} liked{' '}
-          <Project item={item} />.
         </>
       );
     case 'post_commented':
@@ -132,8 +114,8 @@ function describe(item: NotificationView): ReactNode {
     case 'post_removed':
       return (
         <>
-          <Project item={item} /> was taken off your page because it was reported as{' '}
-          {item.detail ?? 'breaking the rules'}. Your app itself is unchanged. If you think that’s wrong, tell us
+          <Project item={item} /> was taken off your public profile because it was reported as{' '}
+          {item.detail ?? 'breaking the rules'}. Your project itself is unchanged. If you think that’s wrong, tell us
           through <a href="/support">Support</a>.
         </>
       );
@@ -163,22 +145,16 @@ function describe(item: NotificationView): ReactNode {
         <>
           {threadName(item, true)} on <Project item={item} />{' '}
           {item.detail === 'changed'
-            ? 'is changed in the latest update.'
+            ? 'was marked done.'
             : item.detail === 'not_planned'
               ? 'was closed: not planned.'
               : 'was closed as a duplicate.'}
         </>
       );
-    case 'followed_posted':
-      return (
-        <>
-          <Person actor={item.actor} /> posted <Project item={item} />.
-        </>
-      );
     case 'change_suggested':
       return (
         <>
-          <Person actor={item.actor} /> suggested a change to <Project item={item} /> from their remix
+          <Person actor={item.actor} /> suggested an improvement to <Project item={item} /> from their remix
           {item.detail ? <span className="text-content-secondary">: “{item.detail}”</span> : '.'}
         </>
       );

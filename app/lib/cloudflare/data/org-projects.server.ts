@@ -34,6 +34,8 @@ export type Project = {
   /** The team whose project it is; null for a person's own. */
   orgId: string | null;
   name: string;
+  /** Optional short plain-text description of the project (up to 300 chars). */
+  description: string | null;
   /** The Artifacts repository in the `cloudchef` namespace; null until it has been imported. */
   repo: string | null;
   defaultBranch: string;
@@ -178,6 +180,7 @@ type ProjectRow = {
   connection_id: string;
   org_id: string | null;
   name: string;
+  description: string | null;
   import_repo_id: number | null;
   import_repo_full_name: string | null;
   import_branch: string | null;
@@ -195,7 +198,8 @@ type ProjectRow = {
   created_at: number;
 };
 
-const PROJECT_COLUMNS = `projects.id, projects.connection_id, projects.org_id, projects.name, projects.import_repo_id,
+const PROJECT_COLUMNS = `projects.id, projects.connection_id, projects.org_id, projects.name, projects.description,
+  projects.import_repo_id,
   projects.import_repo_full_name, projects.import_branch, projects.artifact_repo,
   projects.site_url, projects.site_frameable, projects.default_branch, projects.created_from,
   projects.deploy_worker_name, projects.slug, projects.visibility, projects.copied_from,
@@ -913,12 +917,25 @@ async function recordProjectSiteUrl(
     .run();
 }
 
+/** Updates a project's short description (or clears it when empty). */
+export async function setProjectDescription(
+  db: D1Database,
+  projectId: string,
+  description: string | null,
+): Promise<void> {
+  await db
+    .prepare('UPDATE org_projects SET description = ?2 WHERE id = ?1')
+    .bind(projectId, description?.trim() || null)
+    .run();
+}
+
 function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
     connectionId: row.connection_id,
     orgId: row.org_id,
     name: row.name,
+    description: row.description ?? null,
     repo: row.artifact_repo,
     defaultBranch: row.default_branch,
     createdFrom: row.created_from,

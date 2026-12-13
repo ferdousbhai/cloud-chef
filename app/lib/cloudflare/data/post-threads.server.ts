@@ -5,6 +5,7 @@ import {
   COMMENTS_PER_DAY,
   ShowcaseError,
   captionProblem,
+  ensureProjectThreadAnchor,
   findPostFacts,
   type PostViewer,
   type PublicPostFacts,
@@ -149,7 +150,8 @@ function toThread(row: ThreadRow, replies: PostComment[], viewer: { id: string; 
     locked: row.locked === 1,
     pinned: row.pinned_at !== null,
     activeAt: row.active_at,
-    onEarlierVersion: row.commit_sha !== null && row.commit_sha !== row.live_commit,
+    onEarlierVersion:
+      row.commit_sha !== null && row.commit_sha !== '' && row.live_commit !== '' && row.commit_sha !== row.live_commit,
     first: toComment(row),
     replies,
     replyCount: row.reply_count,
@@ -200,6 +202,49 @@ async function viewerOf(
   viewerId: string | null,
 ): Promise<{ id: string; editor: boolean } | null> {
   return viewerId ? { id: viewerId, editor: await canEditProject(db, post.projectId, viewerId) } : null;
+}
+
+/** A project's threads, even if no thread anchor row exists yet. */
+export async function listThreadsByProject(
+  db: D1Database,
+  projectId: string,
+  viewerId: string | null,
+): Promise<{ postId: string | null; threads: PostThread[]; open: number }> {
+  const row = await db
+    .prepare("SELECT id FROM posts WHERE project_id = ? AND status = 'visible' LIMIT 1")
+    .bind(projectId)
+    .first<{ id: string }>();
+  if (!row) {
+    return { postId: null, threads: [], open: 0 };
+  }
+  const listed = await listThreads(db, row.id, viewerId);
+  return { postId: row.id, ...listed };
+}
+
+/** Starts a thread directly on any readable project, creating its anchor row lazily if needed. */
+export async function startThreadOnProject(
+  db: D1Database,
+  args: { userId: string; projectId: string; body: string; suggestFrom?: string; now?: number },
+): Promise<{ postId: string; thread: PostThread }> {
+  const project = await db
+    .prepare('SELECT id, visibility FROM org_projects WHERE id = ?')
+    .bind(args.projectId)
+    .first<{ id: string; visibility: 'public' | 'private' }>();
+  if (!project || (project.visibility !== 'public' && !(await canSeeProject(db, project.id, args.userId)))) {
+    throw new ShowcaseError('That project isn’t available.', 404);
+  }
+  const postId = await ensureProjectThreadAnchor(db, project.id, args.userId);
+  if (!postId) {
+    throw new ShowcaseError('Comments aren’t available on this project.', 404);
+  }
+  const thread = await startThread(db, {
+    userId: args.userId,
+    postId,
+    body: args.body,
+    suggestFrom: args.suggestFrom,
+    now: args.now,
+  });
+  return { postId, thread };
 }
 
 /** A post's threads as its page shows them: pinned first, then open, on its way and closed, by latest activity. */
@@ -822,23 +867,27 @@ export type CopyOfPost = {
   author: { username: string; name: string; image: string | null };
 };
 
-/** The public copies of a post's project that have a post of their own, newest first. */
-export async function listCopies(db: D1Database, postId: string, viewerId: string | null): Promise<CopyOfPost[]> {
-  const post = await findPostFacts(db, postId, viewerId);
-  if (!post) {
+/** The public remixes of a project, newest first. */
+export async function listCopies(db: D1Database, projectId: string, viewerId: string | null): Promise<CopyOfPost[]> {
+  const source = await db
+    .prepare('SELECT id, visibility FROM org_projects WHERE id = ?')
+    .bind(projectId)
+    .first<{ id: string; visibility: 'public' | 'private' }>();
+  if (!source || (source.visibility !== 'public' && (!viewerId || !(await canSeeProject(db, source.id, viewerId))))) {
     return [];
   }
   const { results } = await db
     .prepare(
       `SELECT copies.name, copies.slug, owners.username, owners.name AS owner_name, owners.image
        FROM org_projects AS copies
-       JOIN posts AS copy_posts ON copy_posts.project_id = copies.id AND copy_posts.status = 'visible'
        JOIN "user" AS owners ON owners.id = copies.created_by
+       LEFT JOIN posts AS copy_posts ON copy_posts.project_id = copies.id
        WHERE copies.copied_from = ? AND copies.visibility = 'public' AND copies.slug IS NOT NULL
          AND owners.username IS NOT NULL AND owners.showcase_paused_at IS NULL
+         AND (copy_posts.status IS NULL OR copy_posts.status = 'visible')
        ORDER BY copies.created_at DESC LIMIT 200`,
     )
-    .bind(post.projectId)
+    .bind(source.id)
     .all<{ name: string; slug: string; username: string; owner_name: string; image: string | null }>();
   return results.map((row) => ({
     name: row.name,
@@ -847,22 +896,20 @@ export async function listCopies(db: D1Database, postId: string, viewerId: strin
   }));
 }
 
-/** The viewer's public copies of a post's project they could suggest a change from. */
+/** The viewer's public remixes of a project. */
 export async function listOwnSuggestableCopies(
   db: D1Database,
-  args: { userId: string; postId: string },
+  args: { userId: string; projectId: string },
 ): Promise<{ id: string; name: string }[]> {
-  const post = await findPostFacts(db, args.postId, args.userId);
-  if (!post) {
-    return [];
-  }
   const { results } = await db
     .prepare(
       `SELECT copies.id, copies.name FROM org_projects AS copies
-       JOIN posts AS copy_posts ON copy_posts.project_id = copies.id AND copy_posts.status = 'visible'
-       WHERE copies.copied_from = ? AND copies.visibility = 'public' ORDER BY copies.created_at DESC LIMIT 20`,
+       LEFT JOIN posts AS copy_posts ON copy_posts.project_id = copies.id
+       WHERE copies.copied_from = ? AND copies.visibility = 'public'
+         AND (copy_posts.status IS NULL OR copy_posts.status = 'visible')
+       ORDER BY copies.created_at DESC LIMIT 20`,
     )
-    .bind(post.projectId)
+    .bind(args.projectId)
     .all<{ id: string; name: string }>();
   const own: { id: string; name: string }[] = [];
   for (const copy of results) {

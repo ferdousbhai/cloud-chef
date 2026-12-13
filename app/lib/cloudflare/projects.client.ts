@@ -119,22 +119,35 @@ const projectHealthResponseSchema = z.object({
 });
 export type ProjectHealthResponse = z.infer<typeof projectHealthResponseSchema>;
 
-const aiEditSchema = z.object({
-  editId: z.string(),
-  orgProjectId: z.string(),
-  userId: z.string(),
-  branch: z.string(),
-  commit: z.nullable(z.string()),
-  state: z.enum(['running', 'building_preview', 'ready', 'published', 'failed', 'discarded']),
-  stepLabel: z.string(),
-  summary: z.nullable(z.string()),
-  changedFiles: z.array(z.string()),
-  error: z.nullable(z.string()),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  previewUrl: z.optional(z.nullable(z.string())),
+const branchSchema = z.object({
+  name: z.string(),
+  commit: z.string(),
 });
-export type ProjectAiEdit = z.infer<typeof aiEditSchema>;
+export type ProjectBranch = z.infer<typeof branchSchema>;
+
+const branchesResponseSchema = z.object({
+  defaultBranch: z.string(),
+  branches: z.array(branchSchema),
+});
+export type ProjectBranchesResponse = z.infer<typeof branchesResponseSchema>;
+
+const commitDiffFileSchema = z.object({
+  path: z.string(),
+  status: z.enum(['added', 'modified', 'removed']),
+  before: z.nullable(z.string()),
+  after: z.nullable(z.string()),
+  binary: z.boolean(),
+  truncated: z.boolean(),
+});
+export type ProjectCommitDiffFile = z.infer<typeof commitDiffFileSchema>;
+
+const commitDiffResponseSchema = z.object({
+  commit: commitSchema,
+  parent: z.nullable(z.string()),
+  totalChanged: z.number(),
+  files: z.array(commitDiffFileSchema),
+});
+export type ProjectCommitDiff = z.infer<typeof commitDiffResponseSchema>;
 
 const createdProjectSchema = z.object({
   projectId: z.string(),
@@ -154,8 +167,9 @@ export async function loadProjectHistory(
   projectId: string,
   offset: number,
   signal?: AbortSignal,
+  ref = 'main',
 ): Promise<ProjectCommit[]> {
-  const query = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE), offset: String(offset) });
+  const query = new URLSearchParams({ ref, limit: String(HISTORY_PAGE_SIZE), offset: String(offset) });
   return (
     await getJson(
       `${projectApi(projectId, 'commits')}?${query}`,
@@ -164,6 +178,49 @@ export async function loadProjectHistory(
       signal,
     )
   ).commits;
+}
+
+/** Lists all branches in the project's repository. */
+export async function loadProjectBranches(projectId: string, signal?: AbortSignal): Promise<ProjectBranchesResponse> {
+  return getJson(projectApi(projectId, 'branches'), branchesResponseSchema, 'Branches could not be loaded.', signal);
+}
+
+/** Reads changed files and bounded text snapshots for one saved version. */
+export async function loadProjectCommitDiff(
+  projectId: string,
+  commit: string,
+  signal?: AbortSignal,
+): Promise<ProjectCommitDiff> {
+  const query = new URLSearchParams({ commit });
+  return getJson(
+    `${projectApi(projectId, 'commit-diff')}?${query}`,
+    commitDiffResponseSchema,
+    'Changes for that version could not be loaded.',
+    signal,
+  );
+}
+
+/** Updates a project's short description (owner/admin only). */
+export async function setProjectDescription(projectId: string, description: string): Promise<string | null> {
+  return (
+    await postJson(
+      projectApi(projectId, 'description'),
+      { description },
+      z.object({ description: z.nullable(z.string()) }),
+      'The description could not be saved.',
+    )
+  ).description;
+}
+
+/** Creates an empty project in the active Cloudflare account directly from the browser. */
+export async function createProject(args: { name: string; description?: string }): Promise<ProjectCreatedResult> {
+  const response = await fetch('/api/projects/create', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  return parseProjectCreatedResponse(response, 'The project could not be created. Try again.');
 }
 
 /** Reads the project's file tree at `ref` (defaults to `main`) from its account runtime. */
@@ -281,60 +338,6 @@ export async function restoreProjectVersion(
     { commit },
     z.object({ oldCommit: z.string(), newCommit: z.string(), sourceCommit: z.string() }),
     'That version could not be restored. Try again.',
-  );
-}
-
-/** Starts a Gemini 4 Neon preview edit using the caller's browser-local key (never persisted on CloudChef). */
-export async function startProjectAiEdit(
-  projectId: string,
-  input: { prompt: string; provider: 'openrouter' | 'google'; apiKey: string; branch?: string },
-): Promise<ProjectAiEdit> {
-  return (
-    await postJson(
-      projectApi(projectId, 'ai-edit/start'),
-      input,
-      z.object({ edit: aiEditSchema }),
-      'Could not start Gemini.',
-    )
-  ).edit;
-}
-
-/** Polls the active or latest Gemini 4 Neon edit run for a project (enriched with live preview URL). */
-export async function loadProjectAiEdit(
-  projectId: string,
-  editId?: string | null,
-  signal?: AbortSignal,
-): Promise<ProjectAiEdit | null> {
-  const query = editId ? `?editId=${encodeURIComponent(editId)}` : '';
-  return (
-    await getJson(
-      `${projectApi(projectId, 'ai-edit')}${query}`,
-      z.object({ edit: z.nullable(aiEditSchema) }),
-      'Could not check Gemini progress.',
-      signal,
-    )
-  ).edit;
-}
-
-/** Merges an approved Gemini preview into `main` and publishes live. */
-export async function publishProjectAiEdit(projectId: string, editId: string): Promise<ProjectAiEdit | null> {
-  return (
-    await postJson(
-      projectApi(projectId, 'ai-edit/publish'),
-      { editId },
-      z.object({ edit: z.nullable(aiEditSchema) }),
-      'The preview could not be published. Try again.',
-    )
-  ).edit;
-}
-
-/** Discards an unwanted Gemini preview branch without touching live `main`. */
-export async function discardProjectAiEdit(projectId: string, editId: string): Promise<void> {
-  await postJson(
-    projectApi(projectId, 'ai-edit/discard'),
-    { editId },
-    z.object({ edit: z.nullable(aiEditSchema) }),
-    'The preview could not be discarded.',
   );
 }
 

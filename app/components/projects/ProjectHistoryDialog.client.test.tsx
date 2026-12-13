@@ -98,7 +98,7 @@ describe('ProjectHistoryDialog', () => {
   it('lists each commit by its first line, author and short hash', async () => {
     await render();
 
-    expect(commitRequests).toEqual([`/api/projects/${TEAM_PROJECT}/commits?limit=30&offset=0`]);
+    expect(commitRequests).toEqual([`/api/projects/${TEAM_PROJECT}/commits?ref=main&limit=30&offset=0`]);
     const text = document.body.textContent ?? '';
     expect(text).not.toContain('CloudChef-Revision');
     expect(text).toContain('Ada');

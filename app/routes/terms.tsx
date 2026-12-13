@@ -121,23 +121,22 @@ function TermsPage() {
           <Link to="/security">Security</Link> instead, so exploit details stay private.
         </p>
       </TrustSection>
-      <TrustSection title="Your page and posts">
+      <TrustSection title="Your public profile and projects">
         <p>
-          Publishing a public project puts it on your page at your username, where anyone on the web can see its live
-          site, a picture of it, and its caption, and signed-in people can like it, comment on it, and make their own
-          copy. Private projects are never posted. You can hide a post from your page or delete it at any time; making
-          the project private takes it off for good.
+          Making a project public puts it on your profile at your username, where anyone on the web can browse its code,
+          read its README, visit its live site (if shipped), and signed-in people can join comment threads and remix
+          their own copy. Private projects are visible only to you and collaborators you invite. Making a project
+          private removes it from your public profile right away.
         </p>
         <p>
-          Post only what you have the right to share. Posts, captions and comments must follow the acceptable use rules
-          above: no scams or pages that ask for passwords or money under false pretenses, no sexual content, nothing
-          violent or hateful, no spam, and nothing copied from someone else without permission.
+          Share only what you have the right to share. Public projects, descriptions, and comments must follow the
+          acceptable use rules above: no scams or pages that ask for passwords or money under false pretenses, no sexual
+          content, nothing violent or hateful, no spam, and nothing copied from someone else without permission.
         </p>
         <p>
-          Anyone can report a post or comment from its menu. CloudChef holds a post or comment that several people
-          report, or whose site Cloudflare&apos;s URL Scanner finds malicious, until it has looked at it, and may take
-          it down, telling its author why. Someone whose posts are taken down repeatedly has their page paused while it
-          is reviewed. If you think a takedown is wrong, tell us through <Link to="/support">Support</Link>.
+          Anyone can report a public project or comment. CloudChef may hold a reported comment or public project while
+          reviewing it, and may take it down, telling its author why. If you think a takedown is wrong, tell us through{' '}
+          <Link to="/support">Support</Link>.
         </p>
       </TrustSection>
       <TrustSection title="Suspension, termination, and data">

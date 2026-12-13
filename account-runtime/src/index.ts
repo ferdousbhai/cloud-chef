@@ -7,15 +7,14 @@ import { ACCOUNT_COORDINATOR_SINGLETON_NAME, AccountCoordinator } from './accoun
 import { handleAccountGit } from './git-proxy';
 import {
   accountDeleteProjectRepositoryAction,
-  accountProjectAiEditDiscardAction,
-  accountProjectAiEditPublishAction,
-  accountProjectAiEditStartAction,
-  accountProjectAiEditStatusAction,
   accountProjectArchiveAction,
   accountProjectBlobAction,
+  accountProjectBranchesAction,
+  accountProjectCommitDiffAction,
   accountProjectCommitsAction,
   accountProjectCopyAction,
   accountProjectCreateEmptyAction,
+  accountProjectDeleteBranchAction,
   accountProjectDeployLogAction,
   accountProjectDeployRetryAction,
   accountProjectImportAction,
@@ -177,6 +176,12 @@ export default {
     if (request.method === 'GET' && url.pathname === '/v1/projects/blob') {
       return accountProjectBlobAction({ url, env, userId, readOnly, scopedProjectId });
     }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/branches') {
+      return accountProjectBranchesAction({ url, env, userId, readOnly, scopedProjectId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/commit-diff') {
+      return accountProjectCommitDiffAction({ url, env, userId, readOnly, scopedProjectId });
+    }
     // All mutating and member-only endpoints refuse public/shared subjects.
     if (readOnly) {
       return Response.json({ error: 'Forbidden' }, { status: 403, headers: NO_STORE });
@@ -211,17 +216,8 @@ export default {
     if (request.method === 'POST' && url.pathname === '/v1/projects/restore') {
       return accountProjectRestoreAction({ request, env, userId });
     }
-    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit') {
-      return accountProjectAiEditStartAction({ request, env, userId });
-    }
-    if (request.method === 'GET' && url.pathname === '/v1/projects/ai-edit') {
-      return accountProjectAiEditStatusAction({ url, env, userId });
-    }
-    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit/publish') {
-      return accountProjectAiEditPublishAction({ request, env, userId });
-    }
-    if (request.method === 'POST' && url.pathname === '/v1/projects/ai-edit/discard') {
-      return accountProjectAiEditDiscardAction({ request, env, userId });
+    if (request.method === 'POST' && url.pathname === '/v1/projects/branches/delete') {
+      return accountProjectDeleteBranchAction({ request, env, userId });
     }
     return Response.json({ error: 'Not found' }, { status: 404, headers: NO_STORE });
   },

@@ -30,3 +30,17 @@ export type AccountRuntimeBlob = {
   truncated: boolean;
   content: string | null;
 };
+
+export type AccountRuntimeBranch = {
+  name: string;
+  commit: string;
+};
+
+export type AccountRuntimeCommitDiffFile = {
+  path: string;
+  status: 'added' | 'modified' | 'removed';
+  before: string | null;
+  after: string | null;
+  binary: boolean;
+  truncated: boolean;
+};

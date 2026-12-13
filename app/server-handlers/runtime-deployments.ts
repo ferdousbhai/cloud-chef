@@ -1,8 +1,6 @@
 import * as z from 'zod/mini';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { isCloudChefWorkerName } from '~/lib/.server/cloudflare/project-build-plan';
-import { CANONICAL_ORIGIN } from '~/lib/.server/public-origin';
-import { siteAllowsFraming } from '~/lib/.server/site-framing';
 import { publishesAsCollaborator, recordProductionPublish } from '~/lib/cloudflare/data/org-projects.server';
 import {
   claimDeployment,
@@ -12,8 +10,8 @@ import {
   retryDeployment,
 } from '~/lib/cloudflare/data/project-deployments.server';
 import { findMembership, isActiveAdmin } from '~/lib/cloudflare/data/organization-access.server';
+import { recordPublication } from '~/lib/cloudflare/data/posts.server';
 import { json, openProject } from './runtime-projects';
-import { projectPublished } from '~/lib/.server/showcase/jobs';
 
 /**
  * A member's workspace runtime building and deploying a project CloudChef deploys itself (one uploaded as a ZIP):
@@ -239,12 +237,23 @@ export async function runtimeDeploymentReportAction(args: { request: Request; en
       projectId: project.id,
       commit: deployment.commit_sha,
       siteUrl: body.url ?? null,
-      siteFrameable: body.url ? await siteAllowsFraming(body.url, CANONICAL_ORIGIN) : null,
+      siteFrameable: null,
       publishedAt: Date.now(),
     });
-    // A public project's post is made or updated with it (app/lib/.server/showcase/jobs.ts).
     if (publish) {
-      await projectPublished(args.env, publish);
+      try {
+        await recordPublication(args.env.DB, {
+          projectId: publish.projectId,
+          commit: publish.commit,
+          by: publish.pushedBy,
+          siteUrl: publish.siteUrl,
+        });
+      } catch (error) {
+        console.error(
+          '[Publish] Unable to update project record',
+          error instanceof Error ? error.message : 'not an Error',
+        );
+      }
     }
   }
   // The Worker the project deploys as now, which a deploy that just started (or started over) uses.

@@ -23,8 +23,7 @@ const itemSchema = z.object({
     siteUrl: z.string(),
     status: z.string(),
     hiddenReason: z.nullable(z.string()),
-    caption: z.nullable(z.string()),
-    screenshotUrl: z.nullable(z.string()),
+    description: z.nullable(z.string()),
     author: z.object({
       id: z.string(),
       username: z.nullable(z.string()),
@@ -43,11 +42,7 @@ const itemSchema = z.object({
 });
 type ReportedItem = z.infer<typeof itemSchema>;
 
-/**
- * `/reports`, for CloudChef's operators only: every post and comment with open reports, the most reported first,
- * with what was said and the post's picture and site. Dismiss shows again anything reports held; Remove takes it
- * down and tells its author; Pause hides the author's whole page.
- */
+/** `/reports`, for CloudChef's operators only: public projects and comments with open reports. */
 export function Reports() {
   const [items, setItems] = useState<ReportedItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +63,7 @@ export function Reports() {
     postJson('/api/showcase/reports/decide', { postId: item.postId, commentId: item.commentId, decision }, z.unknown())
       .then(() => {
         lazyToast.success(
-          decision === 'dismiss' ? 'Dismissed.' : decision === 'remove' ? 'Taken down.' : 'Page paused.',
+          decision === 'dismiss' ? 'Dismissed.' : decision === 'remove' ? 'Taken down.' : 'Profile paused.',
         );
         setAttempt((count) => count + 1);
       })
@@ -81,7 +76,7 @@ export function Reports() {
       <div className="grid gap-1">
         <h1 className="text-2xl font-semibold tracking-tight text-content-primary">Reports</h1>
         <p className="text-sm text-content-secondary">
-          Posts and comments people reported. Three people, or CloudChef’s site check, hold one until you decide.
+          Public projects and comments people reported. Three reports hold an item until an operator decides.
         </p>
       </div>
       {error ? <p className="text-sm text-content-error">{error}</p> : null}
@@ -97,67 +92,67 @@ export function Reports() {
         {items?.map((item) => {
           const key = `${item.postId}:${item.commentId ?? ''}`;
           return (
-            <li key={key} className="showcase-card grid gap-3 p-3 sm:grid-cols-[200px_minmax(0,1fr)]">
-              <div className="aspect-[16/10] overflow-hidden rounded-md bg-bolt-elements-background-depth-3">
-                {item.post.screenshotUrl ? (
-                  <img src={item.post.screenshotUrl} alt="" className="size-full object-cover object-top" />
-                ) : null}
+            <li key={key} className="showcase-card grid gap-2 p-4 text-sm">
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold text-content-primary">
+                  {item.comment ? 'A comment on ' : ''}
+                  {item.post.path ? <a href={item.post.path}>{item.post.title}</a> : item.post.title}
+                </span>
+                <span className="text-xs text-content-tertiary">
+                  by {item.post.author.name} ({item.post.author.username ?? 'no username'}, {item.post.author.email})
+                  {item.post.author.paused ? ' · profile paused' : ''}
+                </span>
               </div>
-              <div className="grid min-w-0 content-start gap-2 text-sm">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-semibold text-content-primary">
-                    {item.comment ? 'A comment on ' : ''}
-                    {item.post.path ? <a href={item.post.path}>{item.post.title}</a> : item.post.title}
-                  </span>
-                  <span className="text-xs text-content-tertiary">
-                    by {item.post.author.name} ({item.post.author.username ?? 'no username'}, {item.post.author.email})
-                    {item.post.author.paused ? ' · page paused' : ''}
-                  </span>
-                </div>
-                <p className="text-xs text-content-secondary">
-                  {item.post.status === 'hidden' && item.post.hiddenReason === 'reported' ? 'Held now. ' : ''}
-                  {item.comment?.status === 'held' ? 'Comment held now. ' : ''}
-                  Site:{' '}
-                  <a href={item.post.siteUrl} target="_blank" rel="noopener noreferrer nofollow">
-                    {item.post.siteUrl}
-                  </a>
-                </p>
-                {item.comment ? (
-                  <blockquote className="border-l-2 border-bolt-elements-borderColor pl-2 text-content-primary wrap-anywhere">
-                    {item.comment.author.name}: {item.comment.body}
-                  </blockquote>
-                ) : item.post.caption ? (
-                  <blockquote className="border-l-2 border-bolt-elements-borderColor pl-2 text-content-secondary wrap-anywhere">
-                    {item.post.caption}
-                  </blockquote>
-                ) : null}
-                <ul className="grid gap-1 text-xs text-content-secondary">
-                  {item.reports.map((report) => (
-                    <li key={report.id}>
-                      <span className="font-medium text-content-primary">{REPORT_REASON_LABELS[report.reason]}</span>
-                      {report.automatic ? ' · site check' : ''} · {timeAgo(report.createdAt)}
-                      {report.note ? <span className="wrap-anywhere">: {report.note}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button size="sm" variant="neutral" disabled={busy === key} onClick={() => decide(item, 'dismiss')}>
-                    Dismiss
+              <p className="text-xs text-content-secondary">
+                {item.post.status === 'hidden' && item.post.hiddenReason === 'reported' ? 'Held now. ' : ''}
+                {item.comment?.status === 'held' ? 'Comment held now. ' : ''}
+                {item.post.siteUrl ? (
+                  <>
+                    Live site:{' '}
+                    <a href={item.post.siteUrl} target="_blank" rel="noopener noreferrer nofollow">
+                      {item.post.siteUrl}
+                    </a>
+                  </>
+                ) : (
+                  'Stored as code'
+                )}
+              </p>
+              {item.comment ? (
+                <blockquote className="border-l-2 border-bolt-elements-borderColor pl-2 text-content-primary wrap-anywhere">
+                  {item.comment.author.name}: {item.comment.body}
+                </blockquote>
+              ) : item.post.description ? (
+                <blockquote className="border-l-2 border-bolt-elements-borderColor pl-2 text-content-secondary wrap-anywhere">
+                  {item.post.description}
+                </blockquote>
+              ) : null}
+              <ul className="grid gap-1 text-xs text-content-secondary">
+                {item.reports.map((report) => (
+                  <li key={report.id}>
+                    <span className="font-medium text-content-primary">{REPORT_REASON_LABELS[report.reason]}</span>
+                    {' · '}
+                    {timeAgo(report.createdAt)}
+                    {report.note ? <span className="wrap-anywhere">: {report.note}</span> : null}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button size="sm" variant="neutral" disabled={busy === key} onClick={() => decide(item, 'dismiss')}>
+                  Dismiss
+                </Button>
+                <Button size="sm" variant="danger" disabled={busy === key} onClick={() => decide(item, 'remove')}>
+                  {item.comment ? 'Remove comment' : 'Hide from public profile'}
+                </Button>
+                {item.post.author.paused ? null : (
+                  <Button
+                    size="sm"
+                    variant="neutral"
+                    disabled={busy === key}
+                    onClick={() => decide(item, 'pause_author')}
+                  >
+                    Pause profile
                   </Button>
-                  <Button size="sm" variant="danger" disabled={busy === key} onClick={() => decide(item, 'remove')}>
-                    {item.comment ? 'Remove comment' : 'Remove post'}
-                  </Button>
-                  {item.post.author.paused ? null : (
-                    <Button
-                      size="sm"
-                      variant="neutral"
-                      disabled={busy === key}
-                      onClick={() => decide(item, 'pause_author')}
-                    >
-                      Pause their page
-                    </Button>
-                  )}
-                </div>
+                )}
               </div>
             </li>
           );

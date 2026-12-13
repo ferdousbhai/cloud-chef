@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { messageOf } from '~/lib/json-request';
-import { deletePost, reportPost, setCaption } from '~/lib/showcase-api';
-import { CAPTION_MAX, REPORT_REASON_LABELS, REPORT_REASONS, type ReportReason } from '~/lib/showcase';
+import { reportProject } from '~/lib/showcase-api';
+import { REPORT_REASON_LABELS, REPORT_REASONS, type ReportReason } from '~/lib/showcase';
 
 const TEXTAREA_CLASS =
   'w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden';
@@ -16,70 +16,13 @@ function ErrorLine({ error }: { error: string | null }) {
   ) : null;
 }
 
-/** "Edit caption": the words under a post's picture. */
-export function CaptionDialog({
-  postId,
-  caption,
-  onSaved,
-  onClose,
-}: {
-  postId: string;
-  caption: string | null;
-  onSaved: (caption: string | null) => void;
-  onClose: () => void;
-}) {
-  const [text, setText] = useState(caption ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      onSaved(await setCaption(postId, text));
-    } catch (cause) {
-      setError(messageOf(cause, 'The caption could not be saved. Try again.'));
-      setSaving(false);
-    }
-  };
-  return (
-    <Modal onClose={onClose} title="Edit caption">
-      <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
-        <label className="grid gap-1.5 text-sm">
-          <span className="text-content-secondary">What is it, and what’s worth trying?</span>
-          <textarea
-            className={TEXTAREA_CLASS}
-            rows={5}
-            maxLength={CAPTION_MAX}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            autoFocus
-          />
-        </label>
-        <p className="text-right text-xs tabular-nums text-content-tertiary">
-          {text.length} / {CAPTION_MAX}
-        </p>
-        <ErrorLine error={error} />
-        <div className="flex justify-end gap-2">
-          <Button variant="neutral" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saving}>
-            Save
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/** "Report": what's wrong with a post or one of its comments, for CloudChef's operators. Anyone may report. */
+/** "Report": flags an abusive public project or comment for CloudChef's operators. */
 export function ReportDialog({
-  postId,
+  projectId,
   commentId = null,
   onClose,
 }: {
-  postId: string;
+  projectId: string;
   commentId?: string | null;
   onClose: () => void;
 }) {
@@ -88,7 +31,7 @@ export function ReportDialog({
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const what = commentId ? 'comment' : 'post';
+  const what = commentId ? 'comment' : 'project';
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!reason) {
@@ -97,7 +40,7 @@ export function ReportDialog({
     setSending(true);
     setError(null);
     try {
-      await reportPost({ postId, commentId, reason, note });
+      await reportProject({ projectId, commentId, reason, note });
       setSent(true);
     } catch (cause) {
       setError(messageOf(cause, 'The report could not be sent. Try again.'));
@@ -109,8 +52,7 @@ export function ReportDialog({
     return (
       <Modal onClose={onClose} title="Thanks for telling us">
         <p className="text-sm text-content-secondary">
-          CloudChef looks at every report. If this {what} breaks the rules, it comes down and the person who posted it
-          is told.
+          CloudChef looks at every report. If this {what} breaks the rules, it comes down and its owner is told.
         </p>
         <div className="mt-4 flex justify-end">
           <Button onClick={onClose}>Done</Button>
@@ -160,53 +102,6 @@ export function ReportDialog({
           </Button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-/** "Delete post": the post, its likes, comments and picture go; the project stays as it is. */
-export function DeletePostDialog({
-  postId,
-  title,
-  onDeleted,
-  onClose,
-}: {
-  postId: string;
-  title: string;
-  onDeleted: () => void;
-  onClose: () => void;
-}) {
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const remove = async () => {
-    setDeleting(true);
-    setError(null);
-    try {
-      await deletePost(postId);
-      onDeleted();
-    } catch (cause) {
-      setError(messageOf(cause, 'The post could not be deleted. Try again.'));
-      setDeleting(false);
-    }
-  };
-  return (
-    <Modal onClose={onClose} title={`Delete post for ${title}?`}>
-      <div className="grid gap-2 text-sm text-content-secondary">
-        <p>Likes, comments, and its preview image are removed. Your app stays untouched.</p>
-        <p>
-          While this app is public, publishing again creates a new post. Make it private or hide it instead to keep it
-          off your page.
-        </p>
-      </div>
-      <ErrorLine error={error} />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="neutral" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="danger" loading={deleting} onClick={() => void remove()}>
-          Delete post
-        </Button>
-      </div>
     </Modal>
   );
 }

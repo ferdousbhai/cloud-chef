@@ -1,11 +1,14 @@
-import { lazy, Suspense, useState } from 'react';
-import { CheckIcon, CopyIcon, DesktopIcon, GitHubLogoIcon, UploadIcon } from '~/components/ui/inline-icons';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { CheckIcon, CopyIcon, DesktopIcon, GitHubLogoIcon, PlusIcon, UploadIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
+import { TextInput } from '@ui/TextInput';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { authClient } from '~/lib/auth-client';
-import { shipAppPrompt, workOnAnyProjectPrompt } from '~/lib/ai-prompts';
-import { openProjectPage } from '~/lib/cloudflare/projects.client';
+import { buildPersonalProjectPrompt, saveProjectPrompt, shipAppPrompt, workOnAnyProjectPrompt } from '~/lib/ai-prompts';
+import { createProject, openProjectPage } from '~/lib/cloudflare/projects.client';
+import { messageOf } from '~/lib/json-request';
+import { DESCRIPTION_MAX } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { AntigravityWalkthrough } from './AntigravityWalkthrough';
 
@@ -16,34 +19,48 @@ const ImportFromGitHubDialog = lazy(() =>
   import('./ImportFromGitHubDialog.client').then((module) => ({ default: module.ImportFromGitHubDialog })),
 );
 
-type ShipMethod = 'ai' | 'zip' | 'github';
-type PromptTask = 'ship' | 'existing';
+type CreateMethod = 'blank' | 'ai' | 'zip' | 'github';
+type PromptTask = 'personal' | 'save' | 'ship' | 'existing';
 
 const TERMINAL_COMMANDS = (origin: string) =>
-  [`curl -fsSL ${origin}/install.sh | bash`, 'cloudchef auth login', 'cloudchef repo create my-app --push'].join('\n');
+  [`curl -fsSL ${origin}/install.sh | bash`, 'cloudchef auth login', 'cloudchef repo create my-project --push'].join(
+    '\n',
+  );
 
 /**
- * Creator-first "Ship an app" sheet: leads with the Antigravity desktop walkthrough (download, Gemini 4 Neon + XHigh,
- * example prompt), with direct ZIP upload and GitHub import one click away and terminal commands tucked underneath.
+ * "New project" modal: create a blank project in one click, start from Antigravity or another AI coding agent,
+ * upload a ZIP, or import once from GitHub.
  */
-export function ShipAppDialog({ onClose }: { onClose: () => void }) {
+export function ShipAppDialog({ onClose, initialMethod }: { onClose: () => void; initialMethod?: CreateMethod }) {
   const { data: session } = authClient.useSession();
-  const [method, setMethod] = useState<ShipMethod>('ai');
-  const [task, setTask] = useState<PromptTask>('ship');
+  const canCreate = Boolean(session?.context && session.context.role === 'admin');
+  const [method, setMethod] = useState<CreateMethod>(initialMethod ?? (canCreate ? 'blank' : 'ai'));
+  const [task, setTask] = useState<PromptTask>('personal');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copiedTerminal, setCopiedTerminal] = useState(false);
-  const origin = window.location.origin;
-  const prompt = task === 'ship' ? shipAppPrompt(origin) : workOnAnyProjectPrompt(origin);
-  const terminal = TERMINAL_COMMANDS(origin);
-  const canUpload = Boolean(session?.context && session.context.role === 'admin');
 
-  if (method === 'zip' && canUpload) {
+  const origin = window.location.origin;
+  const prompt =
+    task === 'personal'
+      ? buildPersonalProjectPrompt(origin)
+      : task === 'save'
+        ? saveProjectPrompt(origin)
+        : task === 'ship'
+          ? shipAppPrompt(origin)
+          : workOnAnyProjectPrompt(origin);
+  const terminal = TERMINAL_COMMANDS(origin);
+
+  if (method === 'zip' && canCreate) {
     return (
       <Suspense fallback={null}>
         <UploadZipDialog onOpenProject={openProjectPage} onClose={onClose} />
       </Suspense>
     );
   }
-  if (method === 'github' && canUpload) {
+  if (method === 'github' && canCreate) {
     return (
       <Suspense fallback={null}>
         <ImportFromGitHubDialog
@@ -54,6 +71,23 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
       </Suspense>
     );
   }
+
+  const submitBlank = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = name.trim();
+    if (!cleaned || creating) {
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const created = await createProject({ name: cleaned, description: description.trim() || undefined });
+      openProjectPage(created.fullName);
+    } catch (cause) {
+      setError(messageOf(cause, 'The project could not be created. Try again.'));
+      setCreating(false);
+    }
+  };
 
   const copyTerminal = async () => {
     try {
@@ -66,23 +100,29 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal onClose={onClose} title="Ship an app">
+    <Modal onClose={onClose} title="New project">
       <div className="grid gap-4 text-sm">
         <div
           role="tablist"
-          aria-label="How to ship"
-          className="grid grid-cols-3 gap-1.5 rounded-lg bg-bolt-elements-background-depth-2 p-1"
+          aria-label="How to start a project"
+          className="grid grid-cols-4 gap-1 rounded-lg bg-bolt-elements-background-depth-2 p-1"
         >
+          <MethodTab
+            active={method === 'blank'}
+            icon={<PlusIcon className="size-3.5" />}
+            label="Blank"
+            onClick={() => setMethod('blank')}
+          />
           <MethodTab
             active={method === 'ai'}
             icon={<DesktopIcon className="size-3.5" />}
-            label="Antigravity"
+            label="AI agent"
             onClick={() => setMethod('ai')}
           />
           <MethodTab
             active={method === 'zip'}
             icon={<UploadIcon className="size-3.5" />}
-            label="Upload ZIP"
+            label="ZIP"
             onClick={() => setMethod('zip')}
           />
           <MethodTab
@@ -93,21 +133,74 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
           />
         </div>
 
-        {method === 'ai' ? (
+        {method === 'blank' && canCreate ? (
+          <form className="grid gap-3" onSubmit={(event) => void submitBlank(event)}>
+            <label className="grid gap-1 text-xs">
+              <span className="font-medium text-content-primary">Project name</span>
+              <TextInput
+                aria-label="Project name"
+                placeholder="my-project"
+                maxLength={80}
+                value={name}
+                disabled={creating}
+                onChange={(event) => setName(event.target.value)}
+                autoFocus
+              />
+            </label>
+            <label className="grid gap-1 text-xs">
+              <span className="font-medium text-content-primary">Short description (optional)</span>
+              <textarea
+                aria-label="Project description"
+                rows={2}
+                maxLength={DESCRIPTION_MAX}
+                placeholder="What does this project do?"
+                value={description}
+                disabled={creating}
+                onChange={(event) => setDescription(event.target.value)}
+                className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden"
+              />
+            </label>
+            <p className="text-xs text-content-secondary">
+              Stored privately in your Cloudflare account until you share it or make it public. Push any code — and add{' '}
+              <code className="font-mono">cloudflare.config.ts</code> whenever you want it shipped live.
+            </p>
+            {error ? (
+              <p role="alert" className="text-xs text-content-error">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="neutral" size="sm" onClick={onClose} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" loading={creating} disabled={!name.trim()}>
+                Create project
+              </Button>
+            </div>
+          </form>
+        ) : method === 'ai' ? (
           <div className="grid gap-4">
             <AntigravityWalkthrough
               prompt={prompt}
               promptLabel="AI prompt"
               promptStepTitle={
-                task === 'ship' ? 'Open your app folder and paste this prompt' : 'Paste this example prompt'
+                task === 'personal' || task === 'existing'
+                  ? 'Paste this prompt into your AI agent'
+                  : 'Open your project folder and paste this prompt'
               }
               beforePrompt={
-                <div role="group" aria-label="Example prompt type" className="flex flex-wrap gap-1.5">
+                <div role="group" aria-label="Prompt type" className="flex flex-wrap gap-1.5">
+                  <TaskPill active={task === 'personal'} onClick={() => setTask('personal')}>
+                    Build a personal project
+                  </TaskPill>
+                  <TaskPill active={task === 'save'} onClick={() => setTask('save')}>
+                    Save code
+                  </TaskPill>
                   <TaskPill active={task === 'ship'} onClick={() => setTask('ship')}>
-                    Ship a new app
+                    Ship live to Cloudflare
                   </TaskPill>
                   <TaskPill active={task === 'existing'} onClick={() => setTask('existing')}>
-                    Work on a CloudChef project
+                    Work on an existing project
                   </TaskPill>
                 </div>
               }
@@ -146,8 +239,8 @@ export function ShipAppDialog({ onClose }: { onClose: () => void }) {
           <div className="grid gap-3">
             <p className="text-content-secondary">
               {session
-                ? 'Connect your Cloudflare account to upload a ZIP or import a repository from GitHub.'
-                : 'Sign in and connect your Cloudflare account to upload a ZIP or import from GitHub.'}
+                ? 'Connect your Cloudflare account to create a project, upload a ZIP, or import from GitHub.'
+                : 'Sign in and connect your Cloudflare account to create a project, upload a ZIP, or import from GitHub.'}
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="neutral" size="sm" onClick={onClose}>

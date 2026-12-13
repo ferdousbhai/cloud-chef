@@ -1,27 +1,21 @@
 import { LinkButton } from '~/components/ui/LinkButton';
 import { useViewer } from '~/lib/showcase-api';
-import { HiddenPosts } from './PersonPage';
 import { ShowcaseNotice } from './ShowcaseShell';
 
 /**
- * `/<username>` with no public page: nobody by that name, or someone who hasn't posted anything anyone may see yet.
- * The server renders the same page for everyone; only once the browser knows the viewer is that person does it say
- * where their page will be, and the posts they hid, which nobody else ever sees.
+ * `/<username>` when nobody by that name has any public project yet.
  */
 export function PersonNotFound({ username }: { username: string }) {
   const { viewer } = useViewer([]);
   if (viewer?.signedIn && viewer.me.username === username) {
     return (
-      <ShowcaseNotice title="Your page">
-        <p>Your page appears here once you publish a public app.</p>
+      <ShowcaseNotice title="Your profile">
+        <p>Your public profile appears here as soon as you make a project public.</p>
         <p>
           <LinkButton to="/" variant="neutral">
-            Your apps
+            Your projects
           </LinkButton>
         </p>
-        <div className="text-left">
-          <HiddenPosts />
-        </div>
       </ShowcaseNotice>
     );
   }

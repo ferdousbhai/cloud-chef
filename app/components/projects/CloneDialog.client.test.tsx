@@ -3,7 +3,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANTIGRAVITY_DOWNLOAD_URL, ANTIGRAVITY_EFFORT, ANTIGRAVITY_MODEL } from '~/lib/ai-prompts';
+import { ANTIGRAVITY_DOWNLOAD_URL } from '~/lib/ai-prompts';
 import { CloneDialog } from './CloneDialog.client';
 
 const TEAM_PROJECT = '11111111-1111-4111-8111-111111111111';
@@ -31,7 +31,7 @@ async function render(element: ReactNode) {
 const command = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent;
 
 describe('CloneDialog', () => {
-  it('walks through downloading Antigravity, selecting Gemini 4 Neon + XHigh, and copying the project prompt and CLI commands', async () => {
+  it('supports Antigravity and other AI coding agents, plus copying the project prompt and CLI/git commands', async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await render(
@@ -45,8 +45,7 @@ describe('CloneDialog', () => {
 
     const downloadLink = document.querySelector<HTMLAnchorElement>(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`);
     expect(downloadLink?.textContent).toContain('Download Antigravity');
-    expect(document.body.textContent).toContain(ANTIGRAVITY_MODEL);
-    expect(document.body.textContent).toContain(ANTIGRAVITY_EFFORT);
+    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
     expect(command('AI prompt')).toContain('cloudchef repo clone sara/booking-site');
     expect(command('cloudchef command')).toBe('cloudchef repo clone sara/booking-site');
     expect(command('git command')).toBe(`git clone ${window.location.origin}/sara/booking-site.git`);
@@ -62,7 +61,7 @@ describe('CloneDialog', () => {
     expect(document.body.textContent).toContain('Copied');
   });
 
-  it('uses a fork-and-clone prompt when the viewer cannot edit the project directly', async () => {
+  it('uses a remix prompt when the viewer cannot edit the project directly', async () => {
     await render(
       <CloneDialog
         projectId={TEAM_PROJECT}
@@ -74,7 +73,7 @@ describe('CloneDialog', () => {
     );
 
     expect(command('AI prompt')).toContain('cloudchef repo fork sara/booking-site --clone');
-    expect(command('cloudchef fork command')).toBe('cloudchef repo fork sara/booking-site --clone');
+    expect(command('cloudchef remix command')).toBe('cloudchef repo fork sara/booking-site --clone');
     expect(command('cloudchef command')).toBe('cloudchef repo clone sara/booking-site');
   });
 

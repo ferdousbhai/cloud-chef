@@ -2,25 +2,23 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import type { PostView } from '~/lib/showcase';
+import type { PublicProjectView } from '~/lib/showcase';
 import { PostPage } from './PostPage';
 
-const SAMPLE_POST: PostView = {
-  id: 'post-1',
-  projectId: '11111111-1111-4111-8111-111111111111',
-  title: 'Glossary',
-  caption: 'A searchable glossary. #learning #tools',
-  siteUrl: 'https://glossary.example.workers.dev',
-  siteFrameable: true,
+const SAMPLE_PROJECT: PublicProjectView = {
+  id: '11111111-1111-4111-8111-111111111111',
+  postId: 'post-1',
+  name: 'Glossary',
+  slug: 'glossary',
+  description: 'A searchable glossary.',
   path: '/ferdous/glossary',
-  author: { username: 'ferdous', name: 'Ferdous', image: null },
-  screenshot: null,
-  likeCount: 3,
+  isPublic: true,
+  siteUrl: 'https://glossary.example.workers.dev',
+  owner: { username: 'ferdous', name: 'Ferdous', image: null },
   commentCount: 2,
   copyCount: 1,
   remixedFrom: { title: 'Starter Glossary', path: '/sara/starter-glossary', username: 'sara' },
-  shownAt: Date.now() - 60_000,
-  updated: false,
+  updatedAt: Date.now() - 60_000,
 };
 
 async function renderInRouter(element: ReactNode): Promise<string> {
@@ -30,87 +28,67 @@ async function renderInRouter(element: ReactNode): Promise<string> {
   return renderToStaticMarkup(<RouterProvider router={router} />);
 }
 
-describe('unified creator-first project page', () => {
-  it('renders App, Comments, Versions, Code tabs, Remix/Open site/Share actions without duplicate Open site buttons, plain-text caption, and remix lineage', async () => {
-    const markup = await renderInRouter(
-      <PostPage
-        post={SAMPLE_POST}
-        project={{
-          id: SAMPLE_POST.projectId,
-          name: 'Glossary',
-          slug: 'glossary',
-          owner: 'ferdous',
-          isPublic: true,
-          siteUrl: SAMPLE_POST.siteUrl,
-        }}
-      />,
-    );
+describe('code-first project page', () => {
+  it('renders Code, Shipping, Comments tabs, Live site, Work with AI, Remix, description, and remix lineage without social or Ask Gemini chrome', async () => {
+    const markup = await renderInRouter(<PostPage project={SAMPLE_PROJECT} />);
     expect(markup).toContain('role="tablist"');
-    expect(markup).toContain('App');
-    expect(markup).toContain('Comments');
-    expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
+    expect(markup).toContain('Shipping');
+    expect(markup).toContain('Comments');
     expect(markup).not.toContain('>Settings<');
-    expect(markup.match(/Open site/g)).toHaveLength(1);
+    expect(markup).not.toContain('Ask Gemini');
+    expect(markup).toContain('Open live site');
     expect(markup).toContain('Remix');
-    expect(markup).toContain('Open in Antigravity');
+    expect(markup).toContain('Open with AI');
     expect(markup).toContain('Share');
     expect(markup).toContain('Remixed from');
     expect(markup).not.toContain('/explore');
-    expect(markup).toContain('A searchable glossary. #learning #tools');
+    expect(markup).toContain('A searchable glossary.');
   });
 
-  it('renders the Settings tab when the viewer manages the project, including unpublished private projects', async () => {
+  it('renders the Settings tab when the viewer manages a private code-only project', async () => {
     const markup = await renderInRouter(
       <PostPage
-        post={null}
         project={{
+          ...SAMPLE_PROJECT,
           id: '22222222-2222-4222-8222-222222222222',
-          name: 'Draft App',
-          slug: 'draft-app',
-          owner: 'ferdous',
+          name: 'Draft CLI',
+          slug: 'draft-cli',
+          description: null,
+          path: '/ferdous/draft-cli',
           isPublic: false,
           siteUrl: null,
-          canManage: true,
+          remixedFrom: null,
         }}
-        isPrivate
+        permissions={{ canManage: true, canEdit: true }}
       />,
     );
     expect(markup).toContain('Private');
-    expect(markup).toContain('App');
-    expect(markup).toContain('Versions');
     expect(markup).toContain('Code');
+    expect(markup).toContain('Shipping');
+    expect(markup).toContain('Comments');
     expect(markup).toContain('Settings');
-    expect(markup).toContain('Ask Gemini');
-    expect(markup).toContain('Open in Antigravity');
-    expect(markup).not.toContain('>Comments<');
-    expect(markup).toContain('Download Antigravity');
-    expect(markup).toContain('Gemini 4 Neon');
-    expect(markup).toContain('Extra (XHigh)');
-    expect(markup).toContain('Copy prompt');
-    expect(markup).toContain('ferdous/draft-app');
+    expect(markup).toContain('Open with AI');
+    expect(markup).not.toContain('Ask Gemini');
+    expect(markup).not.toContain('Open live site');
   });
 
-  it('shows Ask Gemini (without Settings or confusing Open in AI button) for a shared collaborator with edit access like Sara', async () => {
+  it('hides Settings for a shared collaborator with edit access while keeping Work with AI and Comments', async () => {
     const markup = await renderInRouter(
       <PostPage
-        post={SAMPLE_POST}
         project={{
-          id: SAMPLE_POST.projectId,
+          ...SAMPLE_PROJECT,
           name: 'Sara Site',
           slug: 'sara-site',
-          owner: 'ferdous',
+          path: '/ferdous/sara-site',
           isPublic: false,
-          siteUrl: SAMPLE_POST.siteUrl,
-          canManage: false,
-          canEdit: true,
         }}
-        isPrivate
+        permissions={{ canManage: false, canEdit: true }}
       />,
     );
-    expect(markup).toContain('Ask Gemini');
-    expect(markup).toContain('Open in Antigravity');
-    expect(markup).not.toContain('Open in AI');
+    expect(markup).toContain('Open with AI');
+    expect(markup).toContain('Comments');
+    expect(markup).not.toContain('Ask Gemini');
     expect(markup).not.toContain('>Settings<');
   });
 });

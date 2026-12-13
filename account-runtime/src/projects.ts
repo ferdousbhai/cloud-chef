@@ -19,6 +19,7 @@ import {
   reportMainPushed,
   reportMainRewritten,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
+import { hasCloudflareConfig } from '../../app/lib/.server/cloudflare/project-build-plan';
 import {
   importedProjectRepo,
   MAIN_BRANCH,
@@ -36,7 +37,9 @@ import {
   ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES,
   ACCOUNT_RUNTIME_MAX_UPLOADED_FILES_BYTES,
   type AccountRuntimeBlob,
+  type AccountRuntimeBranch,
   type AccountRuntimeCommit,
+  type AccountRuntimeCommitDiffFile,
   type AccountRuntimeTreeEntry,
 } from './protocol';
 import type { ProjectBuilder } from './project-builder';
@@ -49,7 +52,45 @@ export type AccountProjectsEnv = AccountRuntimeConnectionEnv & {
 };
 
 const NO_STORE = { 'cache-control': 'no-store' } as const;
-const REF_PATTERN = /^([0-9a-f]{40}|main)$/;
+const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+const BRANCH_PATTERN = /^[A-Za-z0-9._/-]{1,255}$/;
+const MAX_DIFF_FILES = 40;
+const MAX_DIFF_FILE_BYTES = 32 * 1024;
+const MAX_DIFF_TOTAL_BYTES = 256 * 1024;
+
+function isSafeRef(ref: string): boolean {
+  if (COMMIT_PATTERN.test(ref) || ref === MAIN_BRANCH) {
+    return true;
+  }
+  return (
+    BRANCH_PATTERN.test(ref) && !ref.startsWith('/') && !ref.endsWith('/') && !ref.includes('..') && !ref.includes('//')
+  );
+}
+
+/** Enqueues a build only when the commit declares `cloudflare.config.*` at its root; code-only commits skip silently. */
+async function enqueueDeployIfConfigured(args: {
+  env: AccountProjectsEnv;
+  store: ProjectRepositories;
+  repo: string;
+  orgProjectId: string;
+  userId: string;
+  branch: string;
+  commit: string;
+  event: string;
+}): Promise<void> {
+  const tree = await args.store.readTreeAt(args.repo, args.commit).catch(() => null);
+  if (tree && !hasCloudflareConfig(tree.files)) {
+    return;
+  }
+  await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(args.orgProjectId))
+    .enqueue({
+      orgProjectId: args.orgProjectId,
+      userId: args.userId,
+      branch: args.branch,
+      commit: args.commit,
+    })
+    .catch((error: Error) => console.warn({ event: args.event, message: error.message }));
+}
 
 function jsonError(error: string, status: number): Response {
   return Response.json({ error }, { status, headers: NO_STORE });
@@ -183,9 +224,16 @@ export async function accountProjectUploadAction(args: {
     }
     try {
       await registerUploadedProject(args.env, identity, { orgProjectId: projectId, name, repo });
-      await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(projectId))
-        .enqueue({ orgProjectId: projectId, userId: args.userId, branch: MAIN_BRANCH, commit })
-        .catch((error: Error) => console.warn({ event: 'upload_deploy_not_started', message: error.message }));
+      await enqueueDeployIfConfigured({
+        env: args.env,
+        store,
+        repo,
+        orgProjectId: projectId,
+        userId: args.userId,
+        branch: MAIN_BRANCH,
+        commit,
+        event: 'upload_deploy_not_started',
+      });
     } catch (error) {
       if (error instanceof ProjectRefusalError) {
         await store.deleteRepo(repo).catch(() => undefined);
@@ -241,9 +289,16 @@ export async function accountProjectImportAction(args: {
       });
       const commit = await store.head(repo, MAIN_BRANCH);
       if (commit) {
-        await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(registered.projectId))
-          .enqueue({ orgProjectId: registered.projectId, userId: args.userId, branch: MAIN_BRANCH, commit })
-          .catch((error: Error) => console.warn({ event: 'import_deploy_not_started', message: error.message }));
+        await enqueueDeployIfConfigured({
+          env: args.env,
+          store,
+          repo,
+          orgProjectId: registered.projectId,
+          userId: args.userId,
+          branch: MAIN_BRANCH,
+          commit,
+          event: 'import_deploy_not_started',
+        });
       }
     } catch (error) {
       const permanent =
@@ -535,9 +590,16 @@ export async function accountRewriteMainAction(args: {
         return false;
       },
     );
-    await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId))
-      .enqueue({ orgProjectId, userId: args.userId, branch: MAIN_BRANCH, commit })
-      .catch((error: Error) => console.warn({ event: 'push_deploy_not_started', message: error.message }));
+    await enqueueDeployIfConfigured({
+      env: args.env,
+      store,
+      repo: target.repo,
+      orgProjectId,
+      userId: args.userId,
+      branch: MAIN_BRANCH,
+      commit,
+      event: 'push_deploy_not_started',
+    });
     return Response.json(
       { oldCommit: expected, newCommit: commit, rewritten: !fastForward, recorded },
       { headers: NO_STORE },
@@ -599,7 +661,7 @@ export async function accountProjectDeployLogAction(args: { url: URL; env: Accou
     : new Response(log, { headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
 
-/** `GET /v1/projects/archive?project=<id>&ref=<commit|main>` */
+/** `GET /v1/projects/archive?project=<id>&ref=<commit|branch>` */
 export async function accountProjectArchiveAction(args: {
   url: URL;
   env: AccountProjectsEnv;
@@ -609,8 +671,8 @@ export async function accountProjectArchiveAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
-    return jsonError('Name one project and a commit.', 400);
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
+    return jsonError('Name one project and a valid branch or version.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
     return jsonError('Forbidden', 403);
@@ -645,7 +707,7 @@ export async function accountProjectArchiveAction(args: {
   }
 }
 
-/** `GET /v1/projects/commits?project=<id>&limit=50&offset=0` */
+/** `GET /v1/projects/commits?project=<id>&ref=main&limit=50&offset=0` */
 export async function accountProjectCommitsAction(args: {
   url: URL;
   env: AccountProjectsEnv;
@@ -654,8 +716,9 @@ export async function accountProjectCommitsAction(args: {
   scopedProjectId?: string;
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
-  if (!z.uuid().safeParse(orgProjectId).success) {
-    return jsonError('Name one project.', 400);
+  const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
+    return jsonError('Name one project and a valid branch or version.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
     return jsonError('Forbidden', 403);
@@ -672,7 +735,7 @@ export async function accountProjectCommitsAction(args: {
       return Response.json({ commits: [] }, { headers: NO_STORE });
     }
     const commits: AccountRuntimeCommit[] = (
-      await new ProjectRepositories(args.env.ARTIFACTS).log(project.repo, { ref: MAIN_BRANCH, limit, offset })
+      await new ProjectRepositories(args.env.ARTIFACTS).log(project.repo, { ref, limit, offset })
     ).map((commit) => ({
       hash: commit.hash,
       message: commit.message,
@@ -688,7 +751,7 @@ export async function accountProjectCommitsAction(args: {
   }
 }
 
-/** `GET /v1/projects/tree?project=<id>&ref=<commit|main>` */
+/** `GET /v1/projects/tree?project=<id>&ref=<commit|branch>` */
 export async function accountProjectTreeAction(args: {
   url: URL;
   env: AccountProjectsEnv;
@@ -698,8 +761,8 @@ export async function accountProjectTreeAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
-    return jsonError('Name one project and a commit.', 400);
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
+    return jsonError('Name one project and a valid branch or version.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
     return jsonError('Forbidden', 403);
@@ -714,7 +777,7 @@ export async function accountProjectTreeAction(args: {
       return Response.json({ commit: null, files: [] }, { headers: NO_STORE });
     }
     const store = new ProjectRepositories(args.env.ARTIFACTS);
-    if (!(await store.head(project.repo))) {
+    if (!(await store.resolve(project.repo, ref))) {
       return Response.json({ commit: null, files: [] }, { headers: NO_STORE });
     }
     const { commit, files } = await store.readTreeAt(project.repo, ref);
@@ -743,7 +806,7 @@ export async function accountProjectTreeAction(args: {
   }
 }
 
-/** `GET /v1/projects/blob?project=<id>&ref=<commit|main>&path=<file path>` */
+/** `GET /v1/projects/blob?project=<id>&ref=<commit|branch>&path=<file path>` */
 export async function accountProjectBlobAction(args: {
   url: URL;
   env: AccountProjectsEnv;
@@ -754,8 +817,8 @@ export async function accountProjectBlobAction(args: {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
   const path = args.url.searchParams.get('path') ?? '';
-  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref) || !path || path.length > 1_024) {
-    return jsonError('Name a project, a commit, and a file path.', 400);
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref) || !path || path.length > 1_024) {
+    return jsonError('Name a project, a branch or version, and a file path.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
     return jsonError('Forbidden', 403);
@@ -808,7 +871,7 @@ export async function accountProjectSafetyScanAction(args: {
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
-  if (!z.uuid().safeParse(orgProjectId).success || !REF_PATTERN.test(ref)) {
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
     return jsonError('Name one project and a ref.', 400);
   }
   try {
@@ -891,9 +954,16 @@ export async function accountProjectRestoreAction(args: {
     }).catch((error: Error) =>
       console.warn({ event: 'restore_push_not_recorded', orgProjectId, message: error.message }),
     );
-    await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId))
-      .enqueue({ orgProjectId, userId: args.userId, branch: MAIN_BRANCH, commit: outcome.restored.to })
-      .catch((error: Error) => console.warn({ event: 'restore_deploy_not_started', message: error.message }));
+    await enqueueDeployIfConfigured({
+      env: args.env,
+      store,
+      repo: project.repo,
+      orgProjectId,
+      userId: args.userId,
+      branch: MAIN_BRANCH,
+      commit: outcome.restored.to,
+      event: 'restore_deploy_not_started',
+    });
     return Response.json(
       {
         oldCommit: outcome.restored.from,
@@ -909,107 +979,64 @@ export async function accountProjectRestoreAction(args: {
   }
 }
 
-const aiEditStartSchema = z.object({
-  orgProjectId: z.uuid(),
-  prompt: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
-  provider: z.enum(['openrouter', 'google']),
-  apiKey: z.string().check(z.trim(), z.minLength(8), z.maxLength(512)),
-  branch: z.optional(z.string().check(z.regex(/^edit\/[a-z0-9-]{4,40}$/))),
-});
-
-const aiEditActionSchema = z.object({
-  orgProjectId: z.uuid(),
-  editId: z.uuid(),
-});
-
-/** `POST /v1/projects/ai-edit`: starts a Gemini 4 Neon preview edit using the caller's ephemeral browser-supplied key. */
-export async function accountProjectAiEditStartAction(args: {
-  request: Request;
-  env: AccountProjectsEnv;
-  userId: string;
-}): Promise<Response> {
-  const parsed = aiEditStartSchema.safeParse(await args.request.json().catch(() => null));
-  if (!parsed.success) {
-    return jsonError('Provide a project, change request, AI provider, and key.', 400);
-  }
-  const { orgProjectId, prompt, provider, apiKey, branch } = parsed.data;
-  try {
-    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
-    if (!identity) {
-      return jsonError('This account runtime is not connected to CloudChef.', 503);
-    }
-    const project = await openProject(args.env, identity, orgProjectId);
-    if (project.role !== 'edit') {
-      return jsonError('You can view this app but not edit it.', 403);
-    }
-    if (!project.repo) {
-      return jsonError('This app has no code yet. Ship an initial version first.', 409);
-    }
-    const author = project.member ?? (await commitAuthorFor(args.env, identity));
-    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
-    const edit = await builder.startAiEdit({
-      orgProjectId,
-      userId: args.userId,
-      repo: project.repo,
-      projectName: project.name,
-      author,
-      prompt,
-      provider,
-      apiKey,
-      branch,
-    });
-    return Response.json({ edit }, { status: 202, headers: NO_STORE });
-  } catch (error) {
-    return error instanceof Error
-      ? mapErrorResponse(error, error.message || 'Could not start Gemini edit.')
-      : jsonError('Could not start Gemini edit.', 500);
-  }
-}
-
-/** `GET /v1/projects/ai-edit?project=<id>[&editId=<id>]`: reads current Gemini edit status (never contains keys). */
-export async function accountProjectAiEditStatusAction(args: {
+/** `GET /v1/projects/branches?project=<id>`: lists branches in the project's Artifacts repository. */
+export async function accountProjectBranchesAction(args: {
   url: URL;
   env: AccountProjectsEnv;
   userId: string;
+  readOnly: boolean;
+  scopedProjectId?: string;
 }): Promise<Response> {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
-  const editId = args.url.searchParams.get('editId');
   if (!z.uuid().safeParse(orgProjectId).success) {
     return jsonError('Name one project.', 400);
   }
-  if (editId && !z.uuid().safeParse(editId).success) {
-    return jsonError('Invalid edit id.', 400);
+  if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
+    return jsonError('Forbidden', 403);
   }
   try {
     const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
     if (!identity) {
       return jsonError('This account runtime is not connected to CloudChef.', 503);
     }
-    const project = await openProject(args.env, identity, orgProjectId);
-    if (project.role !== 'edit') {
-      return jsonError('Forbidden', 403);
+    const project = await openProject(args.env, identity, orgProjectId, args.readOnly ? { readOnly: true } : {});
+    if (!project.repo) {
+      return Response.json({ defaultBranch: project.defaultBranch, branches: [] }, { headers: NO_STORE });
     }
-    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
-    const edit = editId ? await builder.getAiEdit(editId) : await builder.latestAiEdit(orgProjectId);
-    return Response.json({ edit }, { headers: NO_STORE });
+    const refs = await new ProjectRepositories(args.env.ARTIFACTS).refs(project.repo);
+    const branches: AccountRuntimeBranch[] = [...refs.entries()]
+      .filter(([ref]) => ref.startsWith('refs/heads/'))
+      .map(([ref, commit]) => ({ name: ref.slice('refs/heads/'.length), commit }))
+      .sort((a, b) =>
+        a.name === project.defaultBranch ? -1 : b.name === project.defaultBranch ? 1 : a.name.localeCompare(b.name),
+      );
+    return Response.json({ defaultBranch: project.defaultBranch, branches }, { headers: NO_STORE });
   } catch (error) {
     return error instanceof Error
-      ? mapErrorResponse(error, 'Could not read edit status.')
-      : jsonError('Could not read edit status.', 500);
+      ? mapErrorResponse(error, 'Branches could not be loaded.')
+      : jsonError('Branches could not be loaded.', 500);
   }
 }
 
-/** `POST /v1/projects/ai-edit/publish`: merges an approved preview branch into `main` and triggers a live deploy. */
-export async function accountProjectAiEditPublishAction(args: {
+const deleteBranchSchema = z.strictObject({
+  orgProjectId: z.uuid(),
+  branch: z.string().check(
+    z.regex(BRANCH_PATTERN),
+    z.refine((branch) => branch !== MAIN_BRANCH && isSafeRef(branch)),
+  ),
+});
+
+/** `POST /v1/projects/branches/delete`: deletes a non-main branch from the project's repository. */
+export async function accountProjectDeleteBranchAction(args: {
   request: Request;
   env: AccountProjectsEnv;
   userId: string;
 }): Promise<Response> {
-  const parsed = aiEditActionSchema.safeParse(await args.request.json().catch(() => null));
+  const parsed = deleteBranchSchema.safeParse(await args.request.json().catch(() => null));
   if (!parsed.success) {
-    return jsonError('Name one project and preview edit to publish.', 400);
+    return jsonError('Name a project and a branch other than main to delete.', 400);
   }
-  const { orgProjectId, editId } = parsed.data;
+  const { orgProjectId, branch } = parsed.data;
   try {
     const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
     if (!identity) {
@@ -1017,91 +1044,135 @@ export async function accountProjectAiEditPublishAction(args: {
     }
     const project = await openProject(args.env, identity, orgProjectId);
     if (project.role !== 'edit') {
-      return jsonError('You can view this app but not publish it.', 403);
+      return jsonError('You can view this project but not change it.', 403);
     }
     if (!project.repo) {
-      return jsonError('This app has no code yet.', 409);
-    }
-    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
-    const edit = await builder.getAiEdit(editId);
-    if (!edit || edit.orgProjectId !== orgProjectId || !edit.commit) {
-      return jsonError('That preview edit is no longer available.', 404);
+      return jsonError('That branch was not found.', 404);
     }
     const store = new ProjectRepositories(args.env.ARTIFACTS);
-    const author = project.member ?? (await commitAuthorFor(args.env, identity));
-    const merged = await store.mergeIntoMain({
-      repo: project.repo,
-      commit: edit.commit,
-      author,
-      message: edit.summary?.slice(0, 72) || `Publish Gemini edit (${edit.branch})`,
-    });
-    if ('conflict' in merged) {
-      return jsonError(
-        'Another update landed on main while you were previewing. Ask Gemini to reapply your change on the latest version.',
-        409,
-      );
+    const refs = await store.refs(project.repo);
+    if (!refs.has(`refs/heads/${branch}`)) {
+      return jsonError(`Branch "${branch}" was not found.`, 404);
     }
-    if ('moved' in merged) {
-      return jsonError('Another update landed at the same time. Click Publish live again.', 409);
-    }
-    if ('secrets' in merged) {
-      return jsonError('Stopped before publishing because a secret file was found in the preview.', 422);
-    }
-    if (!('merged' in merged)) {
-      return jsonError('That preview could not be merged into main.', 409);
-    }
-    await reportMainPushed(args.env, identity, {
-      orgProjectId,
-      oldCommit: merged.merged.from,
-      newCommit: merged.merged.to,
-    }).catch((error: Error) =>
-      console.warn({ event: 'ai_publish_not_recorded', orgProjectId, message: error.message }),
-    );
-    await builder
-      .enqueue({ orgProjectId, userId: args.userId, branch: MAIN_BRANCH, commit: merged.merged.to })
-      .catch((error: Error) => console.warn({ event: 'ai_publish_deploy_not_started', message: error.message }));
-    await store.setBranch(project.repo, edit.branch, null).catch(() => undefined);
-    const updated = await builder.markAiEditState(editId, 'published', 'Publishing live…');
-    return Response.json({ edit: updated, commit: merged.merged.to }, { status: 202, headers: NO_STORE });
+    await store.setBranch(project.repo, branch, null);
+    return Response.json({ deleted: branch }, { headers: NO_STORE });
   } catch (error) {
     return error instanceof Error
-      ? mapErrorResponse(error, 'The preview could not be published. Try again.')
-      : jsonError('The preview could not be published. Try again.', 500);
+      ? mapErrorResponse(error, 'The branch could not be deleted. Try again.')
+      : jsonError('The branch could not be deleted. Try again.', 500);
   }
 }
 
-/** `POST /v1/projects/ai-edit/discard`: removes an unwanted preview branch without touching live `main`. */
-export async function accountProjectAiEditDiscardAction(args: {
-  request: Request;
+type DecodedBoundedText = { text: string | null; binary: boolean; truncated: boolean };
+
+function decodeBoundedText(bytes: Uint8Array): DecodedBoundedText {
+  const sample = bytes.subarray(0, Math.min(bytes.byteLength, 4_096));
+  if (sample.includes(0)) {
+    return { text: null, binary: true, truncated: false };
+  }
+  const truncated = bytes.byteLength > MAX_DIFF_FILE_BYTES;
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(
+    truncated ? bytes.subarray(0, MAX_DIFF_FILE_BYTES) : bytes,
+  );
+  return { text, binary: false, truncated };
+}
+
+/** `GET /v1/projects/commit-diff?project=<id>&commit=<sha>`: changed files and bounded text snapshots for one commit. */
+export async function accountProjectCommitDiffAction(args: {
+  url: URL;
   env: AccountProjectsEnv;
   userId: string;
+  readOnly: boolean;
+  scopedProjectId?: string;
 }): Promise<Response> {
-  const parsed = aiEditActionSchema.safeParse(await args.request.json().catch(() => null));
-  if (!parsed.success) {
-    return jsonError('Name one project and preview edit to discard.', 400);
+  const orgProjectId = args.url.searchParams.get('project') ?? '';
+  const commitHash = args.url.searchParams.get('commit') ?? '';
+  if (!z.uuid().safeParse(orgProjectId).success || !COMMIT_PATTERN.test(commitHash)) {
+    return jsonError('Name a project and a saved version.', 400);
   }
-  const { orgProjectId, editId } = parsed.data;
+  if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
+    return jsonError('Forbidden', 403);
+  }
   try {
     const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
     if (!identity) {
       return jsonError('This account runtime is not connected to CloudChef.', 503);
     }
-    const project = await openProject(args.env, identity, orgProjectId);
-    if (project.role !== 'edit') {
-      return jsonError('Forbidden', 403);
+    const project = await openProject(args.env, identity, orgProjectId, args.readOnly ? { readOnly: true } : {});
+    if (!project.repo) {
+      return jsonError('This project has no saved versions yet.', 404);
     }
-    const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId));
-    const edit = await builder.getAiEdit(editId);
-    if (edit && edit.orgProjectId === orgProjectId && project.repo) {
-      const store = new ProjectRepositories(args.env.ARTIFACTS);
-      await store.setBranch(project.repo, edit.branch, null).catch(() => undefined);
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    const { commit, files: afterFiles } = await store.readTreeAt(project.repo, commitHash);
+    const parentHash = commit.parents[0] ?? null;
+    const beforeFiles = parentHash ? (await store.readTreeAt(project.repo, parentHash)).files : [];
+    const beforeMap = new Map(beforeFiles.map((file) => [file.path, file.oid]));
+    const afterMap = new Map(afterFiles.map((file) => [file.path, file.oid]));
+    const paths = [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort();
+
+    const changed: { path: string; status: 'added' | 'modified' | 'removed'; beforeOid?: string; afterOid?: string }[] =
+      [];
+    for (const path of paths) {
+      const beforeOid = beforeMap.get(path);
+      const afterOid = afterMap.get(path);
+      if (beforeOid === afterOid) {
+        continue;
+      }
+      changed.push({
+        path,
+        status: !beforeOid ? 'added' : !afterOid ? 'removed' : 'modified',
+        beforeOid,
+        afterOid,
+      });
     }
-    const updated = await builder.markAiEditState(editId, 'discarded', 'Discarded');
-    return Response.json({ edit: updated }, { headers: NO_STORE });
+
+    let totalBytes = 0;
+    const files: AccountRuntimeCommitDiffFile[] = [];
+    for (const item of changed.slice(0, MAX_DIFF_FILES)) {
+      if (totalBytes >= MAX_DIFF_TOTAL_BYTES) {
+        files.push({ path: item.path, status: item.status, before: null, after: null, binary: false, truncated: true });
+        continue;
+      }
+      const [beforeBytes, afterBytes] = await Promise.all([
+        item.beforeOid ? store.readBlob(project.repo, item.beforeOid) : Promise.resolve(null),
+        item.afterOid ? store.readBlob(project.repo, item.afterOid) : Promise.resolve(null),
+      ]);
+      const before = beforeBytes ? decodeBoundedText(beforeBytes) : null;
+      const after = afterBytes ? decodeBoundedText(afterBytes) : null;
+      const binary = Boolean(before?.binary || after?.binary);
+      const truncated = Boolean(before?.truncated || after?.truncated);
+      if (!binary) {
+        totalBytes += (before?.text?.length ?? 0) + (after?.text?.length ?? 0);
+      }
+      files.push({
+        path: item.path,
+        status: item.status,
+        before: binary ? null : (before?.text ?? null),
+        after: binary ? null : (after?.text ?? null),
+        binary,
+        truncated,
+      });
+    }
+
+    return Response.json(
+      {
+        commit: {
+          hash: commit.hash,
+          message: commit.message,
+          author: commit.author,
+          committedAt: commit.committedAt,
+          parents: commit.parents,
+        },
+        parent: parentHash,
+        totalChanged: changed.length,
+        files,
+      },
+      { headers: NO_STORE },
+    );
   } catch (error) {
     return error instanceof Error
-      ? mapErrorResponse(error, 'Could not discard preview.')
-      : jsonError('Could not discard preview.', 500);
+      ? mapErrorResponse(error, 'Changes for that version could not be read.')
+      : jsonError('Changes for that version could not be read.', 500);
   }
 }
 

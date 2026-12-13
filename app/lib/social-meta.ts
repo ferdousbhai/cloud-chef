@@ -56,43 +56,26 @@ export function createPrivatePageHead(title: string, description: string, styles
 }
 
 /**
- * A public showcase page (a person's page, a post): indexable, with a link preview. A post's preview is its
- * screenshot; without one, CloudChef's own picture.
+ * A public page (a person's profile or a public project): indexable, with a link preview.
  */
 export function createPublicPageHead({
   title,
   description,
   path,
-  image,
 }: {
   title: string;
   description: string;
   path: string;
-  image?: { path: string; width: number; height: number; alt: string; type: string } | null;
 }) {
   const head = createSocialPageHead({
     title,
     description,
     path,
-    imagePath: image?.path ?? '/social-preview-home-v5.png',
-    imageAlt: image?.alt ?? 'CloudChef — make your own software and share it',
+    imagePath: '/social-preview-home-v5.png',
+    imageAlt: 'CloudChef — build personalized projects, store code, and ship on your own Cloudflare',
   });
-  const links = [...head.links, { rel: 'stylesheet', href: showcaseStyles }];
-  if (!image) {
-    return { ...head, links };
-  }
-  const sized = new Map([
-    ['og:image:type', image.type],
-    ['og:image:width', String(image.width)],
-    ['og:image:height', String(image.height)],
-  ]);
   return {
     ...head,
-    links,
-    meta: head.meta.map((tag) => {
-      const property = 'property' in tag ? tag.property : undefined;
-      const replaced = property ? sized.get(property) : undefined;
-      return property && replaced !== undefined ? { property, content: replaced } : tag;
-    }),
+    links: [...head.links, { rel: 'stylesheet', href: showcaseStyles }],
   };
 }

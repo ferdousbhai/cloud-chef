@@ -13,11 +13,14 @@ import {
   latestMainChanges,
   listAccessibleProjects,
   listMainChanges,
+  requireManagedProject,
+  setProjectDescription,
   type Project,
   type ProjectScope,
 } from '~/lib/cloudflare/data/org-projects.server';
-import { listPublicProjectScreenshots } from '~/lib/cloudflare/data/posts.server';
+import { captionProblem } from '~/lib/cloudflare/data/posts.server';
 import { openThreadsOfProjects } from '~/lib/cloudflare/data/post-threads.server';
+import { DESCRIPTION_MAX } from '~/lib/showcase';
 import { listProjectPeople } from '~/lib/cloudflare/data/project-shares.server';
 import { installedRepositories } from './github-projects';
 import { accountRuntimeFor, readerRuntime } from './command-line';
@@ -37,53 +40,53 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
       ? await listAccessibleProjects(env.DB, session.context.connectionId, session.user.id)
       : [];
     const projectIds = projects.map((project) => project.id);
-    const publicProjectIds = projects.filter((project) => project.visibility === 'public').map((project) => project.id);
-    // What the card says of a project: its newest deploy of main, who last changed main, who is on it, its public screenshot, and open threads.
-    const [deployments, changes, people, screenshots, openThreads] = await Promise.all([
+    // What the home list says of each project: latest main ship, last change, people on it, and open comment threads.
+    const [deployments, changes, people, openThreads] = await Promise.all([
       latestProductionDeployments(env.DB, projectIds),
       latestMainChanges(env.DB, projectIds),
       listProjectPeople(env.DB, projectIds),
-      listPublicProjectScreenshots(env.DB, publicProjectIds),
-      openThreadsOfProjects(env.DB, publicProjectIds),
+      openThreadsOfProjects(env.DB, projectIds),
     ]);
     return Response.json(
       {
-        projects: projects.map(({ id, name, repo, role, importSource, siteUrl, siteFrameable, createdAt, ...rest }) => {
-          const deployment = deployments.get(id);
-          const change = changes.get(id);
-          return {
-            id,
-            name,
-            repo,
-            role,
-            fullName: rest.fullName,
-            visibility: rest.visibility,
-            // Whoever runs the space may change who can see it.
-            canManage: session.context?.role === 'admin',
-            people: people.get(id) ?? [],
-            importRepoFullName: importSource?.fullName ?? null,
-            // When it was added, as a person's own app is dated by when it was made.
-            createdAt: new Date(createdAt).toISOString(),
-            siteUrl,
-            siteFrameable,
-            screenshotUrl: screenshots.get(id) ?? null,
-            openThreadCount: openThreads[id] ?? 0,
-            lastChange: change ? { by: change.by, at: new Date(change.at).toISOString() } : null,
-            deployment: deployment
-              ? {
-                  id: deployment.id,
-                  state: deployment.state,
-                  failureStage: deployment.failureStage,
-                  reason: deployment.reason,
-                  workerName: deployment.workerName,
-                  wantedWorkerName: deployment.wantedWorkerName,
-                  step: deployment.step,
-                  stepStartedAt: deployment.stepStartedAt,
-                  updatedAt: deployment.updatedAt,
-                }
-              : null,
-          };
-        }),
+        projects: projects.map(
+          ({ id, name, description, repo, role, importSource, siteUrl, siteFrameable, createdAt, ...rest }) => {
+            const deployment = deployments.get(id);
+            const change = changes.get(id);
+            return {
+              id,
+              name,
+              description,
+              repo,
+              role,
+              fullName: rest.fullName,
+              visibility: rest.visibility,
+              // Whoever runs the space may change who can see it.
+              canManage: session.context?.role === 'admin',
+              people: people.get(id) ?? [],
+              importRepoFullName: importSource?.fullName ?? null,
+              // When it was added, as a person's own project is dated by when it was made.
+              createdAt: new Date(createdAt).toISOString(),
+              siteUrl,
+              siteFrameable,
+              openThreadCount: openThreads[id] ?? 0,
+              lastChange: change ? { by: change.by, at: new Date(change.at).toISOString() } : null,
+              deployment: deployment
+                ? {
+                    id: deployment.id,
+                    state: deployment.state,
+                    failureStage: deployment.failureStage,
+                    reason: deployment.reason,
+                    workerName: deployment.workerName,
+                    wantedWorkerName: deployment.wantedWorkerName,
+                    step: deployment.step,
+                    stepStartedAt: deployment.stepStartedAt,
+                    updatedAt: deployment.updatedAt,
+                  }
+                : null,
+            };
+          },
+        ),
       },
       { headers: NO_STORE },
     );
@@ -174,6 +177,10 @@ export const PROJECT_MAIN_CHANGES_ROUTE = '/api/projects/:projectId/main-changes
 export const PROJECT_COMMITS_ROUTE = '/api/projects/:projectId/commits';
 export const PROJECT_TREE_ROUTE = '/api/projects/:projectId/tree';
 export const PROJECT_BLOB_ROUTE = '/api/projects/:projectId/blob';
+export const PROJECT_BRANCHES_ROUTE = '/api/projects/:projectId/branches';
+export const PROJECT_BRANCH_DELETE_ROUTE = '/api/projects/:projectId/branches/delete';
+export const PROJECT_COMMIT_DIFF_ROUTE = '/api/projects/:projectId/commit-diff';
+export const PROJECT_DESCRIPTION_ROUTE = '/api/projects/:projectId/description';
 export const PROJECT_ARCHIVE_ROUTE = '/api/projects/:projectId/archive';
 export const PROJECT_DEPLOYMENTS_ROUTE = '/api/projects/:projectId/deployments';
 export const PROJECT_DEPLOY_LOG_ROUTE = '/api/projects/:projectId/deploy-log';
@@ -213,9 +220,9 @@ export async function listProjectMainChangesAction({
   return Response.json({ changes, publishes: Object.fromEntries(publishes) }, { headers: NO_STORE });
 }
 
-/** `GET /api/projects/<id>/commits?limit=30&offset=0`: commit history from the project's account runtime. */
+/** `GET /api/projects/<id>/commits?ref=main&limit=30&offset=0`: commit history from the project's account runtime. */
 export async function projectCommitsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
-  return forwardReadableProjectGet(request, env, '/v1/projects/commits', ['limit', 'offset']);
+  return forwardReadableProjectGet(request, env, '/v1/projects/commits', ['ref', 'limit', 'offset']);
 }
 
 /** `GET /api/projects/<id>/tree[?ref=main]`: file tree at a ref from the project's account runtime. */
@@ -226,6 +233,133 @@ export async function projectTreeAction({ request, env }: { request: Request; en
 /** `GET /api/projects/<id>/blob?path=...[&ref=main]`: read-only file content from the project's account runtime. */
 export async function projectBlobAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return forwardReadableProjectGet(request, env, '/v1/projects/blob', ['ref', 'path']);
+}
+
+/** `GET /api/projects/<id>/branches`: branch list from the project's account runtime. */
+export async function projectBranchesAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return forwardReadableProjectGet(request, env, '/v1/projects/branches', []);
+}
+
+/** `GET /api/projects/<id>/commit-diff?commit=<sha>`: changed files and bounded text snapshots for one saved version. */
+export async function projectCommitDiffAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return forwardReadableProjectGet(request, env, '/v1/projects/commit-diff', ['commit']);
+}
+
+const deleteBranchBodySchema = z.strictObject({
+  branch: z.string().check(z.trim(), z.minLength(1), z.maxLength(255)),
+});
+
+/** `POST /api/projects/<id>/branches/delete`: removes a non-main branch for a project editor. */
+export function projectDeleteBranchAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
+    const body = await readJsonRequest(request, deleteBranchBodySchema, 'Name a branch to delete.');
+    if ('response' in body) {
+      return body.response;
+    }
+    const project = await findAccessibleProject(env.DB, projectId, session.user.id);
+    if (!project) {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    if (project.role !== 'edit') {
+      return Response.json(
+        { error: 'You can view this project but not change it.' },
+        { status: 403, headers: NO_STORE },
+      );
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const answer = await fetch(new URL('/v1/projects/branches/delete', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ orgProjectId: project.id, branch: body.data.branch }),
+    });
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
+    });
+  });
+}
+
+const descriptionBodySchema = z.strictObject({
+  description: z.string().check(z.maxLength(DESCRIPTION_MAX)),
+});
+
+/** `POST /api/projects/<id>/description`: sets or clears a project's short description (owner/admin only). */
+export function setProjectDescriptionAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
+    const body = await readJsonRequest(request, descriptionBodySchema, 'Write up to 300 characters.');
+    if ('response' in body) {
+      return body.response;
+    }
+    const project = await requireManagedProject(env.DB, session.user.id, projectId);
+    const trimmed = body.data.description.trim();
+    const problem = trimmed ? captionProblem(trimmed) : null;
+    if (problem) {
+      return Response.json({ error: problem }, { status: 400, headers: NO_STORE });
+    }
+    await setProjectDescription(env.DB, project.id, trimmed || null);
+    return Response.json({ description: trimmed || null }, { headers: NO_STORE });
+  });
+}
+
+const createProjectBodySchema = z.strictObject({
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
+  description: z.optional(z.string().check(z.maxLength(DESCRIPTION_MAX))),
+});
+
+/** `POST /api/projects/create`: creates an empty project directly from the browser in the active Cloudflare account. */
+export function createProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    if (!session.context || session.context.role !== 'admin') {
+      return Response.json(
+        { error: 'Connect your Cloudflare account first to create a project.' },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+    const body = await readJsonRequest(request, createProjectBodySchema, 'Give the project a name.');
+    if ('response' in body) {
+      return body.response;
+    }
+    const trimmedDescription = body.data.description?.trim() ?? '';
+    const problem = trimmedDescription ? captionProblem(trimmedDescription) : null;
+    if (problem) {
+      return Response.json({ error: problem }, { status: 400, headers: NO_STORE });
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, session.context.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const target = new URL('/v1/projects/create-empty', runtime.endpoint);
+    target.searchParams.set('name', body.data.name);
+    const answer = await fetch(target, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin: publicOrigin(request),
+      },
+    });
+    const response = await createdProjectResponse(answer, env.DB, session.user.id);
+    if (response.ok && trimmedDescription) {
+      const payload = z.object({ projectId: z.uuid() }).safeParse(
+        await response
+          .clone()
+          .json()
+          .catch(() => null),
+      );
+      if (payload.success) {
+        await setProjectDescription(env.DB, payload.data.projectId, trimmedDescription);
+      }
+    }
+    return response;
+  });
 }
 
 /** `GET /api/projects/<id>/archive[?ref=main]`: ZIP archive streamed from the project's account runtime. */
@@ -508,7 +642,12 @@ async function createdProjectResponse(answer: Response, db: D1Database, userId: 
 async function forwardReadableProjectGet(
   request: Request,
   env: Env,
-  runtimePath: '/v1/projects/commits' | '/v1/projects/tree' | '/v1/projects/blob',
+  runtimePath:
+    | '/v1/projects/commits'
+    | '/v1/projects/tree'
+    | '/v1/projects/blob'
+    | '/v1/projects/branches'
+    | '/v1/projects/commit-diff',
   allowedParams: readonly string[],
 ): Promise<Response> {
   const url = new URL(request.url);

@@ -45,14 +45,14 @@ describe('useThreads', () => {
     );
 
     function Probe() {
-      useThreads('post-1');
+      useThreads('proj-1');
       return null;
     }
 
     root = createRoot(document.body.appendChild(document.createElement('div')));
     await act(async () => {
       root?.render(
-        <ShowcaseViewerProvider postIds={['post-1']}>
+        <ShowcaseViewerProvider projectIds={['proj-1']}>
           <Probe />
         </ShowcaseViewerProvider>,
       );
@@ -64,10 +64,8 @@ describe('useThreads', () => {
         Response.json({
           signedIn: true,
           me: { username: 'ferdous', name: 'Ferdous', image: null, hasSpace: true },
-          liked: [],
-          managed: ['post-1'],
+          managed: ['proj-1'],
           editable: [],
-          following: false,
           unread: 0,
         }),
       );
@@ -95,7 +93,7 @@ describe('useThreads', () => {
     );
 
     function Probe({ deferLoad }: { deferLoad: boolean }) {
-      const state = useThreads('post-2', undefined, { deferLoad });
+      const state = useThreads('proj-2', undefined, { deferLoad });
       return <span data-count={state.threads?.length ?? -1} />;
     }
 
@@ -103,7 +101,7 @@ describe('useThreads', () => {
     root = createRoot(host);
     await act(async () => {
       root?.render(
-        <ShowcaseViewerProvider postIds={['post-2']}>
+        <ShowcaseViewerProvider projectIds={['proj-2']}>
           <Probe deferLoad />
         </ShowcaseViewerProvider>,
       );
@@ -113,7 +111,7 @@ describe('useThreads', () => {
 
     await act(async () => {
       root?.render(
-        <ShowcaseViewerProvider postIds={['post-2']}>
+        <ShowcaseViewerProvider projectIds={['proj-2']}>
           <Probe deferLoad={false} />
         </ShowcaseViewerProvider>,
       );

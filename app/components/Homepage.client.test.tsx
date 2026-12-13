@@ -52,7 +52,7 @@ async function renderHome(session: CloudflareAuthSession | null) {
   await vi.waitFor(() => {
     const text = document.body.textContent ?? '';
     if (session) {
-      expect(text).toContain('No apps yet');
+      expect(text).toContain('No projects yet');
     } else {
       expect(text).toContain('Sign in to CloudChef');
     }
@@ -70,9 +70,9 @@ describe('Homepage', () => {
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 
-  it('goes straight to the user’s apps when signed in, with no Feed tab', async () => {
+  it('goes straight to the user’s projects when signed in, with no Feed tab', async () => {
     const text = await renderHome(signedInSession);
-    expect(text).toContain('No apps yet');
+    expect(text).toContain('No projects yet');
     expect(text).not.toContain('Sign in to CloudChef');
     expect(document.querySelector('[role="tablist"]')).toBeNull();
     expect(document.querySelector('a[href="/explore"]')).toBeNull();

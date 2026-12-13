@@ -157,7 +157,7 @@ function card(title: string): HTMLElement {
   return found;
 }
 
-const ADD = 'button[title="Add a project"]';
+const ADD = 'button[title="New project"]';
 
 /** Opens the "Add an existing project" menu and returns its choices. */
 async function addChoices(): Promise<string[]> {
@@ -227,16 +227,16 @@ describe('ProjectsHome', () => {
       '/ada/booking-site',
     );
     expect(card('Booking site').querySelector('a[href="https://booking.example.workers.dev"]')).not.toBeNull();
-    expect(card('Draft').querySelector('button[aria-label="Open Draft in Antigravity"]')).not.toBeNull();
-    expect(card('Draft').textContent).toContain('Not published yet');
-    expect(card('Draft').textContent).not.toContain('Open site');
-    // Adding code made elsewhere is one control beside the projects' heading, with no count or divider.
+    expect(card('Draft').querySelector('button[aria-label="Work on Draft with AI"]')).not.toBeNull();
+    expect(card('Draft').textContent).toContain('Code');
+    expect(card('Draft').textContent).not.toContain('Live site');
+    // Adding code is one control beside the projects' heading, with no count or divider.
     expect(document.querySelector('#my-projects')?.parentElement?.querySelector(ADD)).not.toBeNull();
     expect(document.body.textContent).not.toMatch(/\d+ projects?\b/);
-    expect(await addChoices()).toEqual(['Import from GitHub', 'Upload a ZIP']);
+    expect(await addChoices()).toEqual(['Blank project', 'Import from GitHub', 'Upload a ZIP']);
   });
 
-  it("lists a project uploaded to the person's own account among their projects, with how its publishing went", async () => {
+  it("lists a project uploaded to the person's own account among their projects, with how its shipping went", async () => {
     context = personal;
     teamProjects = [
       { id: 'project-2', name: 'Draft', role: 'edit', repo: 'r', createdAt: '2026-10-01T00:00:00.000Z' },
@@ -246,13 +246,13 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => card('Storefront'));
 
     expect(document.querySelector('#team-projects')).toBeNull();
-    expect(card('Storefront').textContent).toContain('Publishing…');
+    expect(card('Storefront').textContent).toContain('Shipping…');
     // Newest first, and with no team to share it with.
     expect([...document.querySelectorAll('li h3')].map((title) => title.textContent)).toEqual(['Storefront', 'Draft']);
     expect(card('Storefront').textContent).not.toMatch(/Owner|Can edit/);
   });
 
-  it('guides a person with no projects yet through Antigravity setup', async () => {
+  it('guides a person with no projects yet through AI coding agent setup', async () => {
     context = personal;
     await render('user-empty');
     await vi.waitFor(() => expect(document.body.textContent).toContain('No projects yet.'));
@@ -260,8 +260,7 @@ describe('ProjectsHome', () => {
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector(ADD)).not.toBeNull();
     expect(document.body.textContent).toContain('Download Antigravity');
-    expect(document.body.textContent).toContain('Gemini 4 Neon');
-    expect(document.body.textContent).toContain('Extra (XHigh)');
+    expect(document.body.textContent).toContain('Claude Code / Codex / Other');
   });
 
   it("shows a team admin the team's projects, with no section of their own", async () => {
@@ -274,7 +273,7 @@ describe('ProjectsHome', () => {
     expect(document.querySelector('#my-projects')).toBeNull();
     expect(document.querySelector('#team-projects')?.parentElement?.querySelector(ADD)).not.toBeNull();
     expect(card('Storefront').textContent).toContain('Owner');
-    expect(await addChoices()).toEqual(['Import from GitHub', 'Upload a ZIP']);
+    expect(await addChoices()).toEqual(['Blank project', 'Import from GitHub', 'Upload a ZIP']);
   });
 
   it('shows a member the team projects shared with them, with Can edit / Can view badges', async () => {
@@ -303,10 +302,10 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).toContain('Can edit');
     expect(card('Docs').querySelector('a[aria-label="Open Docs"]')?.getAttribute('href')).toBe('/acme/docs');
     expect(card('Docs').textContent).toContain('Can view');
-    expect(card('Docs').textContent).toContain('Open site');
+    expect(card('Docs').textContent).toContain('Live site');
   });
 
-  it('shows an uploaded project being published, asks again every few seconds, and stops once it is done', async () => {
+  it('shows an uploaded project shipping, asks again every few seconds, and stops once it is done', async () => {
     context = teamAdmin;
     teamProjects = [
       uploaded({ state: 'building' }),
@@ -316,25 +315,25 @@ describe('ProjectsHome', () => {
     await render('user-publishing');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain('Publishing…');
-    // A project nothing has published yet says so, and isn't shown publishing.
-    expect(card('Docs').textContent).toContain('Not published yet');
-    expect(card('Docs').textContent).not.toContain('Publishing');
+    expect(card('Storefront').textContent).toContain('Shipping…');
+    // A code-only project without a shipping run shows its Code badge and isn't shown shipping.
+    expect(card('Docs').textContent).toContain('Code');
+    expect(card('Docs').textContent).not.toContain('Shipping');
 
     const listed = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === '/api/org-projects').length;
     const before = listed();
     teamProjects = [{ ...uploaded({ state: 'deploying' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 1);
-    // The site stays in view while its next version is published.
-    expect(card('Storefront').textContent).toContain('Updating…');
-    expect(card('Storefront').textContent).toContain('Open site');
+    // The live site stays accessible while its next version ships.
+    expect(card('Storefront').textContent).toContain('Shipping…');
+    expect(card('Storefront').textContent).toContain('Live site');
 
     const announced = vi.spyOn(lazyToast, 'success');
     teamProjects = [{ ...uploaded({ state: 'succeeded' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 2);
-    expect(card('Storefront').textContent).not.toContain('Updating…');
+    expect(card('Storefront').textContent).not.toContain('Shipping…');
     // Once it ends, it is said once, wherever the person is looking.
     expect(announced).toHaveBeenCalledTimes(1);
     expect(announced).toHaveBeenCalledWith(
@@ -346,29 +345,29 @@ describe('ProjectsHome', () => {
     expect(listed()).toBe(before + 2);
   });
 
-  it('shows a running publish’s step, and its progress as it happens', async () => {
+  it('shows a running ship’s step, and its progress as it happens', async () => {
     context = teamAdmin;
     deployRoutes = { log: '$ npm ci\nadded 312 packages' };
     teamProjects = [uploaded({ state: 'building', step: 'installing', stepStartedAt: Date.now() - 5_000 })];
     await render('user-progress');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain('Installing the project’s packages…');
+    expect(card('Storefront').textContent).toContain('Installing packages…');
     await click(card('Storefront'), 'Show progress');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('added 312 packages'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Progress');
   });
 
-  it("says an uploaded project didn't publish, tries again, and shows what happened", async () => {
+  it("says a project didn't ship, tries again, and shows its log", async () => {
     context = teamAdmin;
     deployRoutes = { log: 'npm run build\nError: Cannot find module "./missing"' };
     teamProjects = [uploaded({ state: 'failed', failureStage: 'build', reason: 'The build stopped with an error.' })];
     await render('user-failed');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain("Didn't publish. The build stopped with an error.");
+    expect(card('Storefront').textContent).toContain("Didn't ship. The build stopped with an error.");
 
-    await click(card('Storefront'), 'Show what happened');
+    await click(card('Storefront'), 'View log');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('Cannot find module'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('What happened');
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')?.click());
@@ -376,7 +375,7 @@ describe('ProjectsHome', () => {
     await click(card('Storefront'), 'Try again');
     await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Waiting to start…'));
     expect(deployRequests).toEqual([{ deploymentId: 'deployment-1' }]);
-    expect(card('Storefront').textContent).not.toContain("Didn't publish");
+    expect(card('Storefront').textContent).not.toContain("Didn't ship");
   });
 
   it('shows the server message when the account runtime has no publish log yet', async () => {
@@ -385,9 +384,9 @@ describe('ProjectsHome', () => {
     await render('user-old-runtime');
     await vi.waitFor(() => card('Storefront'));
 
-    // Someone who may only view the project can see what happened, but not publish it again.
+    // Someone who may only view the project can see the log, but not ship it again.
     expect(buttons(card('Storefront'))).not.toContain('Try again');
-    await click(card('Storefront'), 'Show what happened');
+    await click(card('Storefront'), 'View log');
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
         'The account runtime is being updated. Try again in a few minutes.',
@@ -419,7 +418,7 @@ describe('ProjectsHome', () => {
     );
     expect(deployRequests).toEqual([]);
     await click(document.querySelector<HTMLElement>('[role="dialog"]')!, 'Replace it');
-    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Updating…'));
+    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Waiting to start…'));
     expect(deployRequests).toEqual([{ deploymentId: 'deployment-1', toWantedWorker: true }]);
   });
 
@@ -450,7 +449,7 @@ describe('ProjectsHome', () => {
 
     const storefront = await moreChoices('Storefront');
     expect(storefront).toContain('Make public');
-    expect(storefront).toContain('Make a copy');
+    expect(storefront).toContain('Remix');
     expect(storefront).not.toContain('Make private');
     await closeMenu();
     const docs = await moreChoices('Docs');
@@ -458,7 +457,7 @@ describe('ProjectsHome', () => {
     expect(docs).not.toContain('Make public');
     await closeMenu();
     const notes = await moreChoices('Notes');
-    expect(notes).toContain('Make a copy');
+    expect(notes).toContain('Remix');
     expect(notes).not.toContain('Make public');
     expect(notes).not.toContain('Make private');
 
@@ -481,7 +480,7 @@ describe('ProjectsHome', () => {
     await moreChoices('Storefront');
     await choose('Make public');
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog?.textContent).toContain('Each time it’s published it shows on your page');
+    expect(dialog?.textContent).toContain('Anyone on the web can view this project on your profile');
     expect(visibilityRequests).toEqual([]);
 
     await click(dialog!, 'Make public');
@@ -536,14 +535,14 @@ describe('ProjectsHome', () => {
     expect(deleteRequests).toEqual([{ projectId: 'project-1', confirm: 'Storefront' }]);
   });
 
-  it('opens Make a copy with the project’s name', async () => {
+  it('opens Remix with the project’s name', async () => {
     context = teamAdmin;
     teamProjects = [{ id: 'project-1', name: 'Storefront', role: 'view', repo: 'r' }];
     await render('user-copy');
     await vi.waitFor(() => card('Storefront'));
 
     await moreChoices('Storefront');
-    await choose('Make a copy');
+    await choose('Remix');
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.querySelector('input')?.value).toBe('Storefront');
     expect(dialog?.textContent).toContain('Acme');
@@ -582,7 +581,7 @@ describe('ProjectsHome', () => {
     expect(buttons(document.body)).not.toContain('Reauthorize Cloudflare');
   });
 
-  it("says an uploaded project is code only, or isn't published yet", async () => {
+  it('shows code-only projects calmly with a Code badge and no failure notice', async () => {
     context = teamAdmin;
     teamProjects = [
       uploaded({ state: 'not_deployable', reason: 'There is no app here to publish.' }),
@@ -591,9 +590,10 @@ describe('ProjectsHome', () => {
     await render('user-code-only');
     await vi.waitFor(() => card('Notes'));
 
-    expect(card('Storefront').textContent).toContain('Code only');
-    expect(card('Storefront').textContent).toContain('There is no app here to publish.');
-    expect(card('Notes').textContent).toContain('Not published yet');
+    expect(card('Storefront').textContent).toContain('Code');
+    expect(card('Storefront').textContent).not.toContain("Didn't ship");
+    expect(card('Notes').textContent).toContain('Code');
+    expect(card('Notes').textContent).not.toContain('Not published yet');
   });
 });
 

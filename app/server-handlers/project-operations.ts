@@ -25,7 +25,7 @@ import {
   listReplies,
   listThreads,
   reopenThread,
-  startThread,
+  startThreadOnProject,
 } from '~/lib/cloudflare/data/post-threads.server';
 import { ShowcaseError } from '~/lib/cloudflare/data/posts.server';
 import { projectWorkerNames } from '~/lib/cloudflare/data/project-deployments.server';
@@ -37,7 +37,7 @@ import {
   shareProject,
 } from '~/lib/cloudflare/data/project-shares.server';
 import { cloudflareReauthorizationRequired } from './cloudflare-integration';
-import { scanProjectSafety, tokenUser } from './command-line';
+import { accountRuntimeFor, readerRuntime, scanProjectSafety, tokenUser } from './command-line';
 import { invitationLink, sendSharedEmail } from './project-shares';
 import { projectIdOfPath } from './projects';
 import { signedIn } from './signed-in';
@@ -862,16 +862,9 @@ export async function commandLineThreadCreateAction({
   if (!project) {
     return Response.json({ error: 'No such project.' }, { status: 404, headers: NO_STORE });
   }
-  const postId = await postIdForProject(env.DB, project.id);
-  if (!postId) {
-    return Response.json(
-      { error: 'Publish this project first before opening threads on it.' },
-      { status: 409, headers: NO_STORE },
-    );
-  }
   try {
-    const thread = await startThread(env.DB, { userId, postId, body: body.data.body });
-    return Response.json({ thread }, { status: 201, headers: NO_STORE });
+    const created = await startThreadOnProject(env.DB, { userId, projectId: project.id, body: body.data.body });
+    return Response.json({ thread: created.thread }, { status: 201, headers: NO_STORE });
   } catch (error) {
     return formatError(error instanceof Error ? error : null, 'The thread could not be created.');
   }
@@ -1069,4 +1062,100 @@ export async function commandLineSharesRemoveAction({
   } catch (error) {
     return formatError(error instanceof Error ? error : null, 'Access could not be removed.');
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Branches CLI
+// ---------------------------------------------------------------------------------------------------------------
+
+const cliBranchDeleteSchema = z.strictObject({
+  project: z.uuid(),
+  branch: z.string().check(z.trim(), z.minLength(1), z.maxLength(255)),
+});
+
+/** `GET /api/command-line/branches?project=<id>[&format=tsv]`: lists branches in the project's repository. */
+export async function commandLineBranchesAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  const auth = await requireCliQueryProject(request, env);
+  if (auth instanceof Response) {
+    return auth;
+  }
+  const project = await findReadableProject(env.DB, { id: auth.projectId }, auth.userId);
+  if (!project) {
+    return Response.json({ error: 'No such project.' }, { status: 404, headers: NO_STORE });
+  }
+  const runtime = await readerRuntime(request, env, auth.userId, {
+    id: project.id,
+    connectionId: project.connectionId,
+    readsAsPublic: project.role === 'public',
+  });
+  if ('refusal' in runtime) {
+    return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+  }
+  const target = new URL('/v1/projects/branches', runtime.endpoint);
+  target.searchParams.set('project', project.id);
+  const answer = await fetch(target, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
+  });
+  const payload = z
+    .object({
+      defaultBranch: z.string(),
+      branches: z.array(z.object({ name: z.string(), commit: z.string() })),
+    })
+    .safeParse(await answer.json().catch(() => null));
+  if (!answer.ok || !payload.success) {
+    return Response.json({ error: 'Branches could not be loaded.' }, { status: answer.ok ? 502 : answer.status });
+  }
+  if (new URL(request.url).searchParams.get('format') === 'tsv') {
+    return tsvResponse([
+      ['branch', 'commit', 'default'],
+      ...payload.data.branches.map((branch) => [
+        branch.name,
+        branch.commit.slice(0, 7),
+        branch.name === payload.data.defaultBranch ? 'yes' : '',
+      ]),
+    ]);
+  }
+  return Response.json(payload.data, { headers: NO_STORE });
+}
+
+/** `POST /api/command-line/branches/delete`: removes a non-main branch for a project editor. */
+export async function commandLineBranchDeleteAction({
+  request,
+  env,
+}: {
+  request: Request;
+  env: Env;
+}): Promise<Response> {
+  const userId = await requireCliUser(request, env);
+  if (userId instanceof Response) {
+    return userId;
+  }
+  const body = await readJsonRequest(request, cliBranchDeleteSchema, 'Provide a project and branch to delete.');
+  if ('response' in body) {
+    return body.response;
+  }
+  const project = await findAccessibleProject(env.DB, body.data.project, userId);
+  if (!project) {
+    return Response.json({ error: 'No such project.' }, { status: 404, headers: NO_STORE });
+  }
+  if (project.role !== 'edit') {
+    return Response.json({ error: 'You can view this project but not change it.' }, { status: 403, headers: NO_STORE });
+  }
+  const runtime = await accountRuntimeFor(request, env, userId, project.connectionId);
+  if ('refusal' in runtime) {
+    return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+  }
+  const answer = await fetch(new URL('/v1/projects/branches/delete', runtime.endpoint), {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${runtime.token}`,
+      origin: publicOrigin(request),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ orgProjectId: project.id, branch: body.data.branch }),
+  });
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
+  });
 }

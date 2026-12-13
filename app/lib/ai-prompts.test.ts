@@ -1,29 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import {
   addressCommentPrompt,
-  allowEmbedPrompt,
   ANTIGRAVITY_DOWNLOAD_URL,
-  ANTIGRAVITY_EFFORT,
-  ANTIGRAVITY_MODEL,
+  buildPersonalProjectPrompt,
+  enableShippingPrompt,
   fixDeployPrompt,
   fixRuntimeErrorPrompt,
   fixSecretLeakPrompt,
   openProjectInAiPrompt,
+  populateNewProjectPrompt,
   remixProjectInAiPrompt,
+  saveProjectPrompt,
   shipAppPrompt,
   workOnAnyProjectPrompt,
 } from './ai-prompts';
 
 describe('AI prompt builders', () => {
-  it('defines the Antigravity desktop download URL and Neon + XHigh selection labels', () => {
+  it('defines the Antigravity desktop download URL', () => {
     expect(ANTIGRAVITY_DOWNLOAD_URL).toBe('https://antigravity.google/download');
-    expect(ANTIGRAVITY_MODEL).toBe('Gemini 4 Neon');
-    expect(ANTIGRAVITY_EFFORT).toContain('XHigh');
   });
 
-  it('reference SKILL.md, cover first-time setup, and avoid leaking secret values', () => {
-    expect(shipAppPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
-    expect(shipAppPrompt()).toContain('install cloudchef');
+  it('reference SKILL.md, cover personalized, code-first, and shipping flows, and avoid leaking secret values', () => {
+    expect(buildPersonalProjectPrompt()).toContain('personalized project');
+    expect(buildPersonalProjectPrompt()).toContain('cloudflare.config.ts');
+    expect(saveProjectPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
+    expect(saveProjectPrompt()).toContain('install cloudchef');
+    expect(shipAppPrompt()).toContain('cloudflare.config.ts');
+    expect(populateNewProjectPrompt('ferdous/demo')).toContain('ferdous/demo');
+    expect(enableShippingPrompt('ferdous/demo')).toContain('cloudflare.config.ts');
     expect(workOnAnyProjectPrompt()).toContain('cloudchef repo list');
     expect(openProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo clone ferdous/demo');
     expect(remixProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo fork ferdous/demo --clone');
@@ -37,7 +41,7 @@ describe('AI prompt builders', () => {
       }),
     ).toContain('1234567');
     expect(fixRuntimeErrorPrompt({ projectRef: 'ferdous/demo', errorSummary: '500 on /api/save' })).toContain(
-      'cloudchef logs -R ferdous/demo --level error',
+      'cloudchef logs -R ferdous/demo --errors',
     );
     expect(
       fixSecretLeakPrompt({
@@ -53,6 +57,5 @@ describe('AI prompt builders', () => {
         body: 'Buttons overlap on iPhone',
       }),
     ).toContain('comment #4');
-    expect(allowEmbedPrompt('ferdous/demo')).toContain('frame-ancestors');
   });
 });

@@ -6,17 +6,13 @@ import type {
   NotificationView,
   PostComment,
   PostThread,
-  PostView,
+  PublicProjectView,
   ReportReason,
   ShowcaseCursor,
 } from '~/lib/showcase';
 
-/** The browser's side of the showcase routes (app/server-handlers/showcase.ts). */
+/** The browser's side of the profile, project-page, comment-thread, notification, and report routes. */
 
-/**
- * A record from CloudChef's own showcase routes, told apart by its `key` field. The routes make these records
- * themselves (app/lib/cloudflare/data/posts.server.ts), so their other fields are taken as they come.
- */
 function recordWith(key: string) {
   return z.looseObject({ [key]: z.string() });
 }
@@ -31,31 +27,22 @@ const viewerSchema = z.union([
       image: z.nullable(z.string()),
       hasSpace: z.boolean(),
     }),
-    liked: z.array(z.string()),
     managed: z.array(z.string()),
-    editable: z.optional(z.array(z.string())),
-    following: z.nullable(z.boolean()),
+    editable: z.array(z.string()),
     unread: z.number(),
   }),
 ]);
 
 export type Viewer = z.infer<typeof viewerSchema>;
 
-/**
- * What the person looking sees differently on a public page: null while it loads (the page shows as a visitor sees
- * it meanwhile), then whether they're signed in, which posts they liked and manage, and whether they follow the
- * page's person. `refresh` reads it again, after signing in elsewhere or a change.
- */
-export function useViewer(postIds: readonly string[], person?: string) {
+/** What the signed-in viewer can manage/edit on the current page, plus unread notifications. */
+export function useViewer(projectIds: readonly string[]) {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const key = `${postIds.join(',')}|${person ?? ''}`;
+  const key = projectIds.join(',');
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ posts: key.split('|')[0]! });
-    if (person) {
-      query.set('person', person);
-    }
+    const query = new URLSearchParams({ projects: key });
     getJson(`/api/showcase/viewer?${query}`, viewerSchema, undefined, controller.signal)
       .then(setViewer)
       .catch(() => {
@@ -64,46 +51,33 @@ export function useViewer(postIds: readonly string[], person?: string) {
         }
       });
     return () => controller.abort();
-  }, [key, person, attempt]);
+  }, [key, attempt]);
   return { viewer, refresh: () => setAttempt((count) => count + 1) };
 }
 
-const postsPageSchema = z.object({
-  posts: z.array(z.custom<PostView>((value) => recordWith('id').safeParse(value).success)),
-  next: z.nullable(z.object({ shownAt: z.number(), id: z.string() })),
+const projectsPageSchema = z.object({
+  projects: z.array(z.custom<PublicProjectView>((value) => recordWith('id').safeParse(value).success)),
+  next: z.nullable(z.object({ updatedAt: z.number(), id: z.string() })),
 });
 
 function cursorQuery(cursor: ShowcaseCursor | null): string {
-  return cursor ? `before=${cursor.shownAt}&beforeId=${encodeURIComponent(cursor.id)}` : '';
+  return cursor ? `before=${cursor.updatedAt}&beforeId=${encodeURIComponent(cursor.id)}` : '';
 }
 
-export function loadPersonPage(username: string, cursor: ShowcaseCursor | null) {
+export function loadPersonProjects(username: string, cursor: ShowcaseCursor | null) {
   return getJson(
     `/api/showcase/person?username=${encodeURIComponent(username)}&${cursorQuery(cursor)}`,
-    postsPageSchema,
+    projectsPageSchema,
   );
-}
-
-export async function setFollowing(username: string, follow: boolean) {
-  return postJson(
-    '/api/showcase/follow',
-    { username, follow },
-    z.object({ following: z.boolean(), followers: z.number() }),
-  );
-}
-
-export async function setLiked(postId: string, like: boolean) {
-  return postJson('/api/showcase/like', { postId, like }, z.object({ liked: z.boolean(), likeCount: z.number() }));
 }
 
 const commentSchema = z.custom<PostComment>((value) => recordWith('id').safeParse(value).success);
-
 const threadSchema = z.custom<PostThread>((value) => recordWith('id').safeParse(value).success);
 
-export function loadThreads(postId: string, signal?: AbortSignal) {
+export function loadProjectThreads(projectId: string, signal?: AbortSignal) {
   return getJson(
-    `/api/showcase/threads?postId=${encodeURIComponent(postId)}`,
-    z.object({ threads: z.array(threadSchema), open: z.number() }),
+    `/api/showcase/threads?projectId=${encodeURIComponent(projectId)}`,
+    z.object({ postId: z.nullable(z.string()), threads: z.array(threadSchema), open: z.number() }),
     undefined,
     signal,
   );
@@ -118,12 +92,16 @@ export async function loadReplies(threadId: string): Promise<PostComment[]> {
   ).replies;
 }
 
-/** Starts a thread on a post, or a suggestion from the viewer's copy `suggestFrom`. */
-export async function startThread(postId: string, body: string, suggestFrom?: string): Promise<{ thread: PostThread }> {
+/** Starts a comment thread on any accessible project. */
+export async function startProjectThread(
+  projectId: string,
+  body: string,
+  suggestFrom?: string,
+): Promise<{ postId: string; thread: PostThread }> {
   return postJson(
     '/api/showcase/comments/add',
-    suggestFrom ? { postId, body, suggestFrom } : { postId, body },
-    z.object({ thread: threadSchema }),
+    suggestFrom ? { projectId, body, suggestFrom } : { projectId, body },
+    z.object({ postId: z.string(), thread: threadSchema }),
   );
 }
 
@@ -153,10 +131,10 @@ const copySchema = z.object({
 });
 export type CopyOfPost = z.infer<typeof copySchema>;
 
-/** A post's public copies, and the viewer's own they could suggest a change from. */
-export function loadCopies(postId: string) {
+/** A project's public remixes, and the viewer's own remixes. */
+export function loadCopies(projectId: string) {
   return getJson(
-    `/api/showcase/post-copies?postId=${encodeURIComponent(postId)}`,
+    `/api/showcase/post-copies?projectId=${encodeURIComponent(projectId)}`,
     z.object({ copies: z.array(copySchema), own: z.array(z.object({ id: z.string(), name: z.string() })) }),
   );
 }
@@ -165,27 +143,13 @@ export async function deleteComment(commentId: string): Promise<void> {
   await postJson('/api/showcase/comments/delete', { commentId }, z.unknown());
 }
 
-export async function reportPost(args: {
-  postId: string;
+export async function reportProject(args: {
+  projectId: string;
   commentId: string | null;
   reason: ReportReason;
   note: string;
 }): Promise<void> {
   await postJson('/api/showcase/report', args, z.unknown(), 'The report could not be sent. Try again.');
-}
-
-export async function setCaption(postId: string, caption: string): Promise<string | null> {
-  return (
-    await postJson('/api/showcase/posts/caption', { postId, caption }, z.object({ caption: z.nullable(z.string()) }))
-  ).caption;
-}
-
-export async function setPostShown(postId: string, shown: boolean): Promise<void> {
-  await postJson('/api/showcase/posts/shown', { postId, shown }, z.unknown());
-}
-
-export async function deletePost(postId: string): Promise<void> {
-  await postJson('/api/showcase/posts/delete', { postId }, z.unknown());
 }
 
 export async function setBio(bio: string): Promise<string | null> {
@@ -217,22 +181,12 @@ export function useUnreadNotifications(signedIn: boolean): number {
       return;
     }
     const controller = new AbortController();
-    getJson('/api/showcase/viewer?posts=', viewerSchema, undefined, controller.signal)
+    getJson('/api/showcase/viewer?projects=', viewerSchema, undefined, controller.signal)
       .then((viewer) => setUnread(viewer.signedIn ? viewer.unread : 0))
       .catch(() => undefined);
     return () => controller.abort();
   }, [signedIn]);
   return unread;
-}
-
-const managedPostSchema = z.custom<PostView & { status: string; hiddenReason: string | null; projectPublic: boolean }>(
-  (value) => recordWith('status').safeParse(value).success,
-);
-
-export async function loadHiddenPosts(signal?: AbortSignal) {
-  return (
-    await getJson('/api/showcase/posts/hidden', z.object({ posts: z.array(managedPostSchema) }), undefined, signal)
-  ).posts;
 }
 
 export async function waitForCopy(projectId: string, name: string): Promise<void> {
@@ -262,25 +216,18 @@ export async function forgetWaitingCopy(projectId: string): Promise<void> {
   await postJson('/api/showcase/copies/forget', { projectId }, z.unknown());
 }
 
-const postAtAddressSchema = z.object({
-  post: z.nullable(z.custom<PostView>((value) => recordWith('id').safeParse(value).success)),
-  project: z.object({
-    id: z.string(),
-    name: z.string(),
-    slug: z.string(),
-    isPublic: z.boolean(),
-    siteUrl: z.optional(z.nullable(z.string())),
-    canManage: z.optional(z.boolean()),
-    canEdit: z.optional(z.boolean()),
-  }),
+const projectAtAddressSchema = z.object({
+  project: z.custom<PublicProjectView>((value) => recordWith('id').safeParse(value).success),
+  canManage: z.boolean(),
+  canEdit: z.boolean(),
 });
 
-/** The post at `/<owner>/<slug>` as the signed-in person sees it (a private project's when they may view it), or null. */
-export async function loadPostAtAddress(owner: string, slug: string, signal?: AbortSignal) {
+/** The project at `/<owner>/<slug>` as the signed-in person sees it (including private projects they have access to). */
+export async function loadProjectAtAddress(owner: string, slug: string, signal?: AbortSignal) {
   try {
     return await getJson(
       `/api/showcase/post?owner=${encodeURIComponent(owner)}&slug=${encodeURIComponent(slug)}`,
-      postAtAddressSchema,
+      projectAtAddressSchema,
       undefined,
       signal,
     );

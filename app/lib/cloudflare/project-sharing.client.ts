@@ -71,12 +71,11 @@ const sharedWithMeSchema = z.object({
       /** The account it is in, which opening it switches to. */
       connectionId: z.string(),
       name: z.string(),
+      description: z.nullish(z.string()),
       role: projectRoleSchema,
       ownerName: z.nullable(z.string()),
       repo: z.nullable(z.string()),
       siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
-      siteFrameable: z.nullish(z.boolean()),
-      screenshotUrl: z.nullish(z.string()),
       fullName: z.nullish(z.string()),
       visibility: z.nullish(z.enum(['private', 'public'])),
       sharedAt: z.iso.datetime(),

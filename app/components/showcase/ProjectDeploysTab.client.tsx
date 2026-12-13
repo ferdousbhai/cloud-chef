@@ -10,7 +10,7 @@ import {
 import { Button } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Spinner } from '@ui/Spinner';
-import { fixDeployPrompt, fixRuntimeErrorPrompt, fixSecretLeakPrompt } from '~/lib/ai-prompts';
+import { enableShippingPrompt, fixDeployPrompt, fixRuntimeErrorPrompt, fixSecretLeakPrompt } from '~/lib/ai-prompts';
 import {
   loadProjectDeployments,
   loadProjectHealth,
@@ -41,10 +41,12 @@ export function ProjectDeploysTab({
   projectId,
   projectName,
   fullName = null,
+  canEdit = false,
 }: {
   projectId: string;
   projectName: string;
   fullName?: string | null;
+  canEdit?: boolean;
 }) {
   const [data, setData] = useState<ProjectDeploymentsResponse | null>(null);
   const [health, setHealth] = useState<ProjectHealthResponse | null>(null);
@@ -167,9 +169,32 @@ export function ProjectDeploysTab({
       {health ? <HealthSummaryCard health={health} projectRef={projectRef} onCopyPrompt={copyPrompt} /> : null}
 
       {data.deployments.length === 0 ? (
-        <div className="showcase-card grid gap-2 p-6 text-sm text-content-secondary">
-          <p className="font-medium text-content-primary">No published versions yet.</p>
-          <p>Use Ask Gemini or push code to publish your first version.</p>
+        <div className="showcase-card grid gap-3 p-6 text-sm text-content-secondary">
+          <div className="grid gap-1">
+            <p className="font-semibold text-content-primary">Stored as code — not shipped live yet</p>
+            <p>
+              CloudChef stores any project’s code automatically. Whenever you want to put it live on your own Cloudflare
+              account, add a <code className="font-mono text-xs">cloudflare.config.ts</code> and push to{' '}
+              <code className="font-mono text-xs">main</code>.
+            </p>
+          </div>
+          {canEdit ? (
+            <div>
+              <Button
+                size="xs"
+                variant="neutral"
+                icon={<CopyIcon />}
+                onClick={() =>
+                  copyPrompt(
+                    enableShippingPrompt(projectRef, window.location.origin),
+                    'Copied shipping prompt for your AI.',
+                  )
+                }
+              >
+                Copy ship prompt for your AI
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">

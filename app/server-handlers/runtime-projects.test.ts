@@ -528,11 +528,10 @@ describe('a runtime deploying a project', () => {
       workerName: 'glossary',
     });
     expect(done.body).toMatchObject({ outcome: 'recorded' });
-    expect(
-      database
-        .prepare('SELECT site_url, site_frameable, deploy_worker_name FROM org_projects WHERE id = ?')
-        .get(UPLOAD),
-    ).toEqual({ site_url: 'https://glossary.team.workers.dev', site_frameable: 0, deploy_worker_name: 'glossary' });
+    expect(database.prepare('SELECT site_url, deploy_worker_name FROM org_projects WHERE id = ?').get(UPLOAD)).toEqual({
+      site_url: 'https://glossary.team.workers.dev',
+      deploy_worker_name: 'glossary',
+    });
   });
 
   it('publishes as a collaborator for anyone but the project’s creator and its space’s admins', async () => {

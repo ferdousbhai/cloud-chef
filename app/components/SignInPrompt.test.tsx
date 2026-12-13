@@ -75,9 +75,9 @@ describe('the sign-in prompt', () => {
     window.localStorage.clear();
   });
 
-  it('asks someone signed in with nowhere to build where their apps should live, not to sign in again', async () => {
+  it('asks someone signed in with nowhere to build where their projects should live, not to sign in again', async () => {
     const { text, buttons } = await renderPrompt(signedInWithoutAccount, { title: 'Sign in to open settings.' });
-    expect(text).toContain('Where should your apps live?');
+    expect(text).toContain('Where should your projects live?');
     expect(text).toContain("You're signed in as sam@acme.com.");
     expect(text).toContain("On someone else's project");
     expect(text).toContain('Ask the owner to share a project with sam@acme.com');

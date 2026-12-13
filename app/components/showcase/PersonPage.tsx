@@ -1,169 +1,181 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
-import { EyeNoneIcon, EyeOpenIcon } from '~/components/ui/inline-icons';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { ChatBubbleIcon, ExternalLinkIcon, RocketIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
-import { loadHiddenPosts, loadPersonPage, setBio, setPostShown } from '~/lib/showcase-api';
-import { BIO_MAX, countLabel, type PostView, type PublicPerson, type ShowcaseCursor } from '~/lib/showcase';
+import { loadPersonProjects, setBio } from '~/lib/showcase-api';
+import {
+  BIO_MAX,
+  countLabel,
+  timeAgo,
+  type PublicPerson,
+  type PublicProjectView,
+  type ShowcaseCursor,
+} from '~/lib/showcase';
 import { Avatar } from './Avatar';
-import { FollowButton } from './FollowButton';
-import { PostGrid } from './PostGrid';
+import { PostLink } from './ShowcaseLinks';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
-const FollowListDialog = lazy(() =>
-  import('./FollowListDialog').then((module) => ({ default: module.FollowListDialog })),
-);
 const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
 
 /**
- * A person's page, `/<username>`: their picture, name, line about themselves and counts, a Follow button, and a grid
- * of what they made, newest first. On their own page they can change their line, see who follows them, and show
- * again the posts they hid.
+ * A person's public profile at `/<username>`: avatar, name, bio, and a clean list of their public projects
+ * (both code-only projects and projects shipped live to Cloudflare).
  */
 export function PersonPage({
   person,
-  posts,
+  projects,
   next,
 }: {
   person: PublicPerson;
-  posts: PostView[];
+  projects: PublicProjectView[];
   next: ShowcaseCursor | null;
 }) {
   return (
-    <ShowcaseViewerProvider postIds={[]} person={person.username}>
-      <PersonPageContent person={person} posts={posts} next={next} />
+    <ShowcaseViewerProvider projectIds={[]}>
+      <PersonPageContent person={person} projects={projects} next={next} />
     </ShowcaseViewerProvider>
   );
 }
 
 function PersonPageContent({
   person: initialPerson,
-  posts: firstPosts,
+  projects: firstProjects,
   next: firstNext,
 }: {
   person: PublicPerson;
-  posts: PostView[];
+  projects: PublicProjectView[];
   next: ShowcaseCursor | null;
 }) {
   const { viewer } = useShowcaseViewer();
   const [person, setPerson] = useState(initialPerson);
-  const [posts, setPosts] = useState(firstPosts);
+  const [projects, setProjects] = useState(firstProjects);
   const [next, setNext] = useState(firstNext);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [list, setList] = useState<'followers' | 'following' | null>(null);
   const own = viewer?.signedIn === true && viewer.me.username === person.username;
 
   const more = () => {
     setLoadingMore(true);
-    loadPersonPage(person.username, next)
+    loadPersonProjects(person.username, next)
       .then((page) => {
-        setPosts((current) => [...current, ...page.posts]);
+        setProjects((current) => [...current, ...page.projects]);
         setNext(page.next);
       })
-      .catch(() => lazyToast.error('More posts couldn’t be loaded. Try again.'))
+      .catch(() => lazyToast.error('More projects couldn’t be loaded. Try again.'))
       .finally(() => setLoadingMore(false));
   };
 
-  const counts = (
-    <ul className="flex gap-6 text-sm text-content-secondary sm:gap-8">
-      <li>
-        <span className="font-semibold text-content-primary tabular-nums">{person.posts}</span>{' '}
-        {person.posts === 1 ? 'post' : 'posts'}
-      </li>
-      <li>
-        <CountButton own={own} onClick={() => setList('followers')}>
-          <span className="font-semibold text-content-primary tabular-nums">{person.followers}</span>{' '}
-          {person.followers === 1 ? 'follower' : 'followers'}
-        </CountButton>
-      </li>
-      <li>
-        <CountButton own={own} onClick={() => setList('following')}>
-          <span className="font-semibold text-content-primary tabular-nums">{person.following}</span> following
-        </CountButton>
-      </li>
-    </ul>
-  );
-
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-6 sm:px-6 sm:pt-12">
-      <header className="flex items-center gap-5 sm:gap-12 sm:px-6">
-        <span className="sm:hidden">
-          <Avatar name={person.name} image={person.image} size={80} />
+    <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
+      <header className="flex items-start gap-5 sm:gap-8">
+        <span className="shrink-0 sm:hidden">
+          <Avatar name={person.name} image={person.image} size={64} />
         </span>
-        <span className="hidden sm:block">
-          <Avatar name={person.name} image={person.image} size={144} />
+        <span className="hidden shrink-0 sm:block">
+          <Avatar name={person.name} image={person.image} size={96} />
         </span>
-        <div className="grid min-w-0 flex-1 gap-3 sm:gap-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 className="truncate text-xl font-normal text-content-primary sm:text-2xl">{person.username}</h1>
-            {own ? (
-              <EditPageButton bio={person.bio} onSaved={(bio) => setPerson({ ...person, bio })} />
-            ) : (
-              <FollowButton person={person} onCount={(followers) => setPerson({ ...person, followers })} />
-            )}
+        <div className="grid min-w-0 flex-1 gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-semibold text-content-primary sm:text-2xl">{person.name}</h1>
+              <p className="text-sm text-content-secondary">
+                @{person.username} · {countLabel(person.projects, 'public project')}
+              </p>
+            </div>
+            {own ? <EditBioButton bio={person.bio} onSaved={(bio) => setPerson({ ...person, bio })} /> : null}
           </div>
-          <div className="hidden sm:block">{counts}</div>
-          <div className="hidden min-w-0 sm:block">
-            <PersonLines person={person} />
-          </div>
+          {person.bio ? (
+            <p className="max-w-2xl whitespace-pre-line text-sm text-content-primary wrap-anywhere">{person.bio}</p>
+          ) : null}
         </div>
       </header>
-      <div className="mt-4 grid gap-4 sm:hidden">
-        <PersonLines person={person} />
-        <div className="border-t border-bolt-elements-borderColor pt-3">{counts}</div>
-      </div>
-      <div className="mt-6 border-t border-bolt-elements-borderColor pt-6 sm:mt-10">
-        {posts.length === 0 ? (
+
+      <section aria-label="Public projects" className="mt-8 border-t border-bolt-elements-borderColor pt-6">
+        {projects.length === 0 ? (
           <div className="grid justify-items-center gap-2 py-16 text-center">
-            <p className="text-lg font-semibold text-content-primary">No posts yet</p>
+            <p className="text-base font-semibold text-content-primary">No public projects yet</p>
             <p className="max-w-sm text-sm text-content-secondary">
               {own
-                ? 'Make an app public and publish it to show it here.'
-                : `When ${person.name} publishes a public app, it shows up here.`}
+                ? 'Make a project public in its Settings to list it on your profile.'
+                : `When ${person.name} shares a public project, it appears here.`}
             </p>
           </div>
         ) : (
-          <PostGrid posts={posts} />
+          <ul className="showcase-card divide-y divide-bolt-elements-borderColor overflow-hidden">
+            {projects.map((project) => (
+              <ProjectProfileRow key={project.id} project={project} />
+            ))}
+          </ul>
         )}
         {next ? (
           <div className="mt-6 flex justify-center">
             <Button variant="neutral" loading={loadingMore} onClick={more}>
-              More posts
+              Load more projects
             </Button>
           </div>
         ) : null}
-      </div>
-      {own ? <HiddenPosts /> : null}
-      {list ? (
-        <Suspense fallback={null}>
-          <FollowListDialog which={list} onClose={() => setList(null)} />
-        </Suspense>
-      ) : null}
+      </section>
     </main>
   );
 }
 
-function PersonLines({ person }: { person: PublicPerson }) {
+function ProjectProfileRow({ project }: { project: PublicProjectView }) {
+  const when = timeAgo(project.updatedAt);
   return (
-    <div className="grid gap-0.5 text-sm">
-      <p className="font-semibold text-content-primary">{person.name}</p>
-      {person.bio ? <p className="wrap-anywhere whitespace-pre-line text-content-primary">{person.bio}</p> : null}
-    </div>
+    <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <PostLink path={project.path} className="truncate text-base font-semibold text-content-link hover:underline">
+            {project.name}
+          </PostLink>
+          {project.siteUrl ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              <RocketIcon className="size-3" aria-hidden />
+              Live
+            </span>
+          ) : (
+            <span className="rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] font-medium text-content-secondary">
+              Code
+            </span>
+          )}
+        </div>
+        {project.description ? (
+          <p className="line-clamp-2 text-sm text-content-secondary wrap-anywhere">{project.description}</p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-tertiary">
+          <span>Updated {/^\d/.test(when) ? `${when} ago` : when}</span>
+          {project.remixedFrom ? (
+            <span>
+              Remixed from{' '}
+              <PostLink path={project.remixedFrom.path} className="text-content-secondary hover:underline">
+                {project.remixedFrom.username}/{project.remixedFrom.title}
+              </PostLink>
+            </span>
+          ) : null}
+          {project.commentCount > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <ChatBubbleIcon className="size-3" aria-hidden />
+              {project.commentCount}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {project.siteUrl ? (
+        <a
+          href={project.siteUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2.5 text-xs font-medium text-content-primary no-underline hover:bg-bolt-elements-background-depth-2"
+        >
+          Open live site
+          <ExternalLinkIcon className="size-3.5" aria-hidden />
+        </a>
+      ) : null}
+    </li>
   );
 }
 
-/** Follower lists are the person's own: their counts open them; anyone else's are plain numbers. */
-function CountButton({ own, onClick, children }: { own: boolean; onClick: () => void; children: React.ReactNode }) {
-  return own ? (
-    <button type="button" className="text-content-secondary hover:underline" onClick={onClick}>
-      {children}
-    </button>
-  ) : (
-    <>{children}</>
-  );
-}
-
-function EditPageButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: string | null) => void }) {
+function EditBioButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(bio ?? '');
   const [saving, setSaving] = useState(false);
@@ -183,7 +195,7 @@ function EditPageButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: s
   };
   return (
     <>
-      <Button size="sm" variant="neutral" onClick={() => setOpen(true)}>
+      <Button size="xs" variant="neutral" onClick={() => setOpen(true)}>
         Edit bio
       </Button>
       {open ? (
@@ -220,67 +232,5 @@ function EditPageButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: s
         </Suspense>
       ) : null}
     </>
-  );
-}
-
-/** On a person's own page: the posts they hid, or that are hidden for another reason, and why. */
-export function HiddenPosts() {
-  const [posts, setPosts] = useState<Awaited<ReturnType<typeof loadHiddenPosts>>>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    loadHiddenPosts(controller.signal)
-      .then(setPosts)
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
-  if (posts.length === 0) {
-    return null;
-  }
-  const show = (post: (typeof posts)[number]) =>
-    setPostShown(post.id, true)
-      .then(() => {
-        lazyToast.success(`${post.title} is on your page again.`);
-        window.location.reload();
-      })
-      .catch((error) => lazyToast.error(messageOf(error, 'It couldn’t be shown. Try again.')));
-  return (
-    <section className="mt-12 grid gap-3" aria-labelledby="hidden-posts">
-      <h2 id="hidden-posts" className="text-sm font-semibold text-content-secondary">
-        Hidden from your page
-      </h2>
-      <ul className="grid gap-2">
-        {posts.map((post) => (
-          <li
-            key={post.id}
-            className="showcase-card grid grid-cols-[2.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 p-3"
-          >
-            {/* A hidden post's picture isn't served to anyone, so a mark stands in for it. */}
-            <span
-              aria-hidden
-              className="showcase-placeholder flex size-11 items-center justify-center rounded-md text-content-secondary"
-            >
-              <EyeNoneIcon />
-            </span>
-            <div className="min-w-0 text-sm">
-              <p className="font-medium text-content-primary wrap-anywhere">{post.title}</p>
-              <p className="text-xs text-content-tertiary">
-                {post.hiddenReason === 'reported'
-                  ? 'Held after reports, until CloudChef has looked at it.'
-                  : post.hiddenReason === 'project_private' || !post.projectPublic
-                    ? 'This app is private.'
-                    : `You hid it. ${countLabel(post.likeCount, 'like')}.`}
-              </p>
-            </div>
-            {post.hiddenReason === 'author' || (post.hiddenReason === 'project_private' && post.projectPublic) ? (
-              <div className="col-start-2">
-                <Button size="sm" variant="neutral" icon={<EyeOpenIcon />} onClick={() => void show(post)}>
-                  Show on my page
-                </Button>
-              </div>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

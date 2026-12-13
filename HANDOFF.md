@@ -5,10 +5,12 @@ spaces, no billing figures, and no unfixed security weaknesses here.
 
 Production: see `git log`; confirm at `/api/version` after each push.
 
-Goal: ship software built locally (with coding agents like Antigravity / Agy) directly into your own Cloudflare account
-via git + `cf`, and share it on CloudChef with collaborators or publicly at `/<owner>/<slug>`. Each connected Cloudflare account has one
+Goal: build personalized projects, store code, and ship software built locally (with Antigravity, Claude Code, Codex, or
+any AI coding agent via the built-in `cloudchef` skill and CLI) directly into your own Cloudflare account via git +
+`cf`, and share projects with collaborators or publicly at `/<owner>/<slug>`. Each connected Cloudflare account has one
 thin account runtime (`cloudchef-account-<hash>`) providing Cloudflare Artifacts git storage and `ProjectBuilder`
-container builds.
+container builds (running automatically when `cloudflare.config.ts` is present; code-only projects save cleanly with
+zero builds).
 
 Release: `pnpm run validate`, push to `main` (Workers Builds deploys), confirm `/api/version`; account runtimes upgrade
 automatically within about 15 minutes (verified via `pnpm run ops`).
@@ -20,12 +22,10 @@ automatically within about 15 minutes (verified via `pnpm run ops`).
    - Collaborator publish restriction (`--provision=false` + `addedResources` check when a collaborator adds a new
      binding, followed by owner retry with `--provision=true`).
    - Private project visibility at `/<owner>/<slug>` (accessible to invited members, 404 to everyone else).
-   - 1-click Fork across two different Cloudflare accounts.
-2. Add automated image classification for public post screenshots (`classifyMedia` in
-   `app/lib/.server/showcase/screenshot.ts`, tracked as issue #154) before promoting broad public sign-up.
-3. Clean up remaining `LEGACY_TOLERATED_OAUTH_SCOPES` (`workers-ci.read`, `workers-ci.write`, `ai.read`, `aig.write`,
+   - 1-click Remix across two different Cloudflare accounts.
+2. Clean up remaining `LEGACY_TOLERATED_OAUTH_SCOPES` (`workers-ci.read`, `workers-ci.write`, `ai.read`, `aig.write`,
    `secrets-store.write`) once existing connected accounts have refreshed without them.
-4. Keep an eye on `picomatch` advisory `GHSA-fc5q-39xc-vjpf` in `pnpm-workspace.yaml` `audit.ignore`; drop once a
+3. Keep an eye on `picomatch` advisory `GHSA-fc5q-39xc-vjpf` in `pnpm-workspace.yaml` `audit.ignore`; drop once a
    patched release ships.
 
 ## Watch out

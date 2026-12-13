@@ -53,6 +53,13 @@ const CF_CONFIG_FILES = [
   'cloudflare.config.mjs',
 ] as const;
 
+const CF_CONFIG_FILE_SET: ReadonlySet<string> = new Set(CF_CONFIG_FILES);
+
+/** Whether a commit's root file list declares a Cloudflare Worker config (and should auto-ship on push). */
+export function hasCloudflareConfig(files: readonly { path: string }[]): boolean {
+  return files.some((file) => CF_CONFIG_FILE_SET.has(file.path));
+}
+
 const packageSchema = z.looseObject({
   packageManager: z.catch(z.optional(z.string()), undefined),
   scripts: z.catch(z.optional(z.record(z.string(), z.string())), undefined),

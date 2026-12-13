@@ -20,10 +20,10 @@ import {
   addReply,
   changeThread,
   deleteComment,
+  loadProjectThreads,
   loadReplies,
-  loadThreads,
   setThreadFollowing,
-  startThread,
+  startProjectThread,
   type ThreadChange,
 } from '~/lib/showcase-api';
 import { COMMENT_MAX, timeAgo, type PostComment, type PostThread } from '~/lib/showcase';
@@ -55,7 +55,7 @@ function CommentBody({ text, goTo }: { text: string; goTo: (number: number) => v
  * and closed ones fold to a line. Anyone may read them; commenting needs sign-in and a username. The list and the box
  * are separate parts, so a post's page can put the box at the bottom, under its actions.
  */
-export function useThreads(postId: string, onCount?: (change: number) => void, options?: { deferLoad?: boolean }) {
+export function useThreads(projectId: string, onCount?: (change: number) => void, options?: { deferLoad?: boolean }) {
   const { viewer, signedIn } = useShowcaseViewer();
   const deferLoad = options?.deferLoad ?? false;
   const [threads, setThreads] = useState<PostThread[] | null>(() => (deferLoad ? [] : null));
@@ -71,14 +71,14 @@ export function useThreads(postId: string, onCount?: (change: number) => void, o
 
   const refresh = useCallback(
     (signal?: AbortSignal) =>
-      loadThreads(postId, signal)
+      loadProjectThreads(projectId, signal)
         .then((page) => {
           setThreads((current) => keepExpandedReplies(current, page.threads));
           setOpen(page.open);
           setError(null);
         })
         .catch(() => !signal?.aborted && setError('Comments couldn’t be loaded.')),
-    [postId],
+    [projectId],
   );
 
   useEffect(() => {
@@ -138,7 +138,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void, o
             );
             setAdded(comment.id);
           })
-        : startThread(postId, body).then(({ thread: started }) => {
+        : startProjectThread(projectId, body).then(({ thread: started }) => {
             setThreads((current) => [
               ...(current ?? []).filter((each) => each.pinned && each.id !== started.id),
               started,
@@ -215,7 +215,7 @@ export function useThreads(postId: string, onCount?: (change: number) => void, o
   };
 
   return {
-    postId,
+    projectId,
     threads,
     open,
     error,
@@ -333,7 +333,7 @@ export function ThreadList({
       ) : null}
       {reporting ? (
         <Suspense fallback={null}>
-          <ReportDialog postId={state.postId} commentId={reporting} onClose={() => setReporting(null)} />
+          <ReportDialog projectId={state.projectId} commentId={reporting} onClose={() => setReporting(null)} />
         </Suspense>
       ) : null}
       {sameAsFor ? (
@@ -547,7 +547,7 @@ function Comment({
   const { viewer, manages } = useShowcaseViewer();
   const me = viewer?.signedIn ? viewer.me.username : null;
   const mine = me !== null && comment.author.username === me;
-  const canDelete = mine || manages(state.postId) || Boolean(thread.viewer?.canEdit);
+  const canDelete = mine || manages(state.projectId) || Boolean(thread.viewer?.canEdit);
   return (
     <div id={`comment-${comment.id}`} className="group flex min-w-0 items-start gap-2.5">
       {comment.byAgent ? (

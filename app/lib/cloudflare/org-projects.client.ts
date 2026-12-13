@@ -39,16 +39,13 @@ const teamProjectsSchema = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
+      description: z.nullish(z.string()),
       role: projectRoleSchema,
       /** The project's Artifacts repository; null until imported. */
       repo: z.nullable(z.string()),
-      /** The live site's address, once a publish has given it. */
+      /** The live site's address, once shipped to Cloudflare. */
       siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
-      /** Whether the site lets CloudChef show it in a frame; unknown until checked. */
-      siteFrameable: z.nullish(z.boolean()),
-      /** Public post screenshot URL (`/media/<id>.<ext>`), when public and photographed. */
-      screenshotUrl: z.nullish(z.string()),
-      /** Open comment threads on this public project's post. */
+      /** Open comment threads on this project. */
       openThreadCount: z.catch(z.optional(z.number()), undefined),
       /** When it was added to CloudChef. */
       createdAt: z.nullish(z.iso.datetime()),

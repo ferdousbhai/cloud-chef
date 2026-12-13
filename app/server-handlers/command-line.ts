@@ -37,8 +37,8 @@ import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
 import { formatSecretFindingsSummary, type SecretFinding } from '~/lib/safety';
 import { usernameProblem } from '~/lib/usernames';
-import { forgetMediaOfPrivateProject, recordCopy } from '~/lib/cloudflare/data/posts.server';
-import { deleteGoneMediaBestEffort } from '~/lib/.server/showcase/media';
+import { recordCopy } from '~/lib/cloudflare/data/posts.server';
+import { deleteManagedProject } from './project-deletion';
 
 /**
  * Working on projects from the person's own computer, with their own tools: git clones and pushes the project's
@@ -977,9 +977,6 @@ async function setVisibility(
   if (!(await setProjectVisibility(env.DB, { userId, projectId: id, visibility }))) {
     return { kind: 'forbidden' };
   }
-  if (visibility === 'private' && (await forgetMediaOfPrivateProject(env.DB, id))) {
-    await deleteGoneMediaBestEffort(env);
-  }
   return { kind: 'ok' };
 }
 
@@ -1095,6 +1092,34 @@ export async function commandLineMovedAction({ request, env }: { request: Reques
   return project?.fullName
     ? Response.json({ fullName: project.fullName })
     : Response.json({ error: 'No such project.' }, { status: 404 });
+}
+
+const commandLineDeleteSchema = z.strictObject({
+  project: z.uuid(),
+});
+
+/** `POST /api/command-line/projects/delete`: `cloudchef repo delete`, deletes a managed project and its Cloudflare resources. */
+export async function commandLineDeleteProjectAction({
+  request,
+  env,
+}: {
+  request: Request;
+  env: Env;
+}): Promise<Response> {
+  const userId = await tokenUser(request, env);
+  if (!userId) {
+    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+  }
+  const body = await readJsonRequest(request, commandLineDeleteSchema, 'Name a project to delete.');
+  if ('response' in body) {
+    return body.response;
+  }
+  return deleteManagedProject({
+    request,
+    env,
+    userId,
+    projectId: body.data.project,
+  });
 }
 
 /** `GET /api/explore`: public projects, newest first, for anyone signed in (a session, or a command-line token). */

@@ -104,6 +104,7 @@ const migrationPolicies = [
         '96d0279ad239e64875a32429c907b6b050d820b34569e3de17c3a504a8c1838f',
       '0085_account_runtimes.sql': 'cf202167a0e6cce38d104a9055e41124490dccf5decbf843ee8aa80c5c132c02',
       '0086_drop_legacy_workspace_tables.sql': '05189f26c6b94c30f5134142b57c674bb1007f5462c66de0017f7dc9626f3803',
+      '0087_code_first_projects.sql': 'b3e77b7f1ea50ae69127a64953d07132a81b4739af4557efd1e056eb97495b04',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this
@@ -192,6 +193,8 @@ const migrationPolicies = [
       '0084_every_project_published_by_cloudchef.sql',
       // Hosted workspace harness and per-user runtime tables, superseded by account_runtimes (0085).
       '0086_drop_legacy_workspace_tables.sql',
+      // Social showcase tables retired in the pivot to code-first projects (likes, follows, screenshot media).
+      '0087_code_first_projects.sql',
     ],
   },
 ];

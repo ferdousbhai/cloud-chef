@@ -7,10 +7,8 @@ import {
   DownloadIcon,
   EyeOpenIcon,
   GitHubLogoIcon,
-  ImageIcon,
   LockClosedIcon,
   LockOpen1Icon,
-  MagicWandIcon,
   PersonIcon,
   PlusIcon,
   TrashIcon,
@@ -35,7 +33,7 @@ import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/l
 import { useCloudflareReauthorizationRequired } from '~/lib/cloudflare/reauthorization';
 import { CloudflareReauthorizePrompt, noteCloudflareReauthorization } from '~/components/CloudflareReauthorizePrompt';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
-import { shipAppPrompt } from '~/lib/ai-prompts';
+import { saveProjectPrompt } from '~/lib/ai-prompts';
 import { messageOf } from '~/lib/json-request';
 import { AntigravityWalkthrough } from './AntigravityWalkthrough';
 import { CloneDialog } from './CloneDialog.client';
@@ -47,9 +45,11 @@ import { deployInProgress, ProjectCard, ProjectCardSkeletons, type CardDeploy } 
 import { archiveName, ProjectHistoryDialog } from './ProjectHistoryDialog.client';
 import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
 import { ShareProjectDialog } from './ShareProjectDialog.client';
+import { ShipAppDialog } from './ShipAppDialog.client';
 import { UploadZipDialog } from './UploadZipDialog.client';
 
 type OpenDialog =
+  | { kind: 'new' }
   | { kind: 'history'; projectId: string; name: string }
   | { kind: 'clone'; projectId: string; name: string; fullName: string | null; canEdit: boolean }
   | { kind: 'share'; project: { id: string; name: string } }
@@ -115,6 +115,7 @@ export function ProjectsHome() {
         )
       ) : null}
       <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
+      {dialog?.kind === 'new' ? <ShipAppDialog initialMethod="blank" onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
         <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
       ) : null}
@@ -176,9 +177,8 @@ export function ProjectsHome() {
           dialogTitle={`Make ${dialog.name} public?`}
           dialogBody={
             <p>
-              Each time it’s published it shows on your page, where anyone can see its site, a picture of it and its
-              caption. Anyone can also read its code and make their own copy. Only people you’ve given access can change
-              it.
+              Anyone on the web can view this project on your profile, read its code, and remix their own copy. Only
+              people you invite can change it.
             </p>
           }
         />
@@ -210,11 +210,15 @@ function AddProjectMenu({ onDialog }: { onDialog: (dialog: OpenDialog) => void }
       buttonProps={{
         variant: 'neutral',
         size: 'xs',
-        title: 'Add a project',
+        title: 'New project',
         icon: <PlusIcon />,
-        children: 'Add a project',
+        children: 'New project',
       }}
     >
+      <MenuItem action={() => onDialog({ kind: 'new' })}>
+        <PlusIcon />
+        Blank project
+      </MenuItem>
       <MenuItem action={() => onDialog({ kind: 'import' })}>
         <GitHubLogoIcon />
         Import from GitHub
@@ -276,12 +280,13 @@ function OwnProjects({
           <div className="grid gap-1">
             <p className="font-semibold text-content-primary">No projects yet.</p>
             <p className="text-xs text-content-secondary">
-              Ship your first app from Antigravity, or import an existing repository above.
+              Create a blank project above, or ask Antigravity or any AI coding agent to build a personalized project or
+              save an existing folder here.
             </p>
           </div>
           <AntigravityWalkthrough
-            prompt={shipAppPrompt(window.location.origin)}
-            promptStepTitle="Open your app folder and paste this prompt"
+            prompt={saveProjectPrompt(window.location.origin)}
+            promptStepTitle="Open your project folder and paste this prompt"
           />
         </div>
       ) : (
@@ -335,13 +340,13 @@ function PublicAndCopyItems({
       ) : null}
       {project.fullName ? (
         <MenuItem action={() => window.location.assign(`/${project.fullName}`)}>
-          <ImageIcon />
-          View project page
+          <EyeOpenIcon />
+          View project
         </MenuItem>
       ) : null}
       <MenuItem action={() => onDialog({ kind: 'copy', project })}>
         <CopyIcon />
-        Make a copy
+        Remix
       </MenuItem>
     </>
   );
@@ -355,8 +360,8 @@ async function changeVisibilityOf(
     const changed = await setProjectVisibility(project.id, visibility);
     lazyToast.success(
       changed === 'public'
-        ? `${project.name} is public. It goes on your page the next time it’s published.`
-        : `${project.name} is private again, and off your page.`,
+        ? `${project.name} is now public and listed on your profile.`
+        : `${project.name} is private again.`,
     );
     return changed;
   } catch (error) {
@@ -556,25 +561,32 @@ function ConnectionProjectCard({
         <EyeOpenIcon />
         Open
       </a>
-      {canEdit ? (
-        <a
-          href={`/${project.fullName}?ask=1`}
-          className={buttonClassNames({ variant: 'neutral', size: 'xs' })}
-          aria-label={`Ask Gemini to edit ${project.name}`}
-          title="Ask Gemini to edit"
-        >
-          <MagicWandIcon />
-        </a>
-      ) : null}
+      <Button
+        size="xs"
+        variant="neutral"
+        icon={<DesktopIcon />}
+        aria-label={`Work on ${project.name} with AI`}
+        onClick={() =>
+          onDialog({
+            kind: 'clone',
+            projectId: project.id,
+            name: project.name,
+            fullName: project.fullName ?? null,
+            canEdit,
+          })
+        }
+      >
+        With AI
+      </Button>
     </>
   ) : (
     <Button
       size="xs"
       icon={<DesktopIcon />}
-      aria-label={`Open ${project.name} in Antigravity`}
+      aria-label={`Work on ${project.name} with AI`}
       onClick={() => onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null, canEdit })}
     >
-      Antigravity
+      With AI
     </Button>
   );
 
@@ -582,10 +594,10 @@ function ConnectionProjectCard({
     <ProjectCard
       title={project.name}
       href={project.fullName ? `/${project.fullName}` : null}
+      description={project.description ?? null}
       updatedAt={project.lastChange?.at ?? project.createdAt ?? null}
       updatedBy={project.lastChange?.by ?? null}
       siteUrl={project.siteUrl ?? null}
-      screenshotUrl={project.screenshotUrl ?? null}
       subtitle={project.fullName}
       isPublic={project.visibility === 'public'}
       badge={badge ?? undefined}
@@ -620,7 +632,7 @@ function ConnectionProjectCard({
             }
           >
             <DesktopIcon />
-            Open in Antigravity
+            Work with AI
           </MenuItem>
           <MenuItem action={() => download(project.id, project.name)}>
             <DownloadIcon />
@@ -737,9 +749,10 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
     }
     return (
       <section className="showcase-card grid max-w-lg gap-3 p-5 text-sm">
-        <h2 className="font-semibold text-content-primary">No apps yet</h2>
+        <h2 className="font-semibold text-content-primary">No projects yet</h2>
         <p className="text-content-secondary">
-          Connect your Cloudflare account to ship your own app, or open an invite link someone shared with you.
+          Connect your Cloudflare account to store and ship your own projects, or open an invite link someone shared
+          with you.
         </p>
         <div>
           <LinkButton to="/sign-in" variant="primary" size="xs">
@@ -758,16 +771,7 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
         {shared.projects.map((project) => {
           const canEdit = project.role === 'edit';
           const primary = project.fullName ? (
-            canEdit ? (
-              <a
-                href={`/${project.fullName}?ask=1`}
-                className={buttonClassNames({ variant: 'primary', size: 'xs' })}
-                aria-label={`Ask Gemini to edit ${project.name}`}
-              >
-                <MagicWandIcon />
-                Ask Gemini
-              </a>
-            ) : (
+            <>
               <a
                 href={`/${project.fullName}`}
                 className={buttonClassNames({ variant: 'primary', size: 'xs' })}
@@ -776,17 +780,34 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
                 <EyeOpenIcon />
                 Open
               </a>
-            )
+              <Button
+                size="xs"
+                variant="neutral"
+                icon={<DesktopIcon />}
+                aria-label={`Work on ${project.name} with AI`}
+                onClick={() =>
+                  onDialog({
+                    kind: 'clone',
+                    projectId: project.id,
+                    name: project.name,
+                    fullName: project.fullName ?? null,
+                    canEdit,
+                  })
+                }
+              >
+                With AI
+              </Button>
+            </>
           ) : (
             <Button
               size="xs"
               icon={<DesktopIcon />}
-              aria-label={`Open ${project.name} in Antigravity`}
+              aria-label={`Work on ${project.name} with AI`}
               onClick={() =>
                 onDialog({ kind: 'clone', projectId: project.id, name: project.name, fullName: null, canEdit })
               }
             >
-              Antigravity
+              With AI
             </Button>
           );
           return (
@@ -794,10 +815,10 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
               key={project.id}
               title={project.name}
               href={project.fullName ? `/${project.fullName}` : null}
+              description={project.description ?? null}
               updatedAt={null}
               updatedBy={null}
               siteUrl={project.siteUrl ?? null}
-              screenshotUrl={project.screenshotUrl ?? null}
               subtitle={project.ownerName ? `Shared by ${project.ownerName}` : null}
               isPublic={project.visibility === 'public'}
               badge={canEdit ? 'Can edit' : 'Can view'}
@@ -805,12 +826,6 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
               primary={primary}
               menuItems={
                 <>
-                  {project.fullName && canEdit ? (
-                    <MenuItem action={() => window.location.assign(`/${project.fullName}`)}>
-                      <EyeOpenIcon />
-                      Open app page
-                    </MenuItem>
-                  ) : null}
                   <MenuItem action={() => onDialog({ kind: 'history', projectId: project.id, name: project.name })}>
                     <CounterClockwiseClockIcon />
                     History
@@ -827,7 +842,7 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
                     }
                   >
                     <DesktopIcon />
-                    Open in Antigravity
+                    Work with AI
                   </MenuItem>
                   <MenuItem action={() => download(project.id, project.name)}>
                     <DownloadIcon />

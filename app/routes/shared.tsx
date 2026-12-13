@@ -73,11 +73,7 @@ function Shared() {
           role: z.enum(['view', 'edit']),
         }),
       );
-      const destination = accepted.fullName
-        ? accepted.role === 'edit'
-          ? `/${accepted.fullName}?ask=1`
-          : `/${accepted.fullName}`
-        : '/';
+      const destination = accepted.fullName ? `/${accepted.fullName}` : '/';
       window.location.assign(destination);
       return;
     } catch (refusal) {
@@ -118,8 +114,8 @@ function Shared() {
   }
   const can =
     invited.role === 'edit'
-      ? 'You can edit it with Gemini and publish your changes live.'
-      : 'You can inspect it, see its history, and download it.';
+      ? 'You can view, update, and ship changes to this project.'
+      : 'You can inspect this project, read its history, and download it.';
   const title = `${invited.inviterName} shared ${invited.projectName} with you`;
   if (!session) {
     return (

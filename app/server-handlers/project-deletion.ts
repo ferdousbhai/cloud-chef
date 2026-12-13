@@ -92,6 +92,52 @@ export function projectDeletionPreviewAction({
   });
 }
 
+/** Deletes a managed project and all its exclusive Cloudflare resources + Artifacts repo for `userId`. */
+export async function deleteManagedProject(args: {
+  request: Request;
+  env: Env;
+  userId: string;
+  projectId: string;
+  confirm?: string;
+  openAccount?: OpenDeletionAccountApi;
+  deleteRepository?: DeleteProjectRepository;
+}): Promise<Response> {
+  const openAccount = args.openAccount ?? openConnectionAccountApi;
+  const deleteRepository = args.deleteRepository ?? deleteRepositoryThroughRuntime;
+  try {
+    const read = await readPlan(args.env, args.userId, args.projectId, openAccount);
+    if (read instanceof Response) {
+      return read;
+    }
+    const { project, api, plan } = read;
+    if (args.confirm !== undefined && args.confirm !== project.name) {
+      return Response.json({ error: `Type ${project.name} to confirm.` }, { status: 400 });
+    }
+    const result = await deleteProjectResources(
+      api,
+      plan,
+      () => deleteRepository({ request: args.request, env: args.env, userId: args.userId, project }),
+      async () => undefined,
+    );
+    if (result.failed) {
+      return Response.json(
+        {
+          error: `${result.failed.step} couldn’t be deleted: ${result.failed.reason}`,
+          deleted: result.deleted,
+        },
+        { status: 502, headers: NO_STORE },
+      );
+    }
+    await deleteProjectRecord(args.env.DB, project.id);
+    return Response.json({ deleted: result.deleted, name: project.name }, { headers: NO_STORE });
+  } catch (error) {
+    if (error instanceof CloudflareAccountApiError) {
+      return accountUnreadable(error);
+    }
+    throw error;
+  }
+}
+
 /**
  * `POST /api/projects/delete`: deletes a project for good, with `confirm` its exact name. What it removes is read
  * again here, never taken from the browser. Its builds triggers and Workers go first, then the databases and storage only they used,
@@ -114,38 +160,15 @@ export function deleteProjectAction({
     if ('response' in body) {
       return body.response;
     }
-    try {
-      const read = await readPlan(env, session.user.id, body.data.projectId, openAccount);
-      if (read instanceof Response) {
-        return read;
-      }
-      const { project, api, plan } = read;
-      if (body.data.confirm !== project.name) {
-        return Response.json({ error: `Type ${project.name} to confirm.` }, { status: 400 });
-      }
-      const result = await deleteProjectResources(
-        api,
-        plan,
-        () => deleteRepository({ request, env, userId: session.user.id, project }),
-        async () => undefined,
-      );
-      if (result.failed) {
-        return Response.json(
-          {
-            error: `${result.failed.step} couldn’t be deleted: ${result.failed.reason}`,
-            deleted: result.deleted,
-          },
-          { status: 502, headers: NO_STORE },
-        );
-      }
-      await deleteProjectRecord(env.DB, project.id);
-      return Response.json({ deleted: result.deleted }, { headers: NO_STORE });
-    } catch (error) {
-      if (error instanceof CloudflareAccountApiError) {
-        return accountUnreadable(error);
-      }
-      throw error;
-    }
+    return deleteManagedProject({
+      request,
+      env,
+      userId: session.user.id,
+      projectId: body.data.projectId,
+      confirm: body.data.confirm,
+      openAccount,
+      deleteRepository,
+    });
   });
 }
 

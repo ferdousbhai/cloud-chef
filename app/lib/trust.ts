@@ -42,7 +42,7 @@ export function createPublicBetaTrustPageHead(options: { title: string; descript
   const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v5.png',
-    imageAlt: 'CloudChef — make your own software and share it',
+    imageAlt: 'CloudChef — build personalized projects, store code, and ship on your own Cloudflare',
   });
   return {
     ...head,

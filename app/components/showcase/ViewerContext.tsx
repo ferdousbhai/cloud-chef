@@ -1,23 +1,17 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { lazyToast } from '~/lib/lazy-toast';
-import { setLiked, useViewer, type Viewer } from '~/lib/showcase-api';
-import { messageOf } from '~/lib/json-request';
+import { useViewer, type Viewer } from '~/lib/showcase-api';
 
 const SignInOverlay = lazy(() => import('./SignInOverlay').then((module) => ({ default: module.SignInOverlay })));
 
 /**
- * The person looking at a public showcase page, shared by everything on it: whether they're signed in, what they
- * liked, which posts they manage, and a way to ask them to sign in first. Until it loads, the page shows as a visitor
- * sees it.
+ * Signed-in viewer state shared across a profile or project page: who is signed in, which projects they manage or can
+ * edit, and a sign-in overlay when an action requires an account.
  */
 type ShowcaseViewer = {
   viewer: Viewer | null;
   refresh: () => void;
-  liked: (postId: string) => boolean;
-  likeCount: (postId: string, initial: number) => number;
-  toggleLike: (postId: string, initial: number) => void;
-  manages: (postId: string) => boolean;
-  edits: (postId: string) => boolean;
+  manages: (projectId: string) => boolean;
+  edits: (projectId: string) => boolean;
   /** Runs `action` for someone signed in; asks anyone else to sign in, returning to `returnTo`. */
   signedIn: (title: string, action: () => void, returnTo?: string) => void;
 };
@@ -25,17 +19,13 @@ type ShowcaseViewer = {
 const Context = createContext<ShowcaseViewer | null>(null);
 
 export function ShowcaseViewerProvider({
-  postIds,
-  person,
+  projectIds,
   children,
 }: {
-  postIds: readonly string[];
-  person?: string;
+  projectIds: readonly string[];
   children: ReactNode;
 }) {
-  const { viewer, refresh } = useViewer(postIds, person);
-  // Likes changed here, over what the viewer said was liked; counts start from the page's own until then.
-  const [likes, setLikes] = useState(new Map<string, { liked: boolean; count: number }>());
+  const { viewer, refresh } = useViewer(projectIds);
   const [signIn, setSignIn] = useState<{ title: string; returnTo: string } | null>(null);
 
   const signedIn = useCallback(
@@ -49,35 +39,17 @@ export function ShowcaseViewerProvider({
     [viewer],
   );
 
-  const value = useMemo<ShowcaseViewer>(() => {
-    const likedBefore = (postId: string) => (viewer?.signedIn ? viewer.liked.includes(postId) : false);
-    return {
+  const value = useMemo<ShowcaseViewer>(
+    () => ({
       viewer,
       refresh,
-      liked: (postId) => likes.get(postId)?.liked ?? likedBefore(postId),
-      likeCount: (postId, initial) => likes.get(postId)?.count ?? initial,
-      toggleLike: (postId, initial) =>
-        signedIn('Sign in to like this.', () => {
-          const current = likes.get(postId);
-          const wasLiked = current?.liked ?? likedBefore(postId);
-          const count = current?.count ?? initial;
-          const optimistic = { liked: !wasLiked, count: Math.max(0, count + (wasLiked ? -1 : 1)) };
-          setLikes((map) => new Map(map).set(postId, optimistic));
-          setLiked(postId, !wasLiked)
-            .then((answer) =>
-              setLikes((map) => new Map(map).set(postId, { liked: answer.liked, count: answer.likeCount })),
-            )
-            .catch((error) => {
-              setLikes((map) => new Map(map).set(postId, { liked: wasLiked, count }));
-              lazyToast.error(messageOf(error, 'That didn’t go through. Try again.'));
-            });
-        }),
-      manages: (postId) => (viewer?.signedIn ? viewer.managed.includes(postId) : false),
-      edits: (postId) =>
-        viewer?.signedIn ? viewer.managed.includes(postId) || (viewer.editable?.includes(postId) ?? false) : false,
+      manages: (projectId) => (viewer?.signedIn ? viewer.managed.includes(projectId) : false),
+      edits: (projectId) =>
+        viewer?.signedIn ? viewer.managed.includes(projectId) || viewer.editable.includes(projectId) : false,
       signedIn,
-    };
-  }, [viewer, refresh, likes, signedIn]);
+    }),
+    [viewer, refresh, signedIn],
+  );
 
   return (
     <Context.Provider value={value}>

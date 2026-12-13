@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { messageOf } from '~/lib/json-request';
-import { loadCopies, startThread, type CopyOfPost } from '~/lib/showcase-api';
+import { loadCopies, startProjectThread, type CopyOfPost } from '~/lib/showcase-api';
 import { COMMENT_MAX, type PostThread } from '~/lib/showcase';
 import { Avatar } from './Avatar';
 
@@ -11,12 +11,12 @@ import { Avatar } from './Avatar';
  * from it: that starts a thread on this post that names the copy, for the people who make this app to try and take.
  */
 export function CopiesDialog({
-  postId,
+  projectId,
   title,
   onSuggested,
   onClose,
 }: {
-  postId: string;
+  projectId: string;
   title: string;
   onSuggested: (thread: PostThread) => void;
   onClose: () => void;
@@ -29,21 +29,21 @@ export function CopiesDialog({
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    loadCopies(postId)
+    loadCopies(projectId)
       .then((answer) => {
         setCopies(answer.copies);
         setOwn(answer.own);
         setFrom(answer.own[0]?.id ?? '');
       })
       .catch(() => setError('Remixes couldn’t be loaded.'));
-  }, [postId]);
+  }, [projectId]);
 
   const suggest = async (event: FormEvent) => {
     event.preventDefault();
     setSending(true);
     setError(null);
     try {
-      const { thread } = await startThread(postId, text.trim(), from);
+      const { thread } = await startProjectThread(projectId, text.trim(), from);
       onSuggested(thread);
     } catch (cause) {
       setError(messageOf(cause, 'Your suggestion couldn’t be posted. Try again.'));
