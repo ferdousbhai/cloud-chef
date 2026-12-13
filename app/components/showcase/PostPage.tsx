@@ -330,12 +330,7 @@ function ProjectPageContent({
         ProjectCodeTab ? (
           <Suspense fallback={<TabLoading label="Loading code…" />}>
             {/* oxlint-disable-next-line react/static-components */}
-            <ProjectCodeTab
-              projectId={project.id}
-              projectName={project.name}
-              fullName={fullName}
-              onClone={() => setShowOpenAi(true)}
-            />
+            <ProjectCodeTab projectId={project.id} projectName={project.name} fullName={fullName} />
           </Suspense>
         ) : (
           <TabLoading label="Loading code…" />

@@ -6,7 +6,6 @@ import {
   CodeIcon,
   CopyIcon,
   CounterClockwiseClockIcon,
-  DesktopIcon,
   DownloadIcon,
   FileTextIcon,
 } from '~/components/ui/inline-icons';
@@ -59,12 +58,10 @@ export function ProjectCodeTab({
   projectId,
   projectName,
   fullName,
-  onClone,
 }: {
   projectId: string;
   projectName: string;
   fullName: string | null;
-  onClone: () => void;
 }) {
   const [view, setView] = useState<'files' | 'commits'>('files');
   const [branches, setBranches] = useState<ProjectBranch[]>([]);
@@ -256,11 +253,6 @@ export function ProjectCodeTab({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          {tree?.files.length !== 0 ? (
-            <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={onClone}>
-              Open with AI
-            </Button>
-          ) : null}
           {tree?.commit ? (
             <Button
               size="xs"
@@ -282,8 +274,25 @@ export function ProjectCodeTab({
           {treeError}
         </div>
       ) : tree === null ? (
-        <div className="showcase-card flex items-center gap-2 p-6 text-sm text-content-secondary" role="status">
-          <Spinner /> Loading files…
+        <div
+          className="showcase-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]"
+          role="status"
+          aria-label="Loading files"
+        >
+          <div className="grid gap-2.5 border-b border-bolt-elements-borderColor p-4 md:border-r md:border-b-0">
+            <div className="h-3.5 w-2/3 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+            <div className="h-3.5 w-4/5 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+            <div className="h-3.5 w-1/2 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+            <div className="h-3.5 w-3/4 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+          </div>
+          <div className="grid gap-3 p-5">
+            <div className="flex items-center gap-2 text-xs text-content-tertiary">
+              <Spinner className="size-3.5" /> Loading files…
+            </div>
+            <div className="h-4 w-1/3 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+            <div className="h-3 w-5/6 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+            <div className="h-3 w-2/3 animate-pulse rounded bg-bolt-elements-background-depth-3" />
+          </div>
         </div>
       ) : tree.files.length === 0 ? (
         <div className="showcase-card grid max-w-2xl gap-4 p-6 text-sm text-content-secondary">

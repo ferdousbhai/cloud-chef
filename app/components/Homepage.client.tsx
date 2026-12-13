@@ -3,11 +3,11 @@ import { CodeIcon, DesktopIcon, RocketIcon } from '~/components/ui/inline-icons'
 import { LazyToaster } from '~/components/ui/LazyToaster';
 import { authClient } from '~/lib/auth-client';
 import { classNames } from '~/utils/classNames';
+import { SignInPrompt } from './SignInPrompt';
 
 const ProjectsHome = lazy(() =>
   import('./projects/ProjectsHome.client').then((module) => ({ default: module.ProjectsHome })),
 );
-const SignInPrompt = lazy(() => import('./SignInPrompt').then((module) => ({ default: module.SignInPrompt })));
 
 export function Homepage() {
   const { data: session, isPending } = authClient.useSession();
@@ -34,9 +34,7 @@ export function Homepage() {
               Build locally with your AI agent. Push once to go live. Share everything from your profile.
             </p>
           </div>
-          <Suspense fallback={null}>
-            <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
-          </Suspense>
+          <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
           <ul
             aria-label="How CloudChef works"
             className="grid grid-cols-1 gap-3 text-center text-xs text-content-secondary sm:grid-cols-3"
