@@ -1,10 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { ClientHomepage } from '~/components/ClientRouteComponents';
 import { Header } from '~/components/header/Header';
+import { loadFeaturedProjects } from '~/lib/showcase-loaders';
 import { createSocialPageHead } from '~/lib/social-meta';
 import { TrustFooter } from '~/components/trust/TrustLinks';
 
 export const Route = createFileRoute('/')({
+  loader: async () => loadFeaturedProjects(),
   head: () =>
     createSocialPageHead({
       title: 'CloudChef',
@@ -18,10 +20,11 @@ export const Route = createFileRoute('/')({
 });
 
 function Index() {
+  const featuredProjects = Route.useLoaderData();
   return (
     <div className="flex min-h-full flex-col bg-bolt-elements-background-depth-1">
       <Header />
-      <ClientHomepage />
+      <ClientHomepage featuredProjects={featuredProjects} />
       <TrustFooter />
     </div>
   );

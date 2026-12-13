@@ -60,6 +60,10 @@ export default defineConfig({
       RUNTIME_RATE_LIMITER: bindings.rateLimit({ namespace: '1005', simple: { limit: 600, period: 60 } }),
       // Emailed sign-in links (app/server-handlers/email-auth.ts), sent through Cloudflare Email Service.
       SIGN_IN_EMAIL: bindings.sendEmail({ allowedSenderAddresses: ['noreply@cloudchef.build'] }),
+      // Visual project cover screenshots & custom cover images served from /media/covers/<projectId>/<file>.
+      SHOWCASE_MEDIA: bindings.r2({ name: 'cloudchef-showcase-media' }),
+      // Headless browser rendering for automatic 1280x800 WebP live-app cover screenshots on publish.
+      BROWSER: bindings.browser(),
       // Comments and reports rate limiters. Daily limits are counted in D1 (app/lib/cloudflare/data/posts.server.ts).
       SHOWCASE_ACTION_RATE_LIMITER: bindings.rateLimit({ namespace: '1006', simple: { limit: 30, period: 60 } }),
       SHOWCASE_REPORT_RATE_LIMITER: bindings.rateLimit({ namespace: '1007', simple: { limit: 5, period: 60 } }),

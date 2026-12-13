@@ -1,10 +1,12 @@
 import {
+  type ExploreSort,
   type NotificationView,
   type PublicPerson,
   type PublicProjectView,
   type ReportReason,
   type ShowcaseCursor,
 } from '~/lib/showcase';
+import { coverUrlFor } from '~/lib/.server/showcase/cover-media';
 import { findAccessibleProject } from './org-projects.server';
 
 /**
@@ -49,6 +51,9 @@ type ProjectViewRow = {
   visibility: 'public' | 'private';
   site_url: string | null;
   site_frameable: number | null;
+  cover_key: string | null;
+  pinned: number;
+  like_count: number;
   owner_username: string;
   owner_name: string;
   owner_image: string | null;
@@ -66,6 +71,7 @@ type ProjectViewRow = {
 const PROJECT_VIEW_COLUMNS = `projects.id, posts.id AS post_id, projects.name, projects.slug,
   COALESCE(projects.description, posts.caption) AS description,
   projects.visibility, projects.site_url, projects.site_frameable,
+  projects.cover_key, projects.pinned, projects.like_count,
   owners.username AS owner_username, owners.name AS owner_name, owners.image AS owner_image,
   owners.showcase_paused_at AS owner_paused_at,
   posts.status AS post_status, posts.hidden_reason AS post_hidden_reason,
@@ -88,9 +94,13 @@ const PUBLIC_PROJECT = `projects.visibility = 'public' AND projects.slug IS NOT 
   AND (posts.status IS NULL OR posts.status = 'visible')`;
 
 const UPDATED_EXPR = `MAX(projects.created_at, COALESCE(posts.updated_at, 0))`;
+const POPULAR_SCORE_EXPR = `(projects.like_count + COALESCE(posts.copy_count, 0) * 2)`;
 
 const beforeCursor = (updatedAt: string, id: string) =>
   `(${UPDATED_EXPR} < ${updatedAt} OR (${UPDATED_EXPR} = ${updatedAt} AND projects.id < ${id}))`;
+
+const beforeScoredCursor = (scoreExpr: string, score: string, updatedAt: string, id: string) =>
+  `(${scoreExpr} < ${score} OR (${scoreExpr} = ${score} AND ${beforeCursor(updatedAt, id)}))`;
 
 function toProjectView(row: ProjectViewRow): PublicProjectView {
   return {
@@ -103,6 +113,9 @@ function toProjectView(row: ProjectViewRow): PublicProjectView {
     isPublic: row.visibility === 'public',
     siteUrl: row.site_url,
     siteFrameable: row.site_frameable === null ? null : row.site_frameable === 1,
+    coverUrl: coverUrlFor(row.cover_key),
+    pinned: row.pinned === 1,
+    likeCount: row.like_count,
     owner: { username: row.owner_username, name: row.owner_name, image: row.owner_image },
     updatedAt: row.updated_at,
     commentCount: row.comment_count,
@@ -118,13 +131,30 @@ function toProjectView(row: ProjectViewRow): PublicProjectView {
   };
 }
 
-function cursorOf(rows: ProjectViewRow[], limit: number): ShowcaseCursor | null {
+function cursorOf(
+  rows: ProjectViewRow[],
+  limit: number,
+  scoreOf?: (row: ProjectViewRow) => number,
+): ShowcaseCursor | null {
   const last = rows.at(-1);
-  return rows.length === limit && last ? { updatedAt: last.updated_at, id: last.id } : null;
+  if (rows.length !== limit || !last) {
+    return null;
+  }
+  const cursor: ShowcaseCursor = { updatedAt: last.updated_at, id: last.id };
+  if (scoreOf) {
+    cursor.score = scoreOf(last);
+  }
+  return cursor;
 }
 
 function cursorValues(cursor: ShowcaseCursor | null | undefined): [number, string] {
   return cursor ? [cursor.updatedAt, cursor.id] : [Number.MAX_SAFE_INTEGER, '\ufffd'];
+}
+
+function scoredCursorValues(cursor: ShowcaseCursor | null | undefined, defaultScore: number): [number, number, string] {
+  return cursor
+    ? [cursor.score ?? defaultScore, cursor.updatedAt, cursor.id]
+    : [defaultScore, Number.MAX_SAFE_INTEGER, '\ufffd'];
 }
 
 /**
@@ -142,13 +172,17 @@ type PersonRow = {
   image: string | null;
   bio: string | null;
   projects: number;
+  followers: number;
+  following: number;
 };
 
 function personStatement(db: D1Database, username: string): D1PreparedStatement {
   return db
     .prepare(
       `SELECT people.id, people.username, people.name, people.image, people.bio,
-         (SELECT COUNT(*) FROM ${PROJECT_VIEW_FROM} WHERE projects.created_by = people.id AND ${PUBLIC_PROJECT}) AS projects
+         (SELECT COUNT(*) FROM ${PROJECT_VIEW_FROM} WHERE projects.created_by = people.id AND ${PUBLIC_PROJECT}) AS projects,
+         (SELECT COUNT(*) FROM user_follows WHERE following_id = people.id) AS followers,
+         (SELECT COUNT(*) FROM user_follows WHERE follower_id = people.id) AS following
        FROM "user" AS people WHERE people.username = ?1 AND ${hasPublicPage('people')}`,
     )
     .bind(username);
@@ -161,6 +195,8 @@ function toPublicPerson(row: PersonRow): PublicPerson {
     image: row.image,
     bio: row.bio,
     projects: row.projects,
+    followers: row.followers,
+    following: row.following,
   };
 }
 
@@ -169,14 +205,14 @@ function personProjectsStatement(
   username: string,
   cursor?: ShowcaseCursor | null,
 ): D1PreparedStatement {
-  const [updatedAt, id] = cursorValues(cursor);
+  const [pinned, updatedAt, id] = scoredCursorValues(cursor, 1);
   return db
     .prepare(
       `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
-       WHERE owners.username = ?1 AND ${PUBLIC_PROJECT} AND ${beforeCursor('?2', '?3')}
-       ORDER BY ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?4`,
+       WHERE owners.username = ?1 AND ${PUBLIC_PROJECT} AND ${beforeScoredCursor('projects.pinned', '?2', '?3', '?4')}
+       ORDER BY projects.pinned DESC, ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?5`,
     )
-    .bind(username, updatedAt, id, PAGE_SIZE);
+    .bind(username, pinned, updatedAt, id, PAGE_SIZE);
 }
 
 /** A person's public profile: who they are and their public project count, or null if none is public. */
@@ -185,14 +221,14 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
   return row ? toPublicPerson(row) : null;
 }
 
-/** A person's public projects, newest activity first, a page at a time. */
+/** A person's public projects, pinned first then newest activity first, a page at a time. */
 export async function listPersonProjects(
   db: D1Database,
   username: string,
   cursor?: ShowcaseCursor | null,
 ): Promise<{ projects: PublicProjectView[]; next: ShowcaseCursor | null }> {
   const { results } = await personProjectsStatement(db, username, cursor).all<ProjectViewRow>();
-  return { projects: results.map(toProjectView), next: cursorOf(results, PAGE_SIZE) };
+  return { projects: results.map(toProjectView), next: cursorOf(results, PAGE_SIZE, (row) => row.pinned) };
 }
 
 /** A person's public profile and first page of public projects in a single D1 batch round-trip. */
@@ -214,8 +250,159 @@ export async function findPersonPage(
   return {
     person: toPublicPerson(personRow),
     projects: projectRows.map(toProjectView),
-    next: cursorOf(projectRows, PAGE_SIZE),
+    next: cursorOf(projectRows, PAGE_SIZE, (row) => row.pinned),
   };
+}
+
+/** Public live showcase gallery for `/explore`, sortable by latest, popular, or followed creators. */
+export async function listExploreProjects(
+  db: D1Database,
+  args: { sort: ExploreSort; viewerId: string | null; cursor?: ShowcaseCursor | null; limit?: number },
+): Promise<{ projects: PublicProjectView[]; next: ShowcaseCursor | null }> {
+  const limit = Math.min(Math.max(args.limit ?? PAGE_SIZE, 1), 48);
+  if (args.sort === 'following') {
+    if (!args.viewerId) {
+      return { projects: [], next: null };
+    }
+    const [updatedAt, id] = cursorValues(args.cursor);
+    const { results } = await db
+      .prepare(
+        `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
+         WHERE ${PUBLIC_PROJECT}
+           AND EXISTS (
+             SELECT 1 FROM user_follows
+             WHERE follower_id = ?1 AND following_id = projects.created_by
+           )
+           AND ${beforeCursor('?2', '?3')}
+         ORDER BY ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?4`,
+      )
+      .bind(args.viewerId, updatedAt, id, limit)
+      .all<ProjectViewRow>();
+    return { projects: results.map(toProjectView), next: cursorOf(results, limit) };
+  }
+
+  if (args.sort === 'popular') {
+    const [score, updatedAt, id] = scoredCursorValues(args.cursor, Number.MAX_SAFE_INTEGER);
+    const { results } = await db
+      .prepare(
+        `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
+         WHERE ${PUBLIC_PROJECT}
+           AND ${beforeScoredCursor(POPULAR_SCORE_EXPR, '?1', '?2', '?3')}
+         ORDER BY ${POPULAR_SCORE_EXPR} DESC, ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?4`,
+      )
+      .bind(score, updatedAt, id, limit)
+      .all<ProjectViewRow>();
+    return {
+      projects: results.map(toProjectView),
+      next: cursorOf(results, limit, (row) => row.like_count + row.copy_count * 2),
+    };
+  }
+
+  const [updatedAt, id] = cursorValues(args.cursor);
+  const { results } = await db
+    .prepare(
+      `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
+       WHERE ${PUBLIC_PROJECT} AND ${beforeCursor('?1', '?2')}
+       ORDER BY ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?3`,
+    )
+    .bind(updatedAt, id, limit)
+    .all<ProjectViewRow>();
+  return { projects: results.map(toProjectView), next: cursorOf(results, limit) };
+}
+
+/** Highlighted public live projects for the signed-out `/` showcase strip. */
+export async function listFeaturedProjects(db: D1Database, limit = 6): Promise<PublicProjectView[]> {
+  const safeLimit = Math.min(Math.max(limit, 1), 12);
+  const { results } = await db
+    .prepare(
+      `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
+       WHERE ${PUBLIC_PROJECT}
+       ORDER BY
+         CASE WHEN projects.site_url IS NOT NULL THEN 1 ELSE 0 END DESC,
+         CASE WHEN projects.cover_key IS NOT NULL THEN 1 ELSE 0 END DESC,
+         projects.like_count DESC,
+         ${UPDATED_EXPR} DESC,
+         projects.id DESC
+       LIMIT ?1`,
+    )
+    .bind(safeLimit)
+    .all<ProjectViewRow>();
+  return results.map(toProjectView);
+}
+
+/** Toggles a heart on a public project, keeping `org_projects.like_count` strictly in sync. */
+export async function toggleProjectLike(
+  db: D1Database,
+  args: { projectId: string; userId: string },
+): Promise<{ liked: boolean; likeCount: number }> {
+  const target = await db
+    .prepare(
+      `SELECT projects.id FROM ${PROJECT_VIEW_FROM}
+       WHERE projects.id = ?1 AND ${PUBLIC_PROJECT}`,
+    )
+    .bind(args.projectId)
+    .first<{ id: string }>();
+  if (!target) {
+    throw new ShowcaseError('Only public projects can be liked.', 404);
+  }
+  const existing = await db
+    .prepare('SELECT 1 AS hit FROM project_likes WHERE project_id = ?1 AND user_id = ?2')
+    .bind(args.projectId, args.userId)
+    .first<{ hit: number }>();
+  const liked = !existing;
+  const mutateStmt = existing
+    ? db.prepare('DELETE FROM project_likes WHERE project_id = ?1 AND user_id = ?2').bind(args.projectId, args.userId)
+    : db
+        .prepare('INSERT OR IGNORE INTO project_likes (project_id, user_id, created_at) VALUES (?1, ?2, ?3)')
+        .bind(args.projectId, args.userId, Date.now());
+  const syncCountStmt = db
+    .prepare(
+      `UPDATE org_projects
+       SET like_count = (SELECT COUNT(*) FROM project_likes WHERE project_id = ?1)
+       WHERE id = ?1`,
+    )
+    .bind(args.projectId);
+  const readCountStmt = db.prepare('SELECT like_count FROM org_projects WHERE id = ?1').bind(args.projectId);
+  const [, , countResult] = await db.batch([mutateStmt, syncCountStmt, readCountStmt]);
+  // SAFETY: batch[2] executes `readCountStmt` selecting `like_count`.
+  const row = (countResult?.results[0] as { like_count: number } | undefined) ?? null;
+  return { liked, likeCount: row?.like_count ?? 0 };
+}
+
+/** Toggles following a public creator by username. */
+export async function toggleFollowUser(
+  db: D1Database,
+  args: { followerId: string; targetUsername: string },
+): Promise<{ following: boolean; followers: number }> {
+  const target = await db
+    .prepare(`SELECT people.id FROM "user" AS people WHERE people.username = ?1 AND ${hasPublicPage('people')}`)
+    .bind(args.targetUsername)
+    .first<{ id: string }>();
+  if (!target) {
+    throw new ShowcaseError('Creator not found.', 404);
+  }
+  if (target.id === args.followerId) {
+    throw new ShowcaseError('You can’t follow yourself.', 400);
+  }
+  const existing = await db
+    .prepare('SELECT 1 AS hit FROM user_follows WHERE follower_id = ?1 AND following_id = ?2')
+    .bind(args.followerId, target.id)
+    .first<{ hit: number }>();
+  const following = !existing;
+  const mutateStmt = existing
+    ? db
+        .prepare('DELETE FROM user_follows WHERE follower_id = ?1 AND following_id = ?2')
+        .bind(args.followerId, target.id)
+    : db
+        .prepare('INSERT OR IGNORE INTO user_follows (follower_id, following_id, created_at) VALUES (?1, ?2, ?3)')
+        .bind(args.followerId, target.id, Date.now());
+  const countStmt = db
+    .prepare('SELECT COUNT(*) AS followers FROM user_follows WHERE following_id = ?1')
+    .bind(target.id);
+  const [, countResult] = await db.batch([mutateStmt, countStmt]);
+  // SAFETY: batch[1] executes `countStmt` selecting `followers`.
+  const row = (countResult?.results[0] as { followers: number } | undefined) ?? null;
+  return { following, followers: row?.followers ?? 0 };
 }
 
 /**
@@ -274,17 +461,19 @@ const EDITS_PROJECT = `EXISTS (
   WHERE members.org_id = projects.org_id AND members.user_id = ?2 AND members.paused_at IS NULL
     AND (members.role = 'admin' OR access.role = 'edit'))`;
 
-type ViewerProjectRow = { id: string; managed: number; editable: number };
+type ViewerProjectRow = { id: string; managed: number; editable: number; liked: number };
+type ViewerFollowRow = { username: string };
 type ViewerMetaRow = { unread: number };
 
 /**
- * Everything a signed-in viewer needs for a project or profile page in a single D1 round-trip: which listed projects
- * they manage or can edit, and their unread notification count.
+ * Everything a signed-in viewer needs for a project, profile, or explore page in a single D1 round-trip:
+ * which listed projects they manage, can edit, or liked; which listed creators they follow; and unread notifications.
  */
 export async function readShowcaseViewer(
   db: D1Database,
-  args: { userId: string; projectIds: readonly string[] },
-): Promise<{ managed: string[]; editable: string[]; unread: number }> {
+  args: { userId: string; projectIds: readonly string[]; profileUsernames?: readonly string[] },
+): Promise<{ managed: string[]; editable: string[]; liked: string[]; following: string[]; unread: number }> {
+  const profileUsernames = args.profileUsernames ?? [];
   const metaStmt = db
     .prepare(
       `SELECT COUNT(*) AS unread FROM notifications
@@ -293,37 +482,70 @@ export async function readShowcaseViewer(
     )
     .bind(args.userId);
 
-  if (args.projectIds.length === 0) {
-    const meta = await metaStmt.first<ViewerMetaRow>();
-    return { managed: [], editable: [], unread: meta?.unread ?? 0 };
+  const statements: D1PreparedStatement[] = [metaStmt];
+  let projectsIndex = -1;
+  let followingIndex = -1;
+
+  if (args.projectIds.length > 0) {
+    projectsIndex = statements.length;
+    statements.push(
+      db
+        .prepare(
+          `SELECT projects.id,
+                  (${MANAGES_PROJECT}) AS managed,
+                  (${EDITS_PROJECT}) AS editable,
+                  EXISTS (
+                    SELECT 1 FROM project_likes
+                    WHERE project_id = projects.id AND user_id = ?2
+                  ) AS liked
+           FROM org_projects AS projects
+           WHERE projects.id IN (SELECT value FROM json_each(?1))`,
+        )
+        .bind(JSON.stringify(args.projectIds), args.userId),
+    );
   }
 
-  const projectsStmt = db
-    .prepare(
-      `SELECT projects.id,
-              (${MANAGES_PROJECT}) AS managed,
-              (${EDITS_PROJECT}) AS editable
-       FROM org_projects AS projects
-       WHERE projects.id IN (SELECT value FROM json_each(?1))`,
-    )
-    .bind(JSON.stringify(args.projectIds), args.userId);
+  if (profileUsernames.length > 0) {
+    followingIndex = statements.length;
+    statements.push(
+      db
+        .prepare(
+          `SELECT people.username
+           FROM user_follows
+           JOIN "user" AS people ON people.id = user_follows.following_id
+           WHERE user_follows.follower_id = ?1
+             AND people.username IN (SELECT value FROM json_each(?2))`,
+        )
+        .bind(args.userId, JSON.stringify(profileUsernames)),
+    );
+  }
 
-  const [projectsResult, metaResult] = await db.batch([projectsStmt, metaStmt]);
-  // SAFETY: batch[0] executes `projectsStmt` whose columns match `ViewerProjectRow`.
-  const rows = (projectsResult?.results as ViewerProjectRow[] | undefined) ?? [];
-  // SAFETY: batch[1] executes `metaStmt` whose columns match `ViewerMetaRow`.
-  const meta = (metaResult?.results[0] as ViewerMetaRow | undefined) ?? null;
+  const results = await db.batch(statements);
+  // SAFETY: batch[0] executes `metaStmt` whose columns match `ViewerMetaRow`.
+  const meta = (results[0]?.results[0] as ViewerMetaRow | undefined) ?? null;
+  // SAFETY: batch[projectsIndex] executes the project permissions/likes query matching `ViewerProjectRow`.
+  const projectRows =
+    projectsIndex >= 0 ? ((results[projectsIndex]?.results as ViewerProjectRow[] | undefined) ?? []) : [];
+  // SAFETY: batch[followingIndex] executes the followed-username query matching `ViewerFollowRow`.
+  const followRows =
+    followingIndex >= 0 ? ((results[followingIndex]?.results as ViewerFollowRow[] | undefined) ?? []) : [];
+
   const managed: string[] = [];
   const editable: string[] = [];
-  for (const row of rows) {
+  const liked: string[] = [];
+  for (const row of projectRows) {
     if (row.managed === 1) {
       managed.push(row.id);
     }
     if (row.editable === 1) {
       editable.push(row.id);
     }
+    if (row.liked === 1) {
+      liked.push(row.id);
+    }
   }
-  return { managed, editable, unread: meta?.unread ?? 0 };
+  const following = followRows.map((row) => row.username);
+  return { managed, editable, liked, following, unread: meta?.unread ?? 0 };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

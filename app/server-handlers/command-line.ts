@@ -32,6 +32,7 @@ import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
 import { formatSecretFindingsSummary, type SecretFinding } from '~/lib/safety';
 import { usernameProblem } from '~/lib/usernames';
 import { recordCopy } from '~/lib/cloudflare/data/posts.server';
+import { captureProjectCover } from '~/lib/.server/showcase/cover-media';
 import { deleteManagedProject } from './project-deletion';
 
 /**
@@ -970,7 +971,9 @@ async function setVisibility(
   userId: string,
   id: string,
   visibility: ProjectVisibility,
+  ctx?: ExecutionContext,
 ): Promise<SetVisibilityOutcome> {
+  let managedForCover: { siteUrl: string | null; coverKey: string | null } | null = null;
   if (visibility === 'public') {
     let managed;
     try {
@@ -978,6 +981,7 @@ async function setVisibility(
     } catch {
       return { kind: 'forbidden' };
     }
+    managedForCover = { siteUrl: managed.siteUrl, coverKey: managed.coverKey };
     if (managed.visibility !== 'public') {
       const scan = await scanProjectSafety(request, env, userId, managed);
       if (scan.status === 'warning' && scan.findings.length > 0) {
@@ -992,17 +996,33 @@ async function setVisibility(
   if (!(await setProjectVisibility(env.DB, { userId, projectId: id, visibility }))) {
     return { kind: 'forbidden' };
   }
+  if (visibility === 'public' && managedForCover?.siteUrl && !managedForCover.coverKey) {
+    const capture = captureProjectCover(env, { projectId: id, siteUrl: managedForCover.siteUrl }).catch(
+      () => undefined,
+    );
+    if (ctx) {
+      ctx.waitUntil(capture);
+    }
+  }
   return { kind: 'ok' };
 }
 
 /** `POST /api/projects/visibility`: the owner of a personal project, or a team's admin, makes it public or private. */
-export function setVisibilityAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+export function setVisibilityAction({
+  request,
+  env,
+  ctx,
+}: {
+  request: Request;
+  env: Env;
+  ctx?: ExecutionContext;
+}): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
     const body = await readJsonRequest(request, visibilitySchema, 'Choose public or private.');
     if ('response' in body) {
       return body.response;
     }
-    const outcome = await setVisibility(request, env, session.user.id, body.data.projectId, body.data.visibility);
+    const outcome = await setVisibility(request, env, session.user.id, body.data.projectId, body.data.visibility, ctx);
     if (outcome.kind === 'blocked') {
       return Response.json(
         { error: outcome.error, code: 'secrets_detected', findings: outcome.findings },
@@ -1024,7 +1044,15 @@ const commandLineVisibilitySchema = z.strictObject({
 });
 
 /** `POST /api/command-line/projects/visibility`: `cloudchef repo edit --visibility`. */
-export async function commandLineVisibilityAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+export async function commandLineVisibilityAction({
+  request,
+  env,
+  ctx,
+}: {
+  request: Request;
+  env: Env;
+  ctx?: ExecutionContext;
+}): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
     return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
@@ -1033,7 +1061,7 @@ export async function commandLineVisibilityAction({ request, env }: { request: R
   if ('response' in body) {
     return body.response;
   }
-  const outcome = await setVisibility(request, env, userId, body.data.project, body.data.visibility);
+  const outcome = await setVisibility(request, env, userId, body.data.project, body.data.visibility, ctx);
   if (outcome.kind === 'blocked') {
     return Response.json(
       { error: outcome.error, code: 'secrets_detected', findings: outcome.findings },

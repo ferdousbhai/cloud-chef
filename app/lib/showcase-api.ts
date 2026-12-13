@@ -3,6 +3,7 @@ import * as z from 'zod/mini';
 import { getJson, postJson } from '~/lib/json-request';
 import type {
   CloseReason,
+  ExploreSort,
   NotificationView,
   PostComment,
   PostThread,
@@ -29,20 +30,26 @@ const viewerSchema = z.union([
     }),
     managed: z.array(z.string()),
     editable: z.array(z.string()),
+    liked: z.catch(z.optional(z.array(z.string())), []),
+    following: z.catch(z.optional(z.array(z.string())), []),
     unread: z.number(),
   }),
 ]);
 
 export type Viewer = z.infer<typeof viewerSchema>;
 
-/** What the signed-in viewer can manage/edit on the current page, plus unread notifications. */
-export function useViewer(projectIds: readonly string[]) {
+/** What the signed-in viewer can manage/edit/liked/followed on the current page, plus unread notifications. */
+export function useViewer(projectIds: readonly string[], profileUsernames: readonly string[] = []) {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const key = projectIds.join(',');
+  const projectKey = projectIds.join(',');
+  const profileKey = profileUsernames.join(',');
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ projects: key });
+    const query = new URLSearchParams({ projects: projectKey });
+    if (profileKey) {
+      query.set('profiles', profileKey);
+    }
     getJson(`/api/showcase/viewer?${query}`, viewerSchema, undefined, controller.signal)
       .then(setViewer)
       .catch(() => {
@@ -51,23 +58,59 @@ export function useViewer(projectIds: readonly string[]) {
         }
       });
     return () => controller.abort();
-  }, [key, attempt]);
+  }, [projectKey, profileKey, attempt]);
   return { viewer, refresh: () => setAttempt((count) => count + 1) };
 }
 
 const projectsPageSchema = z.object({
   projects: z.array(z.custom<PublicProjectView>((value) => recordWith('id').safeParse(value).success)),
-  next: z.nullable(z.object({ updatedAt: z.number(), id: z.string() })),
+  next: z.nullable(z.object({ updatedAt: z.number(), id: z.string(), score: z.optional(z.number()) })),
 });
 
 function cursorQuery(cursor: ShowcaseCursor | null): string {
-  return cursor ? `before=${cursor.updatedAt}&beforeId=${encodeURIComponent(cursor.id)}` : '';
+  if (!cursor) {
+    return '';
+  }
+  const params = new URLSearchParams({ before: String(cursor.updatedAt), beforeId: cursor.id });
+  if (cursor.score !== undefined) {
+    params.set('beforeScore', String(cursor.score));
+  }
+  return params.toString();
 }
 
 export function loadPersonProjects(username: string, cursor: ShowcaseCursor | null) {
+  const tail = cursorQuery(cursor);
   return getJson(
-    `/api/showcase/person?username=${encodeURIComponent(username)}&${cursorQuery(cursor)}`,
+    `/api/showcase/person?username=${encodeURIComponent(username)}${tail ? `&${tail}` : ''}`,
     projectsPageSchema,
+  );
+}
+
+export function loadExploreProjects(sort: ExploreSort, cursor: ShowcaseCursor | null, signal?: AbortSignal) {
+  const tail = cursorQuery(cursor);
+  return getJson(
+    `/api/showcase/explore?sort=${encodeURIComponent(sort)}${tail ? `&${tail}` : ''}`,
+    projectsPageSchema,
+    undefined,
+    signal,
+  );
+}
+
+export function toggleProjectLike(projectId: string): Promise<{ liked: boolean; likeCount: number }> {
+  return postJson(
+    '/api/showcase/like',
+    { projectId },
+    z.object({ liked: z.boolean(), likeCount: z.number() }),
+    'Could not update like.',
+  );
+}
+
+export function toggleFollowUser(username: string): Promise<{ following: boolean; followers: number }> {
+  return postJson(
+    '/api/showcase/follow',
+    { username },
+    z.object({ following: z.boolean(), followers: z.number() }),
+    'Could not update follow.',
   );
 }
 

@@ -7,6 +7,7 @@ import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { getAuthSession } from '~/lib/.server/auth';
 import { ensureManagedUserSpace } from '~/lib/.server/hosting';
+import { captureProjectCover, coverUrlFor, uploadProjectCover } from '~/lib/.server/showcase/cover-media';
 import {
   findAccessibleProject,
   findReadableProject,
@@ -16,6 +17,7 @@ import {
   listMainChanges,
   requireManagedProject,
   setProjectDescription,
+  setProjectPinned,
   type Project,
   type ProjectScope,
 } from '~/lib/cloudflare/data/org-projects.server';
@@ -51,7 +53,21 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
     return Response.json(
       {
         projects: projects.map(
-          ({ id, name, description, repo, role, importSource, siteUrl, siteFrameable, createdAt, ...rest }) => {
+          ({
+            id,
+            name,
+            description,
+            repo,
+            role,
+            importSource,
+            siteUrl,
+            siteFrameable,
+            coverKey,
+            pinned,
+            likeCount,
+            createdAt,
+            ...rest
+          }) => {
             const deployment = deployments.get(id);
             const change = changes.get(id);
             return {
@@ -70,6 +86,9 @@ export function listMyProjectsAction({ request, env }: { request: Request; env: 
               createdAt: new Date(createdAt).toISOString(),
               siteUrl,
               siteFrameable,
+              coverUrl: coverUrlFor(coverKey),
+              pinned,
+              likeCount,
               openThreadCount: openThreads[id] ?? 0,
               lastChange: change ? { by: change.by, at: new Date(change.at).toISOString() } : null,
               deployment: deployment
@@ -182,6 +201,8 @@ export const PROJECT_BRANCHES_ROUTE = '/api/projects/:projectId/branches';
 export const PROJECT_BRANCH_DELETE_ROUTE = '/api/projects/:projectId/branches/delete';
 export const PROJECT_COMMIT_DIFF_ROUTE = '/api/projects/:projectId/commit-diff';
 export const PROJECT_DESCRIPTION_ROUTE = '/api/projects/:projectId/description';
+export const PROJECT_COVER_ROUTE = '/api/projects/:projectId/cover';
+export const PROJECT_PIN_ROUTE = '/api/projects/:projectId/pin';
 export const PROJECT_ARCHIVE_ROUTE = '/api/projects/:projectId/archive';
 export const PROJECT_DEPLOYMENTS_ROUTE = '/api/projects/:projectId/deployments';
 export const PROJECT_DEPLOY_LOG_ROUTE = '/api/projects/:projectId/deploy-log';
@@ -661,6 +682,87 @@ async function createdProjectResponse(answer: Response, db: D1Database, userId: 
   );
 }
 
+const coverCaptureSchema = z.strictObject({ mode: z.literal('capture') });
+const pinSchema = z.strictObject({ pinned: z.boolean() });
+
+/**
+ * `POST /api/projects/<id>/cover`: refreshes the project's live screenshot (JSON `{ mode: 'capture' }`)
+ * or uploads a custom cover image (`image/png`, `image/jpeg`, `image/webp`, up to 4 MB).
+ */
+export function setProjectCoverAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
+    let project: Project;
+    try {
+      project = await requireManagedProject(env.DB, session.user.id, projectId);
+    } catch {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
+    if (contentType.includes('application/json')) {
+      const body = await readJsonRequest(request, coverCaptureSchema, 'Choose how to update the cover.');
+      if ('response' in body) {
+        return body.response;
+      }
+      if (!project.siteUrl) {
+        return Response.json(
+          { error: 'Ship this project live first, or upload a custom cover image.' },
+          { status: 400, headers: NO_STORE },
+        );
+      }
+      const coverUrl = await captureProjectCover(env, { projectId: project.id, siteUrl: project.siteUrl });
+      if (!coverUrl) {
+        return Response.json(
+          { error: 'Could not capture a live screenshot right now. Try again or upload a custom image.' },
+          { status: 502, headers: NO_STORE },
+        );
+      }
+      return Response.json({ coverUrl }, { headers: NO_STORE });
+    }
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const uploaded = await uploadProjectCover(env, { projectId: project.id, bytes });
+    if ('error' in uploaded) {
+      return Response.json({ error: uploaded.error }, { status: uploaded.status, headers: NO_STORE });
+    }
+    return Response.json({ coverUrl: uploaded.coverUrl }, { headers: NO_STORE });
+  });
+}
+
+/** `POST /api/projects/<id>/pin`: pins or unpins a project to the top of its creator's profile. */
+export function setProjectPinAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
+    const body = await readJsonRequest(request, pinSchema, 'Choose whether to pin this project.');
+    if ('response' in body) {
+      return body.response;
+    }
+    try {
+      await requireManagedProject(env.DB, session.user.id, projectId);
+    } catch {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    await setProjectPinned(env.DB, projectId, body.data.pinned);
+    return Response.json({ pinned: body.data.pinned }, { headers: NO_STORE });
+  });
+}
+
+type EdgeCache = {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+};
+
+function defaultEdgeCache(): EdgeCache | null {
+  if (!('caches' in globalThis)) {
+    return null;
+  }
+  const storage = globalThis.caches;
+  if (!('default' in storage)) {
+    return null;
+  }
+  // SAFETY: Cloudflare Workers extends `globalThis.caches` with a `default` Cache matching `EdgeCache`.
+  return storage.default as EdgeCache;
+}
+
 async function forwardReadableProjectGet(
   request: Request,
   env: Env,
@@ -679,6 +781,14 @@ async function forwardReadableProjectGet(
   const project = await findReadableProject(env.DB, { id: projectId }, session?.user.id ?? '');
   if (!project) {
     return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+  }
+  const edgeCache = defaultEdgeCache();
+  const cacheKey = project.visibility === 'public' && edgeCache ? new Request(url.toString(), { method: 'GET' }) : null;
+  if (cacheKey && edgeCache) {
+    const cached = await edgeCache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      return cached;
+    }
   }
   const runtime = await readerRuntime(request, env, userId, {
     id: project.id,
@@ -699,13 +809,18 @@ async function forwardReadableProjectGet(
   const answer = await fetch(target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
   });
-  return new Response(answer.body, {
-    status: answer.status,
-    headers: {
-      'Content-Type': answer.headers.get('content-type') ?? 'application/json',
-      ...NO_STORE,
-    },
+  const responseHeaders = new Headers({
+    'Content-Type': answer.headers.get('content-type') ?? 'application/json',
+    'Cache-Control': cacheKey && answer.ok ? 'public, max-age=60, s-maxage=60' : NO_STORE['Cache-Control'],
   });
+  const response = new Response(answer.body, {
+    status: answer.status,
+    headers: responseHeaders,
+  });
+  if (cacheKey && edgeCache && answer.ok) {
+    await edgeCache.put(cacheKey, response.clone()).catch(() => undefined);
+  }
+  return response;
 }
 
 /** What became of main's recent commits: the project's publishes. Best effort: none when they can't be read. */

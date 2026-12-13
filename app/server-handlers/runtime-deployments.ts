@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
 import { getHostingProvider, isPlatformHostingAccount, readPlatformHostingConfig } from '~/lib/.server/hosting';
+import { captureProjectCover } from '~/lib/.server/showcase/cover-media';
 import { isCloudChefWorkerName } from '~/lib/.server/cloudflare/project-build-plan';
 import { publishesAsCollaborator, recordProductionPublish } from '~/lib/cloudflare/data/org-projects.server';
 import {
@@ -185,7 +186,11 @@ export async function runtimeDeploymentRetryAction(args: { request: Request; env
  * `runtime-projects/deployments/report`: a step of a claimed deployment, or how it ended. A production deploy that
  * succeeded is the project's live site from then on, and the Worker it went to is the one it deploys as.
  */
-export async function runtimeDeploymentReportAction(args: { request: Request; env: Env }): Promise<Response> {
+export async function runtimeDeploymentReportAction(args: {
+  request: Request;
+  env: Env;
+  ctx?: ExecutionContext;
+}): Promise<Response> {
   const opened = await openDeployableProject(args, reportSchema);
   if (opened instanceof Response) {
     return opened;
@@ -261,6 +266,14 @@ export async function runtimeDeploymentReportAction(args: { request: Request; en
           '[Publish] Unable to update project record',
           error instanceof Error ? error.message : 'not an Error',
         );
+      }
+      if (publish.siteUrl) {
+        const capture = captureProjectCover(args.env, { projectId: publish.projectId, siteUrl: publish.siteUrl }).catch(
+          () => null,
+        );
+        if (args.ctx) {
+          args.ctx.waitUntil(capture);
+        }
       }
     }
   }

@@ -33,6 +33,8 @@ export const Route = createFileRoute('/$username/$slug')({
       title: `${loaderData.owner.username}/${loaderData.name} | CloudChef`,
       description: loaderData.description || `${loaderData.name} by ${loaderData.owner.name} on CloudChef.`,
       path,
+      imagePath: loaderData.coverUrl,
+      imageAlt: `${loaderData.name} by @${loaderData.owner.username} on CloudChef`,
     });
   },
   component: ProjectRoute,

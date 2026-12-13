@@ -2,8 +2,10 @@ import { createClientOnlyFn } from '@tanstack/react-start';
 import { ClientOnly } from '@tanstack/react-router';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { Loading } from '~/components/Loading';
+import type { PublicProjectView } from '~/lib/showcase';
 
 type EmptyProps = Record<string, never>;
+type HomepageProps = { featuredProjects?: PublicProjectView[] };
 
 /** A client-only component, showing `fallback` on the server and while its code loads. */
 function createClientComponent<TProps extends object>(getComponent: () => ComponentType<TProps>, fallback: ReactNode) {
@@ -43,7 +45,7 @@ const getClientSettingsContent = createClientOnlyFn(() => LazySettingsContent);
 const getClientNotifications = createClientOnlyFn(() => LazyNotifications);
 const getClientReports = createClientOnlyFn(() => LazyReports);
 
-export const ClientHomepage = createClientComponent<EmptyProps>(getClientHomepage, <HomepageLoadingFallback />);
+export const ClientHomepage = createClientComponent<HomepageProps>(getClientHomepage, <HomepageLoadingFallback />);
 
 export const ClientSettingsContent = createClientComponent<EmptyProps>(
   getClientSettingsContent,

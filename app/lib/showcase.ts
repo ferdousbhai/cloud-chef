@@ -10,6 +10,8 @@ export type PublicPerson = {
   image: string | null;
   bio: string | null;
   projects: number;
+  followers?: number;
+  following?: number;
 };
 
 /** Who owns a project, wrote a comment, or triggered a notification. */
@@ -29,6 +31,12 @@ export type PublicProjectView = {
   /** The live site's address when shipped, or null for code-only / unshipped projects. */
   siteUrl: string | null;
   siteFrameable?: boolean | null;
+  /** Visual cover screenshot or custom image served from CloudChef media storage. */
+  coverUrl?: string | null;
+  /** Whether the project is pinned to the top of its creator's profile. */
+  pinned?: boolean;
+  /** Total public hearts on this project. */
+  likeCount?: number;
   owner: { username: string; name: string; image: string | null };
   /** Most recent activity (publish or creation time), in Unix ms. */
   updatedAt: number;
@@ -38,8 +46,11 @@ export type PublicProjectView = {
   remixedFrom: { title: string; path: string; username: string } | null;
 };
 
-/** Where the next page of a person's public projects starts. */
-export type ShowcaseCursor = { updatedAt: number; id: string };
+/** Sort mode for the `/explore` live app gallery. */
+export type ExploreSort = 'latest' | 'popular' | 'following';
+
+/** Where the next page of a person's or gallery's public projects starts. */
+export type ShowcaseCursor = { updatedAt: number; id: string; score?: number };
 
 export type PostComment = {
   id: string;

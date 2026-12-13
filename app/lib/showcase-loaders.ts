@@ -1,6 +1,11 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
-import { findPersonPage, findProjectByAddress } from '~/lib/cloudflare/data/posts.server';
+import {
+  findPersonPage,
+  findProjectByAddress,
+  listExploreProjects,
+  listFeaturedProjects,
+} from '~/lib/cloudflare/data/posts.server';
 import type { PublicPerson, PublicProjectView, ShowcaseCursor } from '~/lib/showcase';
 
 /**
@@ -47,3 +52,28 @@ export const loadProjectPage = createServerFn({ method: 'GET' })
     }
     return findProjectByAddress(db, data.owner, data.slug);
   });
+
+export type ExplorePageData = {
+  projects: PublicProjectView[];
+  next: ShowcaseCursor | null;
+};
+
+/** `/explore`: initial page of public live projects for SSR. */
+export const loadExplorePage = createServerFn({ method: 'GET' }).handler(async (): Promise<ExplorePageData> => {
+  const db = database();
+  if (!db) {
+    return { projects: [], next: null };
+  }
+  return listExploreProjects(db, { sort: 'latest', viewerId: null });
+});
+
+/** `/`: highlighted public live projects for the signed-out visual showcase strip. */
+export const loadFeaturedProjects = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<PublicProjectView[]> => {
+    const db = database();
+    if (!db) {
+      return [];
+    }
+    return listFeaturedProjects(db, 6);
+  },
+);

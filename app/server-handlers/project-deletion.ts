@@ -9,6 +9,7 @@ import {
 } from '~/lib/.server/cloudflare/project-deletion';
 import { CloudflareAccountApiError, UserCloudflareAccountApi } from '~/lib/.server/cloudflare/user-account-api';
 import { readPlatformHostingConfig } from '~/lib/.server/hosting';
+import { deleteProjectCoverBestEffort } from '~/lib/.server/showcase/cover-media';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { deleteProjectRecord, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
@@ -133,6 +134,7 @@ export async function deleteManagedProject(args: {
       );
     }
     await deleteProjectRecord(args.env.DB, project.id);
+    await deleteProjectCoverBestEffort(args.env, project.coverKey);
     return Response.json({ deleted: result.deleted, name: project.name }, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof CloudflareAccountApiError) {

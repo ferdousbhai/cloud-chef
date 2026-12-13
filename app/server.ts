@@ -124,11 +124,13 @@ import {
   PROJECT_BRANCHES_ROUTE,
   PROJECT_COMMIT_DIFF_ROUTE,
   PROJECT_COMMITS_ROUTE,
+  PROJECT_COVER_ROUTE,
   PROJECT_DEPLOY_LOG_ROUTE,
   PROJECT_DEPLOY_RETRY_ROUTE,
   PROJECT_DEPLOYMENTS_ROUTE,
   PROJECT_DESCRIPTION_ROUTE,
   PROJECT_MAIN_CHANGES_ROUTE,
+  PROJECT_PIN_ROUTE,
   PROJECT_RESTORE_ROUTE,
   PROJECT_TREE_ROUTE,
   projectArchiveAction,
@@ -143,7 +145,9 @@ import {
   projectRestoreAction,
   projectRoute,
   projectTreeAction,
+  setProjectCoverAction,
   setProjectDescriptionAction,
+  setProjectPinAction,
   uploadProjectAction,
 } from './server-handlers/projects';
 import { deleteAccountAction } from './server-handlers/account-deletion';
@@ -157,6 +161,11 @@ import * as showcase from './server-handlers/showcase';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
 import { sweepAccountRuntimesBestEffort } from './lib/.server/cloudflare/account-runtime-sweep';
+import {
+  backfillMissingCoversBestEffort,
+  isCoverMediaPath,
+  serveProjectCover,
+} from './lib/.server/showcase/cover-media';
 import { CSP_NONCE_REQUEST_HEADER } from './lib/csp-nonce';
 import { sha256Hex } from './lib/hex-digest';
 
@@ -210,7 +219,7 @@ function withApplicationSecurityHeaders(response: Response, pathname: string, no
   });
 }
 
-type RouteHandler = (args: { request: Request; env: Env }) => Response | Promise<Response>;
+type RouteHandler = (args: { request: Request; env: Env; ctx?: ExecutionContext }) => Response | Promise<Response>;
 
 /** Each exact path's one method and its handler. */
 const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
@@ -231,6 +240,8 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [PROJECT_BRANCH_DELETE_ROUTE]: ['POST', projectDeleteBranchAction],
     [PROJECT_COMMIT_DIFF_ROUTE]: ['GET', projectCommitDiffAction],
     [PROJECT_DESCRIPTION_ROUTE]: ['POST', setProjectDescriptionAction],
+    [PROJECT_COVER_ROUTE]: ['POST', setProjectCoverAction],
+    [PROJECT_PIN_ROUTE]: ['POST', setProjectPinAction],
     [PROJECT_ARCHIVE_ROUTE]: ['GET', projectArchiveAction],
     [PROJECT_DEPLOYMENTS_ROUTE]: ['GET', projectDeploymentsAction],
     [PROJECT_DEPLOY_LOG_ROUTE]: ['GET', projectDeployLogAction],
@@ -321,6 +332,9 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/settings/command-line-tokens/create': ['POST', createCommandLineTokenAction],
     '/api/settings/command-line-tokens/revoke': ['POST', revokeCommandLineTokenAction],
     '/api/showcase/viewer': ['GET', showcase.viewerAction],
+    '/api/showcase/explore': ['GET', showcase.exploreProjectsAction],
+    '/api/showcase/like': ['POST', showcase.toggleLikeAction],
+    '/api/showcase/follow': ['POST', showcase.toggleFollowAction],
     '/api/showcase/person': ['GET', showcase.personPageAction],
     '/api/showcase/threads': ['GET', showcase.threadsAction],
     '/api/showcase/post': ['GET', showcase.postByAddressAction],
@@ -345,7 +359,7 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
 );
 
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext) {
     const url = new URL(request.url);
     const servedHostname = url.hostname === PRODUCTION_HOSTNAME || url.hostname === `www.${PRODUCTION_HOSTNAME}`;
     if (servedHostname && (url.protocol !== 'https:' || url.hostname !== PRODUCTION_HOSTNAME)) {
@@ -356,7 +370,7 @@ export default {
     const pathname = url.pathname;
     const nonce = crypto.randomUUID();
     return withApplicationSecurityHeaders(
-      await routeApplicationRequest(request, env, nonce, pathname),
+      await routeApplicationRequest(request, env, nonce, pathname, ctx),
       pathname,
       nonce,
     );
@@ -367,6 +381,7 @@ export default {
         pruneCloudflareAuthDataBestEffort(env.DB),
         sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
         retireEmptySpacesBestEffort(env),
+        backfillMissingCoversBestEffort(env),
       ]),
     );
   },
@@ -388,7 +403,17 @@ async function runtimeRateLimited(request: Request, env: Env): Promise<boolean> 
   return !success;
 }
 
-async function routeApplicationRequest(request: Request, env: Env, nonce: string, pathname: string): Promise<Response> {
+async function routeApplicationRequest(
+  request: Request,
+  env: Env,
+  nonce: string,
+  pathname: string,
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  // Visual cover images served straight from R2 with immutable edge caching for public apps.
+  if (isCoverMediaPath(pathname)) {
+    return serveProjectCover(request, env);
+  }
   // git from a person's own computer: its paths name the project, and every request is limited per token.
   if (isCommandLineGitPath(pathname)) {
     return (await runtimeRateLimited(request, env))
@@ -408,7 +433,7 @@ async function routeApplicationRequest(request: Request, env: Env, nonce: string
             { error: 'Too many requests from this account runtime. Try again shortly.' },
             { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } },
           )
-        : await routeHandler({ request, env });
+        : await routeHandler({ request, env, ctx });
     } catch (error) {
       // A route that threw, such as on a passing D1 or GitHub failure, is answered here so the
       // error still gets the security headers rather than Cloudflare's own error page. No route

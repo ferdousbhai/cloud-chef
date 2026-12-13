@@ -106,6 +106,7 @@ const migrationPolicies = [
       '0086_drop_legacy_workspace_tables.sql': '05189f26c6b94c30f5134142b57c674bb1007f5462c66de0017f7dc9626f3803',
       '0087_code_first_projects.sql': 'b3e77b7f1ea50ae69127a64953d07132a81b4739af4557efd1e056eb97495b04',
       '0088_managed_platform.sql': '7db59e4507a8d873b7dd5d1ccb2e29543d6045d834e6720fa67fe5ebf73d2a8c',
+      '0089_visual_showcase.sql': '3ebf2e1b682c20b1f2d842930780499192a5451294a7f4f4f413c91cd7c926c0',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this

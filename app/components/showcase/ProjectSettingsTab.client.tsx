@@ -1,16 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   CheckIcon,
   CopyIcon,
+  DrawingPinFilledIcon,
   ExternalLinkIcon,
   GlobeIcon,
+  ImageIcon,
   LockClosedIcon,
   PersonIcon,
+  ReloadIcon,
   TrashIcon,
 } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { Spinner } from '@ui/Spinner';
 import { TextInput } from '@ui/TextInput';
+import { ProjectPreviewTile } from '~/components/showcase/ProjectPreview';
 import { fixSecretLeakPrompt } from '~/lib/ai-prompts';
 import {
   deleteProject,
@@ -23,12 +27,15 @@ import {
 import type { SecretFinding } from '~/lib/safety';
 import {
   addProjectDomain,
+  captureProjectCover,
   deleteProjectDomain,
   deleteProjectSecret,
   loadProjectDomains,
   loadProjectSecrets,
   setProjectDescription,
+  setProjectPinned,
   setProjectSecret,
+  uploadProjectCoverImage,
   type ProjectDomainsResponse,
   type ProjectSecretsResponse,
 } from '~/lib/cloudflare/projects.client';
@@ -55,8 +62,14 @@ export function ProjectSettingsTab({
   description = null,
   owner,
   slug,
+  siteUrl = null,
+  siteFrameable = null,
+  coverUrl = null,
+  pinned = false,
   isPublic,
   onDescriptionChanged,
+  onCoverChanged,
+  onPinnedChanged,
   onVisibilityChanged,
 }: {
   projectId: string;
@@ -64,13 +77,23 @@ export function ProjectSettingsTab({
   description?: string | null;
   owner: string;
   slug: string;
+  siteUrl?: string | null;
+  siteFrameable?: boolean | null;
+  coverUrl?: string | null;
+  pinned?: boolean;
   isPublic: boolean;
   onDescriptionChanged?: (next: string | null) => void;
+  onCoverChanged?: (next: string | null) => void;
+  onPinnedChanged?: (next: boolean) => void;
   onVisibilityChanged: (next: ProjectVisibility) => void;
 }) {
   const [nextDescription, setNextDescription] = useState(description ?? '');
   const [savingDescription, setSavingDescription] = useState(false);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
+  const [capturingCover, setCapturingCover] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const [nextSlug, setNextSlug] = useState(slug);
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -93,6 +116,56 @@ export function ProjectSettingsTab({
       setDescriptionError(messageOf(cause, 'The description could not be saved.'));
     } finally {
       setSavingDescription(false);
+    }
+  };
+
+  const refreshLiveCover = async () => {
+    if (!siteUrl || capturingCover) {
+      return;
+    }
+    setCapturingCover(true);
+    try {
+      const nextUrl = await captureProjectCover(projectId);
+      onCoverChanged?.(nextUrl);
+      lazyToast.success('Cover screenshot updated.');
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'Could not capture a live screenshot right now.'));
+    } finally {
+      setCapturingCover(false);
+    }
+  };
+
+  const handleCoverFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    setUploadingCover(true);
+    try {
+      const nextUrl = await uploadProjectCoverImage(projectId, file);
+      onCoverChanged?.(nextUrl);
+      lazyToast.success('Cover image uploaded.');
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'Could not upload that cover image.'));
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const togglePin = async () => {
+    if (pinBusy) {
+      return;
+    }
+    setPinBusy(true);
+    try {
+      const saved = await setProjectPinned(projectId, !pinned);
+      onPinnedChanged?.(saved);
+      lazyToast.success(saved ? 'Pinned to top of your profile.' : 'Unpinned from profile.');
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'Could not update pin status.'));
+    } finally {
+      setPinBusy(false);
     }
   };
 
@@ -190,6 +263,69 @@ export function ProjectSettingsTab({
             </Button>
           </div>
         </form>
+      </section>
+
+      <section className="showcase-card grid gap-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-content-primary">Visual cover &amp; profile pin</h2>
+          <Button
+            size="xs"
+            variant={pinned ? 'primary' : 'neutral'}
+            icon={<DrawingPinFilledIcon />}
+            loading={pinBusy}
+            onClick={() => void togglePin()}
+          >
+            {pinned ? 'Pinned' : 'Pin to profile'}
+          </Button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[220px_1fr] sm:items-center">
+          <div className="overflow-hidden rounded-xl border border-bolt-elements-borderColor">
+            <ProjectPreviewTile
+              name={projectName}
+              seed={projectRef}
+              siteUrl={siteUrl}
+              siteFrameable={siteFrameable}
+              coverUrl={coverUrl}
+              pinned={pinned}
+            />
+          </div>
+          <div className="grid gap-2.5">
+            <p className="text-xs leading-relaxed text-content-secondary">
+              Captured when you ship live, or upload a PNG, JPEG, or WebP.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {siteUrl ? (
+                <Button
+                  size="xs"
+                  variant="neutral"
+                  icon={<ReloadIcon />}
+                  loading={capturingCover}
+                  disabled={uploadingCover}
+                  onClick={() => void refreshLiveCover()}
+                >
+                  Refresh screenshot
+                </Button>
+              ) : null}
+              <Button
+                size="xs"
+                variant="neutral"
+                icon={<ImageIcon />}
+                loading={uploadingCover}
+                disabled={capturingCover}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                Upload image
+              </Button>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(event) => void handleCoverFile(event)}
+              />
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="showcase-card grid gap-3 p-5">

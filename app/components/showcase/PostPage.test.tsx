@@ -44,6 +44,7 @@ describe('visual project page', () => {
     expect(markup).toContain('Mobile');
     expect(markup).toContain('Remix');
     expect(markup).toContain('Open with AI');
+    expect(markup).toContain('Like');
     expect(markup).toContain('Share');
     expect(markup).toContain('Remixed from');
     expect(markup).not.toContain('/explore');
@@ -97,11 +98,22 @@ describe('visual project page', () => {
     expect(markup).not.toContain('>Settings<');
   });
 
-  it('skips the empty Preview tab and defaults to Code when a live site blocks inline framing', async () => {
-    const markup = await renderInRouter(<PostPage project={{ ...SAMPLE_PROJECT, siteFrameable: false }} />);
+  it('leads with the visual Preview hero and Launch live app CTA when a live site blocks inline framing', async () => {
+    const markup = await renderInRouter(
+      <PostPage
+        project={{
+          ...SAMPLE_PROJECT,
+          siteFrameable: false,
+          coverUrl: '/media/covers/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp',
+        }}
+      />,
+    );
     expect(markup).toContain('Open live');
-    expect(markup).toContain('Code');
-    expect(markup).not.toContain('>Preview<');
+    expect(markup).toContain('>Preview<');
+    expect(markup).toContain('Launch live app');
+    expect(markup).toContain(
+      '/media/covers/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp',
+    );
     expect(markup).not.toContain('<iframe');
   });
 });

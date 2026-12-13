@@ -46,6 +46,12 @@ const teamProjectsSchema = z.object({
       /** The live site's address, once shipped. */
       siteUrl: z.nullish(z.url({ protocol: /^https$/ })),
       siteFrameable: z.nullish(z.boolean()),
+      /** Visual cover screenshot or custom upload served from CloudChef media storage. */
+      coverUrl: z.nullish(z.string()),
+      /** Whether the project is pinned to the top of its creator's profile. */
+      pinned: z.catch(z.optional(z.boolean()), undefined),
+      /** Total public hearts on this project. */
+      likeCount: z.catch(z.optional(z.number()), undefined),
       /** Open comment threads on this project. */
       openThreadCount: z.catch(z.optional(z.number()), undefined),
       /** When it was added to CloudChef. */

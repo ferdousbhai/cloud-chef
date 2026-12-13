@@ -37,6 +37,8 @@ export function ProjectCard({
   updatedBy = null,
   siteUrl,
   siteFrameable = null,
+  coverUrl = null,
+  pinned = false,
   subtitle,
   isPublic = false,
   badge,
@@ -55,6 +57,8 @@ export function ProjectCard({
   updatedBy?: string | null;
   siteUrl: string | null;
   siteFrameable?: boolean | null;
+  coverUrl?: string | null;
+  pinned?: boolean;
   subtitle?: string | null;
   isPublic?: boolean;
   badge?: string;
@@ -75,6 +79,8 @@ export function ProjectCard({
         seed={subtitle ?? title}
         siteUrl={siteUrl}
         siteFrameable={siteFrameable}
+        coverUrl={coverUrl}
+        pinned={pinned}
         isPublic={isPublic}
         showPrivacyBadge
         shipping={shipping}

@@ -28,11 +28,13 @@ const controlPlaneTables = [
   'posts',
   'project_deployments',
   'project_invitations',
+  'project_likes',
   'project_main_pushes',
   'project_main_rewrites',
   'project_slug_redirects',
   'thread_followers',
   'user',
+  'user_follows',
 ];
 
 function applyControlPlaneMigrations(db: DatabaseSync): void {

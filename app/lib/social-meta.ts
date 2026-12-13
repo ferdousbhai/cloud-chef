@@ -3,6 +3,8 @@ import showcaseStyles from '~/styles/showcase.css?url';
 const CLOUDCHEF_ORIGIN = 'https://cloudchef.build';
 const SOCIAL_IMAGE_WIDTH = '1200';
 const SOCIAL_IMAGE_HEIGHT = '630';
+const COVER_IMAGE_WIDTH = '1280';
+const COVER_IMAGE_HEIGHT = '800';
 
 interface SocialPageHeadOptions {
   title: string;
@@ -10,9 +12,30 @@ interface SocialPageHeadOptions {
   path: string;
   imagePath: string;
   imageAlt: string;
+  imageWidth?: string;
+  imageHeight?: string;
 }
 
-export function createSocialPageHead({ title, description, path, imagePath, imageAlt }: SocialPageHeadOptions) {
+function imageMimeForPath(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.webp')) {
+    return 'image/webp';
+  }
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    return 'image/jpeg';
+  }
+  return 'image/png';
+}
+
+export function createSocialPageHead({
+  title,
+  description,
+  path,
+  imagePath,
+  imageAlt,
+  imageWidth = SOCIAL_IMAGE_WIDTH,
+  imageHeight = SOCIAL_IMAGE_HEIGHT,
+}: SocialPageHeadOptions) {
   const url = new URL(path, CLOUDCHEF_ORIGIN).toString();
   const image = new URL(imagePath, CLOUDCHEF_ORIGIN).toString();
 
@@ -26,9 +49,9 @@ export function createSocialPageHead({ title, description, path, imagePath, imag
       { property: 'og:site_name', content: 'CloudChef' },
       { property: 'og:url', content: url },
       { property: 'og:image', content: image },
-      { property: 'og:image:type', content: 'image/png' },
-      { property: 'og:image:width', content: SOCIAL_IMAGE_WIDTH },
-      { property: 'og:image:height', content: SOCIAL_IMAGE_HEIGHT },
+      { property: 'og:image:type', content: imageMimeForPath(imagePath) },
+      { property: 'og:image:width', content: imageWidth },
+      { property: 'og:image:height', content: imageHeight },
       { property: 'og:image:alt', content: imageAlt },
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:title', content: title },
@@ -56,23 +79,30 @@ export function createPrivatePageHead(title: string, description: string, styles
 }
 
 /**
- * A public page (a person's profile or a public project): indexable, with a link preview.
+ * A public page (a person's profile, explore gallery, or a public project): indexable, with a link preview.
  */
 export function createPublicPageHead({
   title,
   description,
   path,
+  imagePath,
+  imageAlt,
 }: {
   title: string;
   description: string;
   path: string;
+  imagePath?: string | null;
+  imageAlt?: string;
 }) {
+  const hasCustomCover = Boolean(imagePath);
   const head = createSocialPageHead({
     title,
     description,
     path,
-    imagePath: '/social-preview-home-v5.png',
-    imageAlt: 'CloudChef — build personalized projects, store code, and ship on your own Cloudflare',
+    imagePath: imagePath || '/social-preview-home-v5.png',
+    imageAlt: imageAlt || 'CloudChef — live showcase and managed hosting for apps built with AI agents',
+    imageWidth: hasCustomCover ? COVER_IMAGE_WIDTH : SOCIAL_IMAGE_WIDTH,
+    imageHeight: hasCustomCover ? COVER_IMAGE_HEIGHT : SOCIAL_IMAGE_HEIGHT,
   });
   return {
     ...head,

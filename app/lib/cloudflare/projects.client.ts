@@ -531,3 +531,52 @@ function attachmentName(disposition: string | null): string | null {
 export function openProjectPage(fullName: string | null | undefined): void {
   window.location.assign(fullName ? `/${fullName}` : '/');
 }
+
+const coverResponseSchema = z.object({ coverUrl: z.string() });
+const pinResponseSchema = z.object({ pinned: z.boolean() });
+
+/** Captures a fresh live screenshot of the project's deployed site and stores it as its cover. */
+export async function captureProjectCover(projectId: string): Promise<string> {
+  const result = await postJson(
+    projectApi(projectId, 'cover'),
+    { mode: 'capture' },
+    coverResponseSchema,
+    'Could not capture a live screenshot right now.',
+  );
+  return result.coverUrl;
+}
+
+/** Uploads a custom PNG, JPEG, or WebP image (up to 4 MB) as the project's cover. */
+export async function uploadProjectCoverImage(projectId: string, file: File): Promise<string> {
+  const response = await fetch(projectApi(projectId, 'cover'), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const failure = errorBodySchema.safeParse(payload);
+    throw new RequestError(
+      (failure.success ? failure.data.error : undefined) ?? 'Could not upload that cover image.',
+      response.status,
+      failure.success ? failure.data.code : undefined,
+    );
+  }
+  const parsed = coverResponseSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new RequestError('Could not upload that cover image.', 502);
+  }
+  return parsed.data.coverUrl;
+}
+
+/** Pins or unpins a project to the top of its creator's profile. */
+export async function setProjectPinned(projectId: string, pinned: boolean): Promise<boolean> {
+  const result = await postJson(
+    projectApi(projectId, 'pin'),
+    { pinned },
+    pinResponseSchema,
+    'Could not update pin status.',
+  );
+  return result.pinned;
+}

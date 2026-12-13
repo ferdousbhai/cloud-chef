@@ -47,6 +47,12 @@ export type Project = {
   siteUrl: string | null;
   /** Whether the live site lets CloudChef show it in a frame; null until checked. */
   siteFrameable: boolean | null;
+  /** Stored R2 key for the project's cover screenshot/image; null until captured or uploaded. */
+  coverKey: string | null;
+  /** Whether the creator pinned this project to the top of their profile. */
+  pinned: boolean;
+  /** Total hearts/likes on this project. */
+  likeCount: number;
   /** The Worker CloudChef deploys it as, once known. */
   deployWorkerName: string | null;
   /** `<author's username>/<slug>`, its address (cloudchef.build/<fullName>.git); null until its author has a username. */
@@ -184,6 +190,9 @@ type ProjectRow = {
   artifact_repo: string | null;
   site_url: string | null;
   site_frameable: number | null;
+  cover_key: string | null;
+  pinned: number;
+  like_count: number;
   deploy_worker_name: string | null;
   default_branch: string;
   created_from: ProjectCreatedFrom;
@@ -198,7 +207,8 @@ type ProjectRow = {
 const PROJECT_COLUMNS = `projects.id, projects.connection_id, projects.org_id, projects.name, projects.description,
   projects.import_repo_id,
   projects.import_repo_full_name, projects.import_branch, projects.artifact_repo,
-  projects.site_url, projects.site_frameable, projects.default_branch, projects.created_from,
+  projects.site_url, projects.site_frameable, projects.cover_key, projects.pinned, projects.like_count,
+  projects.default_branch, projects.created_from,
   projects.deploy_worker_name, projects.slug, projects.visibility, projects.copied_from,
   projects.created_by, projects.created_at,
   (SELECT username FROM "user" WHERE "user".id = projects.created_by) AS owner_username`;
@@ -926,6 +936,13 @@ export async function setProjectDescription(
     .run();
 }
 
+export async function setProjectPinned(db: D1Database, projectId: string, pinned: boolean): Promise<void> {
+  await db
+    .prepare('UPDATE org_projects SET pinned = ?2 WHERE id = ?1')
+    .bind(projectId, pinned ? 1 : 0)
+    .run();
+}
+
 function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
@@ -942,6 +959,9 @@ function toProject(row: ProjectRow): Project {
         : null,
     siteUrl: row.site_url,
     siteFrameable: row.site_frameable === null ? null : row.site_frameable === 1,
+    coverKey: row.cover_key ?? null,
+    pinned: row.pinned === 1,
+    likeCount: row.like_count ?? 0,
     deployWorkerName: row.deploy_worker_name,
     fullName: row.owner_username && row.slug ? `${row.owner_username}/${row.slug}` : null,
     visibility: row.visibility,

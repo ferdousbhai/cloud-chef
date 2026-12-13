@@ -10,6 +10,7 @@ import {
   ensureProjectThreadAnchor,
   fileReport,
   findProjectByAddress,
+  listExploreProjects,
   listNotifications,
   listOpenReports,
   listPendingCopies,
@@ -19,6 +20,8 @@ import {
   removePendingCopy,
   setBio,
   ShowcaseError,
+  toggleFollowUser,
+  toggleProjectLike,
   unpausePerson,
 } from '~/lib/cloudflare/data/posts.server';
 import {
@@ -96,14 +99,25 @@ function signedInShowcase(
 function cursorFrom(url: URL): ShowcaseCursor | null {
   const updatedAt = Number(url.searchParams.get('before'));
   const id = url.searchParams.get('beforeId');
-  return Number.isSafeInteger(updatedAt) && updatedAt > 0 && id && ID.safeParse(id).success ? { updatedAt, id } : null;
+  if (!Number.isSafeInteger(updatedAt) || updatedAt <= 0 || !id || !ID.safeParse(id).success) {
+    return null;
+  }
+  const cursor: ShowcaseCursor = { updatedAt, id };
+  const rawScore = url.searchParams.get('beforeScore');
+  if (rawScore !== null && rawScore !== '') {
+    const score = Number(rawScore);
+    if (Number.isSafeInteger(score) && score >= 0) {
+      cursor.score = score;
+    }
+  }
+  return cursor;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------------------------------------------
 
-/** `GET /api/showcase/viewer?projects=<ids>`: signed-in viewer identity, project permissions, and unread count. */
+/** `GET /api/showcase/viewer?projects=<ids>&profiles=<usernames>`: signed-in viewer identity, permissions, likes, follows, and unread count. */
 export const viewerAction: Handler = ({ request, env }) =>
   answering(async () => {
     const session = await getAuthSession(env, request);
@@ -115,9 +129,14 @@ export const viewerAction: Handler = ({ request, env }) =>
       .split(',')
       .filter((id) => ID.safeParse(id).success)
       .slice(0, 100);
+    const profileUsernames = (url.searchParams.get('profiles') ?? '')
+      .split(',')
+      .filter((name) => USERNAME.safeParse(name).success)
+      .slice(0, 20);
     const viewerState = await readShowcaseViewer(env.DB, {
       userId: session.user.id,
       projectIds,
+      profileUsernames,
     });
     return json({
       signedIn: true,
@@ -129,8 +148,52 @@ export const viewerAction: Handler = ({ request, env }) =>
       },
       managed: viewerState.managed,
       editable: viewerState.editable,
+      liked: viewerState.liked,
+      following: viewerState.following,
       unread: viewerState.unread,
     });
+  });
+
+const EXPLORE_SORT = z.enum(['latest', 'popular', 'following']);
+
+/** `GET /api/showcase/explore?sort=latest|popular|following&before=&beforeId=&beforeScore=`: live gallery feed. */
+export const exploreProjectsAction: Handler = ({ request, env }) =>
+  answering(async () => {
+    const url = new URL(request.url);
+    const parsedSort = EXPLORE_SORT.safeParse(url.searchParams.get('sort') ?? 'latest');
+    const sort = parsedSort.success ? parsedSort.data : 'latest';
+    const session = sort === 'following' ? await getAuthSession(env, request) : null;
+    return json(
+      await listExploreProjects(env.DB, {
+        sort,
+        viewerId: session?.user.id ?? null,
+        cursor: cursorFrom(url),
+      }),
+    );
+  });
+
+const likeSchema = z.strictObject({ projectId: ID });
+
+/** `POST /api/showcase/like`: toggles a heart on a public project. */
+export const toggleLikeAction: Handler = ({ request, env }) =>
+  signedInShowcase(request, env, async ({ session }) => {
+    const body = await readJsonRequest(request, likeSchema, 'Choose a project to like.');
+    if ('response' in body) {
+      return body.response;
+    }
+    return json(await toggleProjectLike(env.DB, { projectId: body.data.projectId, userId: session.user.id }));
+  });
+
+const followSchema = z.strictObject({ username: USERNAME });
+
+/** `POST /api/showcase/follow`: toggles following a public creator by username. */
+export const toggleFollowAction: Handler = ({ request, env }) =>
+  signedInShowcase(request, env, async ({ session }) => {
+    const body = await readJsonRequest(request, followSchema, 'Choose a creator to follow.');
+    if ('response' in body) {
+      return body.response;
+    }
+    return json(await toggleFollowUser(env.DB, { followerId: session.user.id, targetUsername: body.data.username }));
   });
 
 /** `GET /api/showcase/person?username=&before=&beforeId=`: the next page of a person's public projects. */

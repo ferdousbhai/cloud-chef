@@ -9,11 +9,17 @@ import {
   fileReport,
   findPerson,
   findProjectByAddress,
+  listExploreProjects,
+  listFeaturedProjects,
   listNotifications,
   listPersonProjects,
+  readShowcaseViewer,
   recordCopy,
   recordPublication,
+  toggleFollowUser,
+  toggleProjectLike,
 } from './posts.server';
+import { setProjectPinned } from './org-projects.server';
 import { listThreadsByProject, startThreadOnProject } from './post-threads.server';
 
 const COMMIT_A = 'a'.repeat(40);
@@ -271,5 +277,83 @@ describe('reports', () => {
     await decideReports(db, { postId, commentId: comment.id, operatorId: 'mira', decision: 'dismiss' });
     expect(database.prepare('SELECT status FROM post_comments').get()).toEqual({ status: 'visible' });
     expect(database.prepare('SELECT comment_count FROM posts').get()).toEqual({ comment_count: 1 });
+  });
+});
+
+describe('likes, follows, pins, and explore feeds', () => {
+  it('toggles likes on public projects, syncs like_count, and rejects private projects', async () => {
+    const { db } = seeded();
+
+    expect(await toggleProjectLike(db, { projectId: 'recipes', userId: 'ben' })).toEqual({ liked: true, likeCount: 1 });
+    expect(await toggleProjectLike(db, { projectId: 'recipes', userId: 'mira' })).toEqual({
+      liked: true,
+      likeCount: 2,
+    });
+    expect(await toggleProjectLike(db, { projectId: 'recipes', userId: 'ben' })).toEqual({
+      liked: false,
+      likeCount: 1,
+    });
+    await expect(toggleProjectLike(db, { projectId: 'diary', userId: 'ben' })).rejects.toMatchObject({ status: 404 });
+
+    const viewer = await readShowcaseViewer(db, { userId: 'mira', projectIds: ['recipes', 'cli-tool'] });
+    expect(viewer.liked).toEqual(['recipes']);
+  });
+
+  it('toggles creator follows, blocks self-follow, and populates the Following explore feed', async () => {
+    const { db } = seeded();
+
+    await expect(toggleFollowUser(db, { followerId: 'sara', targetUsername: 'sara' })).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(await toggleFollowUser(db, { followerId: 'ben', targetUsername: 'sara' })).toEqual({
+      following: true,
+      followers: 1,
+    });
+    expect((await findPerson(db, 'sara'))?.followers).toBe(1);
+
+    const viewer = await readShowcaseViewer(db, {
+      userId: 'ben',
+      projectIds: ['recipes'],
+      profileUsernames: ['sara'],
+    });
+    expect(viewer.following).toEqual(['sara']);
+
+    const followingFeed = await listExploreProjects(db, { sort: 'following', viewerId: 'ben' });
+    expect(followingFeed.projects.map((project) => project.slug)).toEqual(['cli-tool', 'recipe-box']);
+
+    const emptyFollowing = await listExploreProjects(db, { sort: 'following', viewerId: 'mira' });
+    expect(emptyFollowing.projects).toEqual([]);
+
+    expect(await toggleFollowUser(db, { followerId: 'ben', targetUsername: 'sara' })).toEqual({
+      following: false,
+      followers: 0,
+    });
+  });
+
+  it('sorts pinned projects first on profiles, ranks Popular explore by likes + remixes, and highlights live apps on featured', async () => {
+    const { database, db } = seeded();
+    await setProjectPinned(db, 'recipes', true);
+
+    const pinnedFirst = await listPersonProjects(db, 'sara');
+    expect(pinnedFirst.projects.map((project) => ({ slug: project.slug, pinned: project.pinned }))).toEqual([
+      { slug: 'recipe-box', pinned: true },
+      { slug: 'cli-tool', pinned: false },
+    ]);
+
+    await toggleProjectLike(db, { projectId: 'recipes', userId: 'ben' });
+    await toggleProjectLike(db, { projectId: 'recipes', userId: 'mira' });
+    database.exec(
+      `UPDATE org_projects SET cover_key = 'covers/recipes/11111111-1111-4111-8111-111111111111.webp' WHERE id = 'recipes'`,
+    );
+
+    const popular = await listExploreProjects(db, { sort: 'popular', viewerId: null });
+    expect(popular.projects[0]).toMatchObject({
+      slug: 'recipe-box',
+      likeCount: 2,
+      coverUrl: '/media/covers/recipes/11111111-1111-4111-8111-111111111111.webp',
+    });
+
+    const featured = await listFeaturedProjects(db, 6);
+    expect(featured[0]?.slug).toBe('recipe-box');
   });
 });

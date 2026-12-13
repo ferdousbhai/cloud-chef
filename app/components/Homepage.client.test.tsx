@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createBrowserHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
+import type { PublicProjectView } from '~/lib/showcase';
 import { Homepage } from './Homepage.client';
 
 const signedInSession: CloudflareAuthSession = {
@@ -30,7 +31,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function renderHome(session: CloudflareAuthSession | null) {
+async function renderHome(session: CloudflareAuthSession | null, featuredProjects: PublicProjectView[] = []) {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input) => {
@@ -44,7 +45,7 @@ async function renderHome(session: CloudflareAuthSession | null) {
       return Response.json({ ok: true });
     }),
   );
-  const rootRoute = createRootRoute({ component: Homepage });
+  const rootRoute = createRootRoute({ component: () => <Homepage featuredProjects={featuredProjects} /> });
   const router = createRouter({ routeTree: rootRoute, history: createBrowserHistory() });
   await router.load();
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -69,6 +70,35 @@ describe('Homepage', () => {
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
+  });
+
+  it('renders the Live on CloudChef visual showcase strip when featured projects exist', async () => {
+    const text = await renderHome(null, [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        postId: null,
+        name: 'Glossary',
+        slug: 'glossary',
+        path: '/ferdous/glossary',
+        description: 'Interactive policy glossary.',
+        isPublic: true,
+        siteUrl: 'https://glossary.example.workers.dev',
+        siteFrameable: true,
+        coverUrl: '/media/covers/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp',
+        pinned: false,
+        likeCount: 4,
+        owner: { username: 'ferdous', name: 'Ferdous', image: null },
+        updatedAt: Date.now() - 60_000,
+        commentCount: 0,
+        copyCount: 0,
+        remixedFrom: null,
+      },
+    ]);
+    expect(text).toContain('Live on CloudChef');
+    expect(text).toContain('Glossary');
+    expect(text).toContain('@ferdous');
+    expect(document.querySelector('a[href="/explore"]')).not.toBeNull();
+    expect(document.querySelector('img[src*="/media/covers/"]')).not.toBeNull();
   });
 
   it('shows first-project AI onboarding when signed in with no projects yet', async () => {

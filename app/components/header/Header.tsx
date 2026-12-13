@@ -1,4 +1,5 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
+import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
 import { Button } from '@ui/Button';
 import { authClient } from '~/lib/auth-client';
@@ -28,6 +29,17 @@ export function Header() {
           className="flex items-center gap-2 rounded-md text-content-primary no-underline hover:text-content-primary hover:no-underline"
           nameClassName="cloudchef-brand-name font-display text-lg font-bold leading-none text-content-primary"
         />
+        <nav aria-label="Primary" className="flex items-center gap-1 pl-1">
+          <Link
+            to="/explore"
+            activeProps={{
+              className: 'bg-bolt-elements-background-depth-3 text-content-primary',
+            }}
+            className="rounded-full px-3 py-1 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-bolt-elements-background-depth-3/70 hover:text-content-primary"
+          >
+            Explore
+          </Link>
+        </nav>
       </div>
       <div className="flex-1" />
       <div className="flex shrink-0 items-center gap-2">

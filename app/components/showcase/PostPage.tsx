@@ -10,6 +10,8 @@ import {
   ExternalLinkIcon,
   EyeOpenIcon,
   GearIcon,
+  HeartFilledIcon,
+  HeartIcon,
   LockClosedIcon,
   RocketIcon,
   Share2Icon,
@@ -17,6 +19,7 @@ import {
 import { Button } from '@ui/Button';
 import { Menu, MenuItem } from '@ui/Menu';
 import { Spinner } from '@ui/Spinner';
+import { openProjectInAiPrompt } from '~/lib/ai-prompts';
 import { lazyToast } from '~/lib/lazy-toast';
 import { loadProjectAtAddress } from '~/lib/showcase-api';
 import type { PublicProjectView } from '~/lib/showcase';
@@ -107,20 +110,36 @@ function ProjectPageContent({
   initialProject: PublicProjectView;
   initialPermissions?: ProjectPagePermissions;
 }) {
-  const { viewer, manages, edits } = useShowcaseViewer();
+  const { viewer, manages, edits, hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
   const [project, setProject] = useState<PublicProjectView>(initialProject);
   const [canManageFromAddress, setCanManageFromAddress] = useState(initialPermissions?.canManage === true);
   const [canEditFromAddress, setCanEditFromAddress] = useState(initialPermissions?.canEdit === true);
   const hasLiveSite = Boolean(project.siteUrl);
-  const canInlinePreview = hasLiveSite && project.siteFrameable !== false;
-  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(canInlinePreview));
+  const [tab, setTab] = useState<ProjectTab>(() => readInitialTab(hasLiveSite));
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [sharedLink, setSharedLink] = useState(false);
+  const [copiedRemixPrompt, setCopiedRemixPrompt] = useState(false);
+  const [showRemixBanner, setShowRemixBanner] = useState(
+    () => 'window' in globalThis && new URLSearchParams(window.location.search).get('remixed') === '1',
+  );
 
   const owner = project.owner.username;
   const fullName = `${owner}/${project.slug}`;
+  const liked = hasLiked(project.id);
+  const likeCount = likeCountFor(project.id, project.likeCount ?? 0);
+
+  useEffect(() => {
+    if (!showRemixBanner || !('window' in globalThis)) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('remixed')) {
+      url.searchParams.delete('remixed');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [showRemixBanner]);
 
   useEffect(() => {
     if (initialPermissions?.canManage !== undefined || !viewer?.signedIn) {
@@ -142,9 +161,9 @@ function ProjectPageContent({
 
   const canManage = manages(project.id) || canManageFromAddress;
   const canEdit = canManage || edits(project.id) || canEditFromAddress;
-  const defaultTab: ProjectTab = canInlinePreview ? 'preview' : 'code';
+  const defaultTab: ProjectTab = hasLiveSite ? 'preview' : 'code';
   const effectiveTab: ProjectTab =
-    tab === 'settings' && !canManage ? defaultTab : tab === 'preview' && !canInlinePreview ? 'code' : tab;
+    tab === 'settings' && !canManage ? defaultTab : tab === 'preview' && !hasLiveSite ? 'code' : tab;
 
   const selectTab = (next: ProjectTab) => {
     setTab(next);
@@ -245,6 +264,27 @@ function ProjectPageContent({
                 Remix
               </Button>
             ) : null}
+            {project.isPublic ? (
+              <button
+                type="button"
+                aria-pressed={liked}
+                aria-label={liked ? `Unlike ${project.name}` : `Like ${project.name}`}
+                onClick={() => toggleLike(project.id, project.likeCount ?? 0)}
+                className={classNames(
+                  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium tabular-nums transition-colors',
+                  liked
+                    ? 'border-rose-500/40 bg-rose-500/12 text-rose-500'
+                    : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-content-secondary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
+                )}
+              >
+                {liked ? (
+                  <HeartFilledIcon className="size-3.5" aria-hidden />
+                ) : (
+                  <HeartIcon className="size-3.5" aria-hidden />
+                )}
+                <span>{likeCount > 0 ? likeCount : 'Like'}</span>
+              </button>
+            ) : null}
             <Button
               size="xs"
               variant="subtle"
@@ -280,12 +320,45 @@ function ProjectPageContent({
         ) : null}
       </header>
 
+      {showRemixBanner ? (
+        <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-emerald-500/30 bg-emerald-500/8 px-4 py-3 text-xs">
+          <div className="grid gap-0.5">
+            <p className="font-semibold text-content-primary">Your remix is ready.</p>
+            <p className="text-content-secondary">
+              Copy this prompt into your local AI agent to personalize it and push live.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="primary"
+              icon={copiedRemixPrompt ? <CheckIcon /> : <CopyIcon />}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(openProjectInAiPrompt(fullName, window.location.origin))
+                  .then(() => {
+                    setCopiedRemixPrompt(true);
+                    lazyToast.success('AI prompt copied.');
+                    window.setTimeout(() => setCopiedRemixPrompt(false), 2_000);
+                  })
+                  .catch(() => lazyToast.error('Could not copy prompt.'));
+              }}
+            >
+              {copiedRemixPrompt ? 'Copied' : 'Copy AI prompt'}
+            </Button>
+            <Button size="xs" variant="subtle" onClick={() => setShowRemixBanner(false)}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <nav
         role="tablist"
         aria-label="Project sections"
         className="no-scrollbar mb-5 flex items-center gap-1 overflow-x-auto pb-1 sm:gap-1.5"
       >
-        {canInlinePreview ? (
+        {hasLiveSite ? (
           <TabPill
             active={effectiveTab === 'preview'}
             icon={<EyeOpenIcon className="size-3.5" aria-hidden />}
@@ -323,7 +396,13 @@ function ProjectPageContent({
       </nav>
 
       {effectiveTab === 'preview' && project.siteUrl ? (
-        <InteractiveLivePreview name={project.name} siteUrl={project.siteUrl} siteFrameable={project.siteFrameable} />
+        <InteractiveLivePreview
+          name={project.name}
+          seed={fullName}
+          siteUrl={project.siteUrl}
+          siteFrameable={project.siteFrameable}
+          coverUrl={project.coverUrl}
+        />
       ) : null}
 
       {effectiveTab === 'code' ? (
@@ -373,8 +452,14 @@ function ProjectPageContent({
               description={project.description}
               owner={owner}
               slug={project.slug}
+              siteUrl={project.siteUrl}
+              siteFrameable={project.siteFrameable}
+              coverUrl={project.coverUrl}
+              pinned={Boolean(project.pinned)}
               isPublic={project.isPublic}
               onDescriptionChanged={(description) => setProject((current) => ({ ...current, description }))}
+              onCoverChanged={(coverUrl) => setProject((current) => ({ ...current, coverUrl }))}
+              onPinnedChanged={(pinned) => setProject((current) => ({ ...current, pinned }))}
               onVisibilityChanged={(visibility) =>
                 setProject((current) => ({ ...current, isPublic: visibility === 'public' }))
               }

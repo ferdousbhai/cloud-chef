@@ -46,7 +46,7 @@ export function useCopyFromPost(project: { id: string; name: string; path: strin
         {/* oxlint-disable-next-line react/static-components */}
         <CopyProjectDialog
           project={{ id: project.id, name: project.name }}
-          onOpenProject={(fullName) => window.location.assign(fullName ? `/${fullName}` : '/')}
+          onOpenProject={(fullName) => window.location.assign(fullName ? `/${fullName}?remixed=1` : '/')}
           onClose={close}
         />
       </Suspense>

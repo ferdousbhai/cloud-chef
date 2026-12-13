@@ -5,12 +5,14 @@ import {
   CounterClockwiseClockIcon,
   DesktopIcon,
   DownloadIcon,
+  DrawingPinFilledIcon,
   EyeOpenIcon,
   GitHubLogoIcon,
   LockClosedIcon,
   LockOpen1Icon,
   PersonIcon,
   PlusIcon,
+  ReloadIcon,
   TrashIcon,
   UploadIcon,
 } from '~/components/ui/inline-icons';
@@ -28,7 +30,13 @@ import {
   type ProjectVisibility,
   type TeamProject,
 } from '~/lib/cloudflare/org-projects.client';
-import { downloadProjectArchive, openProjectPage, retryProjectDeploy } from '~/lib/cloudflare/projects.client';
+import {
+  captureProjectCover,
+  downloadProjectArchive,
+  openProjectPage,
+  retryProjectDeploy,
+  setProjectPinned,
+} from '~/lib/cloudflare/projects.client';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
 import { messageOf } from '~/lib/json-request';
 import { StartWithAiPrompt } from './AntigravityWalkthrough';
@@ -215,7 +223,10 @@ function OwnProjects({ action, onDialog }: { action: ReactNode; onDialog: (dialo
   const username = session?.user.username ?? null;
   const added = useConnectionProjects(onDialog);
   const [query, setQuery] = useState('');
-  const sorted = [...(added.projects ?? [])].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const sorted = [...(added.projects ?? [])].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    return pinDiff !== 0 ? pinDiff : (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+  });
   const normalizedQuery = query.trim().toLowerCase();
   const projects = normalizedQuery
     ? sorted.filter(
@@ -444,6 +455,41 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
     }
   };
 
+  const togglePin = async (project: TeamProject) => {
+    const nextPinned = !project.pinned;
+    try {
+      const saved = await setProjectPinned(project.id, nextPinned);
+      if (!mounted.current) {
+        return;
+      }
+      setProjects((current) =>
+        current ? current.map((row) => (row.id === project.id ? { ...row, pinned: saved } : row)) : current,
+      );
+      lazyToast.success(saved ? `${project.name} pinned to profile.` : `${project.name} unpinned.`);
+    } catch (error) {
+      if (mounted.current) {
+        lazyToast.error(messageOf(error, 'Could not update pin status.'));
+      }
+    }
+  };
+
+  const refreshCover = async (project: TeamProject) => {
+    try {
+      const coverUrl = await captureProjectCover(project.id);
+      if (!mounted.current) {
+        return;
+      }
+      setProjects((current) =>
+        current ? current.map((row) => (row.id === project.id ? { ...row, coverUrl } : row)) : current,
+      );
+      lazyToast.success(`Updated cover for ${project.name}.`);
+    } catch (error) {
+      if (mounted.current) {
+        lazyToast.error(messageOf(error, 'Could not capture a live screenshot right now.'));
+      }
+    }
+  };
+
   const forget = (project: TeamProject) => {
     setProjects((current) => (current ? current.filter((row) => row.id !== project.id) : current));
   };
@@ -455,6 +501,8 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
     reload,
     retry,
     changeVisibility,
+    togglePin,
+    refreshCover,
     forget,
   };
 }
@@ -554,6 +602,8 @@ function ConnectionProjectCard({
       updatedBy={project.lastChange?.by ?? null}
       siteUrl={project.siteUrl ?? null}
       siteFrameable={project.siteFrameable ?? null}
+      coverUrl={project.coverUrl ?? null}
+      pinned={Boolean(project.pinned)}
       subtitle={project.fullName}
       isPublic={project.visibility === 'public'}
       badge={badge ?? undefined}
@@ -594,6 +644,18 @@ function ConnectionProjectCard({
             <DownloadIcon />
             Download ZIP
           </MenuItem>
+          {project.canManage ? (
+            <MenuItem action={() => void connection.togglePin(project)}>
+              <DrawingPinFilledIcon />
+              {project.pinned ? 'Unpin from profile' : 'Pin to profile'}
+            </MenuItem>
+          ) : null}
+          {project.canManage && project.siteUrl ? (
+            <MenuItem action={() => void connection.refreshCover(project)}>
+              <ReloadIcon />
+              Refresh cover
+            </MenuItem>
+          ) : null}
           {project.canManage ? (
             <MenuItem action={() => onDialog({ kind: 'share', project: { id: project.id, name: project.name } })}>
               <PersonIcon />

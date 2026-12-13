@@ -142,6 +142,13 @@ class SqliteD1Statement implements D1PreparedStatement {
     return result(this.database.prepare(this.sql).all(...this.values) as T[]);
   }
 
+  async runInBatch<T>(): Promise<D1Result<T>> {
+    if (/^\s*(SELECT|WITH)\b/i.test(this.sql) || /\bRETURNING\b/i.test(this.sql)) {
+      return this.all<T>();
+    }
+    return this.run<T>();
+  }
+
   raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
   raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]>;
   async raw(): Promise<never> {
@@ -156,13 +163,15 @@ class SqliteD1Database implements D1Database {
     return new SqliteD1Statement(this.database, query);
   }
 
-  /** As D1 runs a batch: in one transaction, so a statement that fails rolls back the ones before it. */
+  /** As D1 runs a batch: in one transaction, returning rows for SELECT/RETURNING statements and changes for writes. */
   async batch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
     const results: D1Result<T>[] = [];
     this.database.exec('BEGIN');
     try {
       for (const statement of statements) {
-        results.push(await statement.run<T>());
+        results.push(
+          statement instanceof SqliteD1Statement ? await statement.runInBatch<T>() : await statement.run<T>(),
+        );
       }
     } catch (error) {
       this.database.exec('ROLLBACK');
