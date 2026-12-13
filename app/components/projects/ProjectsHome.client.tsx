@@ -105,6 +105,7 @@ export function ProjectsHome() {
 
   const reauthorize = useCloudflareReauthorizationRequired();
   const addProject = canImport ? <AddProjectMenu onDialog={setDialog} /> : null;
+  const collaboratorWithoutOwnCloudflare = session !== null && context !== null && !canImport && own === null;
 
   return (
     <div className="mx-auto mt-1 grid w-full max-w-6xl gap-10 pb-10">
@@ -123,6 +124,7 @@ export function ProjectsHome() {
         )
       ) : null}
       <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
+      {collaboratorWithoutOwnCloudflare ? <OwnProjectsFooter onConnect={() => setDialog({ kind: 'new' })} /> : null}
       {dialog?.kind === 'new' ? <ShipAppDialog initialMethod="blank" onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
         <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
@@ -831,12 +833,34 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
                     <DownloadIcon />
                     Download ZIP
                   </MenuItem>
+                  <MenuItem action={() => onDialog({ kind: 'copy', project: { id: project.id, name: project.name } })}>
+                    <CopyIcon />
+                    Remix
+                  </MenuItem>
                 </>
               }
             />
           );
         })}
       </ul>
+      {!hasContext ? <OwnProjectsFooter onConnect={() => onDialog({ kind: 'new' })} /> : null}
+    </section>
+  );
+}
+
+function OwnProjectsFooter({ onConnect }: { onConnect: () => void }) {
+  return (
+    <section
+      aria-label="Create your own projects"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/40 px-4 py-3 text-sm"
+    >
+      <p className="text-content-secondary">
+        <strong className="font-medium text-content-primary">Want to build your own projects?</strong> Connect your
+        Cloudflare account—projects shared with you stay right here.
+      </p>
+      <Button size="xs" variant="neutral" onClick={onConnect}>
+        Connect Cloudflare
+      </Button>
     </section>
   );
 }

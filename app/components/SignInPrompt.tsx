@@ -59,8 +59,12 @@ export function SignInPrompt({
     );
   }
   if (session) {
+    const hasSharedSpace = session.context !== null;
     return (
-      <PromptCard title="Where should your projects live?" showBrand={showBrand}>
+      <PromptCard
+        title={hasSharedSpace ? 'Connect your Cloudflare account' : 'Where should your projects live?'}
+        showBrand={showBrand}
+      >
         <ChooseSpace initialError={initialError} returnTo={returnTo} />
         <Suspense fallback={null}>
           <ChooseUsernamePrompt />
@@ -330,10 +334,20 @@ function ChooseSpace({ initialError = null, returnTo }: { initialError?: string 
   if (!session) {
     return null;
   }
+  const hasSharedSpace = session.context !== null;
   return (
     <div className="mt-4 grid gap-3">
       <p className="app-page-lede wrap-break-word">
-        You&apos;re signed in as <span className="break-all">{session.user.email}</span>.
+        {hasSharedSpace ? (
+          <>
+            Projects shared with <span className="break-all">{session.user.email}</span> stay right where they are.
+            Connect Cloudflare to create and ship your own projects.
+          </>
+        ) : (
+          <>
+            You&apos;re signed in as <span className="break-all">{session.user.email}</span>.
+          </>
+        )}
       </p>
       {error ? (
         <p className="text-sm text-content-error" role="alert">
@@ -354,21 +368,30 @@ function ChooseSpace({ initialError = null, returnTo }: { initialError?: string 
         title="In your own Cloudflare account"
         details={<CloudflareSteps />}
         action={
-          <Button
-            variant="primary"
-            loading={busy === 'cloudflare'}
-            onClick={() => void run('cloudflare', () => signInWithCloudflare(returnURLFor(returnTo)))}
-          >
-            Connect Cloudflare
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              loading={busy === 'cloudflare'}
+              onClick={() => void run('cloudflare', () => signInWithCloudflare(returnURLFor(returnTo)))}
+            >
+              Connect Cloudflare
+            </Button>
+            {hasSharedSpace ? (
+              <a href="/" className="text-xs font-medium text-content-secondary underline hover:text-content-primary">
+                Back to your projects
+              </a>
+            ) : null}
+          </div>
         }
       >
         Your code, builds, and shipped apps run in your account, and Cloudflare bills you for them.
       </SpaceChoice>
-      <SpaceChoice title="On someone else's project">
-        Ask the owner to share a project with <span className="break-all">{session.user.email}</span>. It runs in their
-        Cloudflare account, so you don&apos;t need one.
-      </SpaceChoice>
+      {hasSharedSpace ? null : (
+        <SpaceChoice title="On someone else's project">
+          Ask the owner to share a project with <span className="break-all">{session.user.email}</span>. It runs in
+          their Cloudflare account, so you don&apos;t need one.
+        </SpaceChoice>
+      )}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-content-tertiary">
         <CloudflareConnectLegalNotice planNote={false} />
         <button

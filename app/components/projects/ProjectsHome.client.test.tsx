@@ -305,6 +305,9 @@ describe('ProjectsHome', () => {
     expect(card('Docs').querySelector('a[aria-label="Open Docs"]')?.getAttribute('href')).toBe('/acme/docs');
     expect(card('Docs').textContent).toContain('Can view');
     expect(card('Docs').textContent).toContain('Live site');
+    // Collaborators without their own Cloudflare account see a quiet footer prompt to start their own projects.
+    expect(document.body.textContent).toContain('Want to build your own projects?');
+    expect(document.body.textContent).toContain('Connect Cloudflare');
   });
 
   it('shows an uploaded project shipping, asks again every few seconds, and stops once it is done', async () => {

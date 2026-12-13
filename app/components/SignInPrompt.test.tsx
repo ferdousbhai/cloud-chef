@@ -114,4 +114,37 @@ describe('the sign-in prompt', () => {
     expect(dialog?.querySelector('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);
     expect(dialog?.querySelector('[aria-label="Close dialog"]')).toBeNull();
   });
+
+  it('shows a focused Connect your Cloudflare account flow for collaborators who already work on shared projects', async () => {
+    const collaboratorSession: CloudflareAuthSession = {
+      session: { id: 'session-2', userId: 'user-2', expiresAt: Date.now() + 86_400_000, createdAt: Date.now() },
+      user: { id: 'user-2', name: 'Sara', email: 'sara@acme.com', image: null, username: 'sara' },
+      context: {
+        connectionId: 'conn-owner',
+        accountName: 'Owner',
+        orgId: 'org-owner',
+        orgName: "Owner's account",
+        role: 'member',
+        solo: false,
+        personal: false,
+      },
+      contexts: [
+        {
+          connectionId: 'conn-owner',
+          accountName: 'Owner',
+          orgId: 'org-owner',
+          orgName: "Owner's account",
+          role: 'member',
+          solo: false,
+          personal: false,
+        },
+      ],
+    };
+    const { text, buttons } = await renderPrompt(collaboratorSession, { title: 'Sign in to CloudChef' });
+    expect(text).toContain('Connect your Cloudflare account');
+    expect(text).toContain('Projects shared with sara@acme.com stay right where they are.');
+    expect(text).toContain('Back to your projects');
+    expect(text).not.toContain("On someone else's project");
+    expect(buttons).toContain('Connect Cloudflare');
+  });
 });

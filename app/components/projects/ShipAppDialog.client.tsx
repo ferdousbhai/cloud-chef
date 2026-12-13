@@ -72,10 +72,17 @@ export function ShipAppDialog({
       <Modal onClose={onClose} title="Create your own projects">
         <div className="grid gap-4 text-sm">
           <p className="text-content-secondary">
-            Projects shared with you stay right where they are. To create and ship projects of your own, connect a
-            Cloudflare account—your code, builds, and live apps run in your own account (Cloudflare Workers Paid starts
-            at $5/mo).
+            Projects shared with you stay right where they are. Connect your own Cloudflare account so your code,
+            builds, and shipped apps live there.
           </p>
+          <div className="grid gap-1.5 rounded-md bg-bolt-elements-background-depth-2 p-3 text-xs text-content-secondary">
+            <p className="font-semibold text-content-primary">What happens next</p>
+            <ol className="grid list-decimal gap-1 pl-4">
+              <li>Sign in to Cloudflare, or create a free account there.</li>
+              <li>Turn on Workers Paid if it isn&apos;t on yet (starts at $5/mo, billed by Cloudflare).</li>
+              <li>Approve CloudChef and return here ready to start your first project.</li>
+            </ol>
+          </div>
           {error ? (
             <p role="alert" className="text-xs text-bolt-elements-icon-error">
               {error}
