@@ -29,7 +29,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
         <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-10 pb-8 pt-6 sm:gap-12 sm:pt-12">
           <section className="mx-auto grid w-full max-w-xl justify-items-center gap-6 text-center">
             <div className="grid gap-3">
-              <p className="font-mono text-xs text-content-tertiary">claude · codex · gemini · antigravity</p>
+              <p className="font-mono text-xs text-content-tertiary">claude · codex · gemini</p>
               <h1 className="font-display text-[clamp(2.25rem,4.8vw,3.5rem)] font-medium leading-[1.06] tracking-[-0.038em] text-content-primary text-balance">
                 Use your own AI. Ship live.
               </h1>

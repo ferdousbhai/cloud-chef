@@ -7,7 +7,7 @@ const ROWS = [
   {
     topic: 'AI models',
     bundled: 'Bundled browser agent metered with platform credits',
-    ghostbuild: 'Your own Claude, Codex, Gemini, or Antigravity subscription',
+    ghostbuild: 'Your own Claude, Codex, or Gemini subscription',
   },
   {
     topic: 'Pricing',
