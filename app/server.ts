@@ -187,6 +187,8 @@ import {
   serveProjectCover,
 } from './lib/.server/showcase/cover-media';
 import { CSP_NONCE_REQUEST_HEADER } from './lib/csp-nonce';
+import { encodeGoogleAdsConfig, type GoogleAdsPublicConfig } from './lib/google-ads';
+import { readGoogleAdsConfig } from './lib/.server/google-ads';
 import { sha256Hex } from './lib/hex-digest';
 
 const APPLICATION_CSP_BASELINE = "base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'";
@@ -212,7 +214,11 @@ function shouldBypassLegacyHostRedirect(pathname: string): boolean {
   );
 }
 
-function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
+const GOOGLE_ADS_CONNECT_SOURCES =
+  'https://www.google-analytics.com https://analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://pagead2.googlesyndication.com';
+
+function applyContentSecurityPolicy(headers: Headers, nonce?: string, googleAdsEnabled = false) {
+  const connectSrc = googleAdsEnabled ? `connect-src 'self' ${GOOGLE_ADS_CONNECT_SOURCES}` : "connect-src 'self'";
   const applicationPolicy = nonce
     ? [
         "default-src 'self'",
@@ -221,7 +227,7 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob:",
         "font-src 'self' data:",
-        "connect-src 'self'",
+        connectSrc,
         'frame-src https:',
         "worker-src 'self' blob:",
         "manifest-src 'self'",
@@ -231,10 +237,34 @@ function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
   headers.set('Content-Security-Policy', applicationPolicy);
 }
 
-function withApplicationSecurityHeaders(response: Response, pathname: string, nonce?: string) {
+function googleAdsHeadMarkup(config: GoogleAdsPublicConfig, nonce: string): string {
+  const initLines = [
+    'window.dataLayer=window.dataLayer||[];',
+    'function gtag(){window.dataLayer.push(arguments);}',
+    'window.gtag=gtag;',
+    "gtag('js',new Date());",
+    `gtag('config',${JSON.stringify(config.id)});`,
+  ];
+  if (config.signupLabel) {
+    const sendTo = JSON.stringify(`${config.id}/${config.signupLabel}`);
+    initLines.push(
+      `(function(){try{var u=new URL(window.location.href);if(u.searchParams.get("welcome")==="1"){if(window.sessionStorage.getItem("ghostbuild:ads-signup-sent")!=="1"){window.sessionStorage.setItem("ghostbuild:ads-signup-sent","1");gtag("event","conversion",{send_to:${sendTo}});}u.searchParams.delete("welcome");window.history.replaceState(window.history.state,"",u.pathname+u.search+u.hash);}}catch(e){}})();`,
+    );
+  }
+  const encodedMeta = encodeGoogleAdsConfig(config);
+  const tagUrl = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(config.id)}`;
+  return `<meta name="ghostbuild-ads" content="${encodedMeta}"><script async nonce="${nonce}" src="${tagUrl}"></script><script nonce="${nonce}">${initLines.join('')}</script>`;
+}
+
+function withApplicationSecurityHeaders(
+  response: Response,
+  pathname: string,
+  nonce?: string,
+  googleAds: GoogleAdsPublicConfig | null = null,
+) {
   const headers = new Headers(response.headers);
   const isHtml = headers.get('Content-Type')?.toLowerCase().includes('text/html') ?? false;
-  applyContentSecurityPolicy(headers, isHtml ? nonce : undefined);
+  applyContentSecurityPolicy(headers, isHtml ? nonce : undefined, googleAds !== null);
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE_SECONDS}`);
   headers.set('X-Content-Type-Options', 'nosniff');
@@ -251,11 +281,22 @@ function withApplicationSecurityHeaders(response: Response, pathname: string, no
     headers.set('Cache-Control', 'no-store');
   }
 
-  return new Response(response.body, {
+  const wrapped = new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
+  if (isHtml && nonce && googleAds && 'HTMLRewriter' in globalThis) {
+    const markup = googleAdsHeadMarkup(googleAds, nonce);
+    return new HTMLRewriter()
+      .on('head', {
+        element(el) {
+          el.append(markup, { html: true });
+        },
+      })
+      .transform(wrapped);
+  }
+  return wrapped;
 }
 
 type RouteHandler = (args: { request: Request; env: Env; ctx?: ExecutionContext }) => Response | Promise<Response>;
@@ -428,10 +469,12 @@ export default {
     }
     const pathname = url.pathname;
     const nonce = crypto.randomUUID();
+    const googleAds = readGoogleAdsConfig(env);
     return withApplicationSecurityHeaders(
       await routeApplicationRequest(request, env, nonce, pathname, ctx),
       pathname,
       nonce,
+      googleAds,
     );
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {

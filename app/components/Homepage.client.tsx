@@ -33,14 +33,26 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-12 py-10 sm:py-16">
           <div className="mx-auto grid w-full max-w-xl gap-7">
             <div className="grid justify-items-center gap-3 text-center">
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400">
+                Bring your own AI — Claude, Codex, Gemini
+              </span>
               <h1 className="max-w-lg font-display text-4xl font-bold tracking-tight text-content-primary text-balance sm:text-5xl">
                 Your space for code &amp; live apps.
               </h1>
               <p className="max-w-md text-base leading-relaxed text-content-secondary text-pretty">
-                Build locally with your AI agent. Push once to go live. Share everything from your profile.
+                The Lovable &amp; Replit alternative with zero built-in AI markup. Use your own Anthropic, OpenAI, or
+                Gemini subscription via 1-click MCP or git — ship live with zero cloud setup.
               </p>
             </div>
-            <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
+            <div className="grid gap-2.5">
+              <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
+              <p className="text-center text-xs text-content-tertiary">
+                No AI credits · Browse &amp; remix free · Managed hosting from{' '}
+                <Link to="/pricing" className="font-medium text-content-secondary underline hover:text-content-primary">
+                  $5/mo
+                </Link>
+              </p>
+            </div>
             <ul
               aria-label="How GhostBuild works"
               className="grid grid-cols-1 gap-3 text-center text-xs text-content-secondary sm:grid-cols-3"
@@ -50,8 +62,10 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                   <DesktopIcon className="size-4" aria-hidden />
                 </span>
                 <div className="grid gap-0.5">
-                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Build locally</span>
-                  <span className="text-xs text-content-tertiary sm:text-[11px]">With your AI agent</span>
+                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Use your own AI</span>
+                  <span className="text-xs text-content-tertiary sm:text-[11px]">
+                    Claude, Codex &amp; Gemini via MCP
+                  </span>
                 </div>
               </li>
               <li className="showcase-card flex items-center gap-3 px-4 py-3.5 text-left sm:grid sm:justify-items-center sm:gap-2 sm:px-3.5 sm:py-4 sm:text-center">
@@ -59,8 +73,8 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                   <CodeIcon className="size-4" aria-hidden />
                 </span>
                 <div className="grid gap-0.5">
-                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Save your code</span>
-                  <span className="text-xs text-content-tertiary sm:text-[11px]">Full history &amp; remixes</span>
+                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Own your code</span>
+                  <span className="text-xs text-content-tertiary sm:text-[11px]">Git history &amp; 1-click remix</span>
                 </div>
               </li>
               <li className="showcase-card flex items-center gap-3 px-4 py-3.5 text-left sm:grid sm:justify-items-center sm:gap-2 sm:px-3.5 sm:py-4 sm:text-center">
@@ -68,7 +82,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                   <RocketIcon className="size-4" aria-hidden />
                 </span>
                 <div className="grid gap-0.5">
-                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Live in one push</span>
+                  <span className="text-sm font-semibold text-content-primary sm:text-xs">Live in seconds</span>
                   <span className="text-xs text-content-tertiary sm:text-[11px]">Zero cloud setup</span>
                 </div>
               </li>

@@ -55,6 +55,11 @@ function PrivacyPage() {
           infrastructure (such as Cloudflare and Google Cloud) under strict per-project isolation. User-deployed apps
           are served on isolated origins under <code>*.ghostbuild.dev</code> with host-only session cookies.
         </p>
+        <p>
+          Payments and subscriptions are processed by Stripe. On <code>ghostbuild.dev</code> itself (never inside
+          user-hosted apps), GhostBuild may load Google Ads conversion measurement (<code>gtag.js</code>) to attribute
+          sign-ups and paid subscriptions from search ads.
+        </p>
       </TrustSection>
 
       <TrustSection title="Your controls">

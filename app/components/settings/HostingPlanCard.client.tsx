@@ -13,6 +13,7 @@ import {
   type OperatorInvite,
 } from '~/lib/billing-api';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
+import { trackGoogleAdsPurchase } from '~/lib/google-ads';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
 
@@ -51,6 +52,12 @@ export function HostingPlanCard() {
             return;
           }
           setStatus(confirmed);
+          if (confirmed.tier === 'starter' || confirmed.tier === 'pro') {
+            trackGoogleAdsPurchase({
+              transactionId: sessionId,
+              value: confirmed.tier === 'pro' ? 20 : 5,
+            });
+          }
           setBanner({
             tone: 'success',
             text: `Your ${confirmed.limits.label} hosting plan is active — your personal space is ready.`,

@@ -9,9 +9,9 @@ export const Route = createFileRoute('/')({
   loader: async () => loadFeaturedProjects(),
   head: () =>
     createSocialPageHead({
-      title: 'GhostBuild',
+      title: 'GhostBuild — Bring your own AI. Ship live apps.',
       description:
-        'Your visual space for code and live apps. Build locally with your AI coding agent, push with git, and share live deployments from your profile.',
+        'The Replit & Lovable alternative for people who already have Claude, Codex, or Gemini. Connect via 1-click MCP or git, store your code, and ship live from $5/mo—zero AI credit markup.',
       path: '/',
       imagePath: '/social-preview-home-v6.png',
       imageAlt: 'GhostBuild',

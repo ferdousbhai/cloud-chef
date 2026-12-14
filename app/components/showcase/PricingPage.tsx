@@ -57,12 +57,16 @@ const TIERS = [
 
 const FAQ = [
   {
+    q: 'Why is GhostBuild $5–$20/mo with no AI credits?',
+    a: 'Unlike Replit or Lovable, GhostBuild doesn’t sell a built-in AI or mark up tokens. You build with the Anthropic (Claude), OpenAI (Codex/ChatGPT), or Google (Gemini/Antigravity) subscription you already pay for—and GhostBuild gives your agent one place to save code and ship live.',
+  },
+  {
     q: 'Do I own my code if I cancel?',
     a: 'Yes, always. Every project is a real git repository you can clone or download as a ZIP anytime—even after canceling.',
   },
   {
-    q: 'How do I build and push projects?',
-    a: 'Talk to your local AI coding agent (Antigravity, Claude Code, Codex, or any terminal). Push to main and GhostBuild builds, ships live on *.ghostbuild.dev, and captures a fresh preview cover automatically.',
+    q: 'How do I build and ship projects?',
+    a: 'Connect Antigravity, Claude Desktop, or Codex directly to https://ghostbuild.dev/mcp (zero CLI required) — or push with git. GhostBuild builds, ships live on *.ghostbuild.dev, and captures a fresh preview cover automatically.',
   },
   {
     q: 'How are apps isolated from each other?',
@@ -109,14 +113,14 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
       <main className="mx-auto grid w-full max-w-5xl gap-12 px-4 py-10 sm:px-6 sm:py-14">
         <header className="mx-auto grid max-w-2xl justify-items-center gap-3 text-center">
           <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-400">
-            Simple, predictable hosting
+            Zero AI markup · Bring your own agent
           </span>
           <h1 className="font-display text-3xl font-bold tracking-tight text-content-primary sm:text-5xl">
-            Ship live apps without cloud setup.
+            Stop paying twice for AI.
           </h1>
           <p className="text-sm leading-relaxed text-content-secondary sm:text-base">
-            Build locally with your AI agent, push with git, and share from your visual profile. Zero vendor dashboards,
-            strict per-project isolation.
+            Already have a Claude, Codex, or Gemini subscription? Connect your agent via 1-click MCP or git—and pay only
+            for fast, isolated hosting.
           </p>
         </header>
 

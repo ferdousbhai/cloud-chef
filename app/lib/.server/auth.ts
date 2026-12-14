@@ -190,7 +190,7 @@ export function clearAuthSessionCookie(request: Request): string {
 export async function upsertVerifiedEmailUser(
   db: D1Database,
   identity: { email: string; name?: string | null; image?: string | null; googleSubject?: string | null },
-): Promise<CloudflareAuthUser> {
+): Promise<CloudflareAuthUser & { created?: true }> {
   const now = Date.now();
   const email = normalizeEmail(identity.email);
   const googleSubject = identity.googleSubject ?? null;
@@ -252,7 +252,7 @@ export async function upsertVerifiedEmailUser(
     }
     return raced;
   }
-  return { id, name, email, image };
+  return { id, name, email, image, created: true };
 }
 
 export function normalizeEmail(email: string): string {

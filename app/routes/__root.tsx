@@ -55,7 +55,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'A visual, friendly home for your code and live apps—built with your local AI coding agents and shared in one tap.',
+          'The Replit & Lovable alternative: bring your own Claude, Codex, or Gemini subscription and ship live apps from $5/mo.',
       },
       { name: 'application-name', content: 'GhostBuild' },
       { name: 'color-scheme', content: 'light dark' },
