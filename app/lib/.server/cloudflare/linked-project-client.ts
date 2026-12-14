@@ -338,6 +338,8 @@ const claimedDeploymentSchema = z.object({
   restricted: z.optional(z.boolean()),
   /** Enforce strict per-project multi-tenant isolation on shared platform hosting. */
   managedIsolation: z.optional(z.boolean()),
+  /** Whether the project owner's hosting plan permits stateful add-ons (database, storage, KV). */
+  allowAddons: z.optional(z.boolean()),
   /** Optional custom wildcard base domain configured for live hosted apps. */
   appBaseDomain: z.optional(z.nullable(z.string())),
   /** Public projects fail closed if the pre-deploy safety scan detects committed secrets or `.env` files. */

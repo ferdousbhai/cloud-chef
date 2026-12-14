@@ -142,6 +142,32 @@ function ProjectPageContent({
   }, [showRemixBanner]);
 
   useEffect(() => {
+    if (!showRemixBanner || project.siteUrl || !('window' in globalThis)) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (attempts > 25) {
+        window.clearInterval(timer);
+        return;
+      }
+      void loadProjectAtAddress(owner, project.slug, controller.signal).then((answer) => {
+        if (!controller.signal.aborted && answer?.project.siteUrl) {
+          setProject(answer.project);
+          setTab('preview');
+          window.clearInterval(timer);
+        }
+      });
+    }, 4_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [owner, project.siteUrl, project.slug, showRemixBanner]);
+
+  useEffect(() => {
     if (initialPermissions?.canManage !== undefined || !viewer?.signedIn) {
       return undefined;
     }
@@ -323,9 +349,13 @@ function ProjectPageContent({
       {showRemixBanner ? (
         <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-emerald-500/30 bg-emerald-500/8 px-4 py-3 text-xs">
           <div className="grid gap-0.5">
-            <p className="font-semibold text-content-primary">Your remix is ready.</p>
+            <p className="font-semibold text-content-primary">
+              {project.siteUrl ? 'Your remix is live.' : 'Your remix is building…'}
+            </p>
             <p className="text-content-secondary">
-              Copy this prompt into your local AI agent to personalize it and push live.
+              {project.siteUrl
+                ? 'Copy this prompt into your local AI agent to personalize it and push live.'
+                : 'Your live preview is deploying now. Copy this prompt into your local AI agent to personalize it.'}
             </p>
           </div>
           <div className="flex items-center gap-2">

@@ -75,11 +75,14 @@ describe('Auth sessions', () => {
     await expect(setSessionContext(env, request(), 'acme')).resolves.toBe(false);
   });
 
-  it('auto-provisions a managed personal space when a default platform hosting backend is configured', async () => {
+  it('auto-provisions a managed personal space for invited users and skips uninvited users', async () => {
     const { database, db } = controlPlaneDatabase();
     database.exec(`
-      INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt)
-        VALUES ('user-1', 'Ada', 'ada@example.com', 1, 1, 1);
+      INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES
+        ('user-1', 'Ada', 'ada@example.com', 1, 1, 1),
+        ('user-2', 'Guest', 'guest@example.com', 1, 1, 1);
+      INSERT INTO hosting_invites (email, note, created_at)
+        VALUES ('ada@example.com', 'Friend', 1);
       INSERT INTO platform_hosting_backends (id, provider, account_id, host_connection_id, is_default, created_at, updated_at)
         VALUES ('cloudflare-default', 'cloudflare', 'platform-acct', NULL, 1, 1, 1);
     `);
@@ -94,5 +97,15 @@ describe('Auth sessions', () => {
       solo: true,
     });
     expect(session?.contexts).toHaveLength(1);
+
+    const guestCookie = (await createAuthSession(env, 'user-2', new Request('https://cloudchef.build/'))).cookie.split(
+      ';',
+    )[0];
+    const guestSession = await getAuthSession(
+      env,
+      new Request('https://cloudchef.build/', { headers: { cookie: guestCookie } }),
+    );
+    expect(guestSession?.context).toBeNull();
+    expect(guestSession?.contexts).toHaveLength(0);
   });
 });

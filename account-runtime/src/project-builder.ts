@@ -5,13 +5,16 @@ import {
   addedResources,
   boundDatabases,
   collaboratorRefusal,
+  deployAddonsPolicyCheck,
   deployApiDecision,
   deployBindingsCheck,
   deployTenantIsolationCheck,
   isCloudChefResourceName,
   isDatabaseAllowedForProject,
+  isOwnWorkerBindingType,
   isProjectScopedResourceName,
   managedWorkerName,
+  STARTER_ADDONS_REFUSAL,
   workerSettingsSchema,
   type BindingLookups,
 } from '../../app/lib/.server/cloudflare/deploy-api-policy';
@@ -48,12 +51,14 @@ import {
   WORK_DIR,
 } from './project-builder-scripts';
 import {
+  attachedDomainHostnames,
   CF,
   cfBuiltCommand,
   cfBuiltWorker,
   cfInstallLine,
   cfMigrationsArgs,
   cfPublishArgs,
+  ensureManagedCustomDomain,
   namedWorkerConfig,
   PUBLISH_DIR,
   PUBLISH_WORKER_CONFIG,
@@ -176,12 +181,16 @@ type Job = {
   restricted: boolean;
   /** Enforces strict per-project multi-tenant isolation on shared managed hosting. */
   managedIsolation: boolean;
+  /** Whether the project owner's hosting plan permits stateful add-ons (database, storage, KV, queues). */
+  allowAddons: boolean;
+  /** Optional custom wildcard base domain for managed hosted apps (e.g. `ghostbuild.dev`). */
+  appBaseDomain: string | null;
   /** Whether the project is public (public projects block deploy on detected secrets; private projects warn). */
   isPublic: boolean;
 };
 
 /** A job as the deploy gate and the token are asked about it. */
-type JobRef = Pick<Job, 'deploymentId' | 'orgProjectId' | 'userId' | 'restricted' | 'managedIsolation'>;
+type JobRef = Pick<Job, 'deploymentId' | 'orgProjectId' | 'userId' | 'restricted' | 'managedIsolation' | 'allowAddons'>;
 
 type JobRow = {
   deployment_id: string;
@@ -204,6 +213,8 @@ type JobRow = {
   project_slug: string | null;
   restricted: number;
   managed_isolation: number;
+  allow_addons: number;
+  app_base_domain: string | null;
   is_public: number;
 };
 
@@ -309,6 +320,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       project_slug TEXT,
       restricted INTEGER NOT NULL DEFAULT 0,
       managed_isolation INTEGER NOT NULL DEFAULT 1,
+      allow_addons INTEGER NOT NULL DEFAULT 1,
+      app_base_domain TEXT,
       is_public INTEGER NOT NULL DEFAULT 0
     )`);
     try {
@@ -318,6 +331,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     try {
       ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN managed_isolation INTEGER NOT NULL DEFAULT 1');
+    } catch {
+      // Column already exists on fresh or upgraded objects.
+    }
+    try {
+      ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN allow_addons INTEGER NOT NULL DEFAULT 1');
+    } catch {
+      // Column already exists on fresh or upgraded objects.
+    }
+    try {
+      ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN app_base_domain TEXT');
     } catch {
       // Column already exists on fresh or upgraded objects.
     }
@@ -449,6 +472,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       slug: claimed.slug,
       restricted: claimed.restricted === true,
       managedIsolation: claimed.managedIsolation !== false,
+      allowAddons: claimed.allowAddons !== false,
+      appBaseDomain: claimed.appBaseDomain ?? null,
       isPublic: claimed.isPublic === true,
     });
     return { queued: true };
@@ -484,6 +509,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       slug: claimed.slug,
       restricted: claimed.restricted === true,
       managedIsolation: claimed.managedIsolation !== false,
+      allowAddons: claimed.allowAddons !== false,
+      appBaseDomain: claimed.appBaseDomain ?? null,
       isPublic: claimed.isPublic === true,
     });
     return { deploymentId: retried.deploymentId };
@@ -516,19 +543,22 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       | 'slug'
       | 'restricted'
       | 'managedIsolation'
+      | 'allowAddons'
+      | 'appBaseDomain'
       | 'isPublic'
     >,
   ): Promise<void> {
     this.ctx.storage.sql.exec(
       `INSERT INTO builder_jobs (deployment_id, org_project_id, user_id, repo, branch, commit_sha, kind, recorded_worker, status,
-         created_at, project_slug, restricted, managed_isolation, is_public)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+         created_at, project_slug, restricted, managed_isolation, allow_addons, app_base_domain, is_public)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(deployment_id) DO UPDATE SET user_id = excluded.user_id, repo = excluded.repo,
          recorded_worker = excluded.recorded_worker,
          status = 'pending', step = 'prepare', restarts = 0, waits = 0, plan = NULL, worker_name = NULL,
          name_taken = 0, deploy_config = NULL, migrated = 0, created_at = excluded.created_at,
          project_slug = excluded.project_slug, restricted = excluded.restricted,
-         managed_isolation = excluded.managed_isolation, is_public = excluded.is_public`,
+         managed_isolation = excluded.managed_isolation, allow_addons = excluded.allow_addons,
+         app_base_domain = excluded.app_base_domain, is_public = excluded.is_public`,
       job.deploymentId,
       job.orgProjectId,
       job.userId,
@@ -541,6 +571,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       job.slug,
       job.restricted ? 1 : 0,
       job.managedIsolation ? 1 : 0,
+      job.allowAddons ? 1 : 0,
+      job.appBaseDomain,
       job.isPublic ? 1 : 0,
     );
     await this.schedule(0, 'runNext', {});
@@ -688,6 +720,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       await this.report(job, { state: 'not_deployable', reason: plan.reason });
       return 'done';
     }
+    if (!job.allowAddons && (plan.addons?.database || plan.addons?.storage || plan.addons?.kv)) {
+      throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
+    }
     const scan = await scanRepositoryCommit(new ProjectRepositories(this.env.ARTIFACTS), job.repo, job.commit).catch(
       () => ({ commit: job.commit, findings: [] }),
     );
@@ -739,6 +774,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const built = cfBuiltWorker(cfRead.stdout);
         if ('reason' in built) {
           throw new StepFailure(built.stage, built.reason);
+        }
+        if (
+          !job.allowAddons &&
+          Object.values(built.config.env ?? {}).some((binding) => !isOwnWorkerBindingType(binding.type))
+        ) {
+          throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
         }
         await this.command(publishFolderCommand(built.version, built.config), SHORT_TIMEOUT_MS);
         for (const note of built.notes) {
@@ -957,7 +998,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
   }
 
-  /** Where a publish `cf` made is served, asked of Cloudflare (`publishedAddress`); null when it can't be read. */
+  /** Where a publish `cf` made is served, attaching `<worker>.<appBaseDomain>` for managed production deploys. */
   private async readPublishedAddress(job: Job, workerName: string, alias: string): Promise<string | null> {
     const reads = publishedAddressReads(job.kind, workerName);
     const read = async (path: string | undefined) =>
@@ -972,10 +1013,38 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       read(reads.domains),
       read(reads.versions),
     ]);
+    let attachedHostname: string | null = null;
+    if (job.kind === 'production' && job.managedIsolation && job.appBaseDomain) {
+      const existingDomains = attachedDomainHostnames({ domains, workerName });
+      try {
+        const token = await this.deployToken(job);
+        const attached = await ensureManagedCustomDomain({
+          accountId: this.env.CLOUDFLARE_ACCOUNT_ID,
+          workerName,
+          appBaseDomain: job.appBaseDomain,
+          token,
+          existingDomains,
+        });
+        if ('hostname' in attached) {
+          attachedHostname = attached.hostname;
+          this.appendLog(job, `[app domain: https://${attached.hostname}]\n`);
+          if (attached.newlyAttached) {
+            await waitForManagedDomainReady(attached.hostname);
+          }
+        } else {
+          this.appendLog(job, `[app domain warning: ${attached.error}]\n`);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unable to attach managed app domain.';
+        this.appendLog(job, `[app domain warning: ${message}]\n`);
+      }
+    }
     return publishedAddress({
       kind: job.kind,
       workerName,
       alias,
+      appBaseDomain: job.appBaseDomain,
+      attachedHostname,
       answers: { subdomain, workerSubdomain, domains, versions },
     });
   }
@@ -1281,11 +1350,13 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         user_id: string | null;
         restricted: number | null;
         managed_isolation: number | null;
+        allow_addons: number | null;
       }>(
         `SELECT deployment_id, org_project_id, worker_name,
            (SELECT user_id FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS user_id,
            (SELECT restricted FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS restricted,
-           (SELECT managed_isolation FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS managed_isolation
+           (SELECT managed_isolation FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS managed_isolation,
+           (SELECT allow_addons FROM builder_jobs WHERE builder_jobs.deployment_id = builder_gate.deployment_id) AS allow_addons
          FROM builder_gate WHERE singleton = 1`,
       ),
     );
@@ -1298,6 +1369,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           // A gate whose job is gone is held to the stricter rule.
           restricted: gate.restricted !== 0,
           managedIsolation: gate.managed_isolation !== 0,
+          allowAddons: gate.allow_addons !== 0,
         }
       : null;
   }
@@ -1335,6 +1407,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       userId: gate.userId,
       restricted: gate.restricted,
       managedIsolation: gate.managedIsolation,
+      allowAddons: gate.allowAddons,
     };
     const headers = new Headers(request.headers);
     for (const name of ['host', 'content-length', 'cf-connecting-ip', 'x-forwarded-for']) {
@@ -1391,6 +1464,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         );
       }
       case 'check_new_resource': {
+        if (!job.allowAddons) {
+          return this.refuseCollaborator(job, STARTER_ADDONS_REFUSAL);
+        }
         const text = await request.text();
         const named = parseJson(
           text,
@@ -1423,6 +1499,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return this.sendWithToken(job, upstream, request.method, headers, text);
       }
       case 'check_queue_consumer': {
+        if (!job.allowAddons) {
+          return this.refuseCollaborator(job, STARTER_ADDONS_REFUSAL);
+        }
         const text = await request.text();
         const consumer = parseJson(
           text,
@@ -1467,6 +1546,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return this.sendWithToken(job, upstream, request.method, headers, text);
       }
       case 'check_workflow': {
+        if (!job.allowAddons) {
+          return this.refuseCollaborator(job, STARTER_ADDONS_REFUSAL);
+        }
         const text = await request.text();
         const workflow = parseJson(text, z.looseObject({ script_name: z.optional(z.string()) }));
         if (!workflow || workflow.script_name !== gate.workerName) {
@@ -1497,6 +1579,14 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         const checked = await this.checkedWorkerUpload(job, request, gate.workerName);
         if ('refusal' in checked) {
           return this.refuseCollaborator(job, checked.refusal);
+        }
+        if (!job.allowAddons) {
+          for (const value of checked.settings) {
+            const addonRefusal = deployAddonsPolicyCheck(value);
+            if (addonRefusal) {
+              return this.refuseCollaborator(job, addonRefusal.refusal);
+            }
+          }
         }
         if (job.managedIsolation || job.restricted) {
           const live = await this.liveSettings(job, gate.workerName);
@@ -1771,8 +1861,33 @@ function toJob(row: JobRow): Job {
     slug: row.project_slug,
     restricted: row.restricted === 1,
     managedIsolation: row.managed_isolation !== 0,
+    allowAddons: row.allow_addons !== 0,
+    appBaseDomain: row.app_base_domain ?? null,
     isPublic: row.is_public === 1,
   };
+}
+
+/** Polls a freshly attached custom domain briefly so edge DNS + TLS is live before reporting succeeded. */
+async function waitForManagedDomainReady(hostname: string): Promise<void> {
+  const url = `https://${hostname}/`;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        method: 'HEAD',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4_000),
+      });
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status < 500) {
+        return;
+      }
+    } catch {
+      // Edge TLS cert or DNS still propagating; retry shortly.
+    }
+    if (attempt < 5) {
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+    }
+  }
 }
 
 /** Reads the D1 database id bound under `bindingName` in a live Worker's settings, if present. */

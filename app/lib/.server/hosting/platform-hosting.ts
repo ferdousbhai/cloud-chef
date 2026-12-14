@@ -5,6 +5,7 @@ import {
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { ensurePersonalSpace } from '~/lib/cloudflare/data/organizations.server';
+import { resolveUserHostingPlan } from './plans';
 import type { HostingProviderId, PlatformHostingBackend, PlatformHostingEnv } from './types';
 
 type PlatformBackendRow = {
@@ -125,8 +126,8 @@ export async function findRuntimeForConnection(
 }
 
 /**
- * Ensures any signed-in user has their own personal space backed by CloudChef's internal managed hosting.
- * Idempotent and fast-pathed: users who already have an active personal space return immediately.
+ * Ensures an eligible signed-in user (operator, invited friend, or active Starter/Pro subscriber) has their own
+ * personal space backed by CloudChef's internal managed hosting. Uninvited, unpaid users receive `null`.
  */
 export async function ensureManagedUserSpace(
   db: D1Database,
@@ -140,6 +141,11 @@ export async function ensureManagedUserSpace(
 
   const backend = await findDefaultPlatformBackend(db, env);
   if (!backend) {
+    return null;
+  }
+
+  const plan = await resolveUserHostingPlan(db, env, userId);
+  if (!plan.limits.canHost) {
     return null;
   }
 

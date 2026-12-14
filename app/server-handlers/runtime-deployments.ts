@@ -1,6 +1,11 @@
 import * as z from 'zod/mini';
 import { D1CloudflareCredentialVault } from '~/lib/.server/cloudflare/cloudflare-credential-vault';
-import { getHostingProvider, isPlatformHostingAccount, readPlatformHostingConfig } from '~/lib/.server/hosting';
+import {
+  assertCanDeployProject,
+  getHostingProvider,
+  isPlatformHostingAccount,
+  readPlatformHostingConfig,
+} from '~/lib/.server/hosting';
 import { captureProjectCover } from '~/lib/.server/showcase/cover-media';
 import { isCloudChefWorkerName } from '~/lib/.server/cloudflare/project-build-plan';
 import { publishesAsCollaborator, recordProductionPublish } from '~/lib/cloudflare/data/org-projects.server';
@@ -88,6 +93,26 @@ async function openDeployableProject<T extends { orgProjectId: string }>(
   return opened;
 }
 
+async function checkManagedDeployQuota(args: {
+  env: Env;
+  accountId: string;
+  projectId: string;
+  fallbackUserId: string;
+}): Promise<{ isManagedPlatform: boolean; allowAddons: boolean } | Response> {
+  const isManagedPlatform = await isPlatformHostingAccount(args.env.DB, args.accountId);
+  if (!isManagedPlatform) {
+    return { isManagedPlatform: false, allowAddons: true };
+  }
+  const ownerRow = await args.env.DB.prepare('SELECT created_by FROM org_projects WHERE id = ?1')
+    .bind(args.projectId)
+    .first<{ created_by: string | null }>();
+  const gate = await assertCanDeployProject(args.env.DB, args.env, ownerRow?.created_by ?? args.fallbackUserId);
+  if (!gate.allowed) {
+    return json({ error: gate.error, code: gate.code }, gate.status);
+  }
+  return { isManagedPlatform: true, allowAddons: gate.plan.limits.allowAddons };
+}
+
 /** `runtime-projects/deployments/claim`: builds and deploys this commit of this branch, exactly once. */
 export async function runtimeDeploymentClaimAction(args: { request: Request; env: Env }): Promise<Response> {
   const opened = await openDeployableProject(args, claimSchema);
@@ -95,6 +120,16 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
     return opened;
   }
   const { project, body, identity, connection } = opened;
+  const quota = await checkManagedDeployQuota({
+    env: args.env,
+    accountId: connection.accountId,
+    projectId: project.id,
+    fallbackUserId: identity.userId,
+  });
+  if (quota instanceof Response) {
+    return quota;
+  }
+  const { isManagedPlatform, allowAddons } = quota;
   const { deployment, claimed } = await claimDeployment(args.env.DB, {
     projectId: project.id,
     branch: body.branch,
@@ -110,7 +145,6 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
       ])),
     notBefore: body.headReadAt,
   });
-  const isManagedPlatform = await isPlatformHostingAccount(args.env.DB, connection.accountId);
   const appBaseDomain = getHostingProvider('cloudflare').appBaseDomain(args.env);
   return json(
     {
@@ -121,6 +155,7 @@ export async function runtimeDeploymentClaimAction(args: { request: Request; env
       attempt: deployment.attempt,
       restricted: deployment.restricted,
       managedIsolation: isManagedPlatform,
+      allowAddons,
       appBaseDomain,
       isPublic: project.visibility === 'public',
       repo: project.repo,
@@ -141,10 +176,20 @@ export async function runtimeDeploymentRetryAction(args: { request: Request; env
     return opened;
   }
   const { body, project, identity, connection } = opened;
+  const quota = await checkManagedDeployQuota({
+    env: args.env,
+    accountId: connection.accountId,
+    projectId: project.id,
+    fallbackUserId: identity.userId,
+  });
+  if (quota instanceof Response) {
+    return quota;
+  }
+  const { isManagedPlatform } = quota;
   // Publishing over a Worker already in the account is for whoever runs the account (the admins of a space with
   // an account of its own), since that Worker may be any of its projects' or apps'.
   if (body.toWantedWorker) {
-    if (await isPlatformHostingAccount(args.env.DB, connection.accountId)) {
+    if (isManagedPlatform) {
       return json({ error: 'Projects on managed hosting cannot overwrite an existing deployment name.' }, 403);
     }
     const owner = isActiveAdmin(await findMembership(args.env.DB, connection.orgId, identity.userId));

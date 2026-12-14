@@ -1,0 +1,262 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Button } from '@ui/Button';
+import { TextInput } from '@ui/TextInput';
+import {
+  addOperatorInvite,
+  loadBillingStatus,
+  loadOperatorInvites,
+  openBillingPortal,
+  removeOperatorInvite,
+  startHostingCheckout,
+  type BillingStatus,
+  type OperatorInvite,
+} from '~/lib/billing.client';
+import type { PaidHostingPlan } from '~/lib/hosting-plans';
+import { messageOf } from '~/lib/json-request';
+import { lazyToast } from '~/lib/lazy-toast';
+
+/** Settings card showing the user's hosting plan, live quotas, Stripe upgrade options, and operator friend invites. */
+export function HostingPlanCard() {
+  const [status, setStatus] = useState<BillingStatus | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadBillingStatus(controller.signal)
+      .then(setStatus)
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  if (!status) {
+    return null;
+  }
+
+  return (
+    <div id="billing" className="grid gap-3">
+      <HostingPlanPanel status={status} />
+      {status.isOperator ? <OperatorInvitesCard /> : null}
+    </div>
+  );
+}
+
+export function HostingPlanPanel({ status }: { status: BillingStatus }) {
+  const [busyPlan, setBusyPlan] = useState<PaidHostingPlan | 'portal' | null>(null);
+
+  const checkout = async (plan: PaidHostingPlan) => {
+    setBusyPlan(plan);
+    try {
+      const url = await startHostingCheckout(plan);
+      window.location.assign(url);
+    } catch (error) {
+      lazyToast.error(messageOf(error, 'Could not start checkout.'));
+      setBusyPlan(null);
+    }
+  };
+
+  const openPortal = async () => {
+    setBusyPlan('portal');
+    try {
+      const url = await openBillingPortal();
+      window.location.assign(url);
+    } catch (error) {
+      lazyToast.error(messageOf(error, 'Could not open billing portal.'));
+      setBusyPlan(null);
+    }
+  };
+
+  const showPlanOptions = status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited';
+
+  return (
+    <section className="showcase-card grid gap-4 p-5 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-content-primary">
+              {status.limits.canHost ? 'Hosting plan' : 'Invite-only hosting'}
+            </h2>
+            <span className="rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-2.5 py-0.5 text-[11px] font-medium text-content-primary">
+              {status.limits.label}
+            </span>
+          </div>
+          <p className="text-xs text-content-secondary">
+            {status.limits.canHost
+              ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
+              : 'Personal app hosting is currently for invited friends or paid Starter ($5/mo) and Pro ($20/mo) plans. You can still explore, like, comment, and edit projects shared with you.'}
+          </p>
+        </div>
+        {status.subscription?.canOpenPortal ? (
+          <Button size="xs" variant="neutral" loading={busyPlan === 'portal'} onClick={() => void openPortal()}>
+            Manage billing
+          </Button>
+        ) : null}
+      </div>
+
+      {showPlanOptions ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold text-content-primary">Starter</span>
+              <span className="font-mono text-xs text-content-secondary">$5/mo</span>
+            </div>
+            <ul className="grid gap-1 text-xs text-content-secondary">
+              <li>Up to 3 hosted projects</li>
+              <li>10 live publishes per day</li>
+              <li>Static &amp; lightweight apps on ghostbuild.dev</li>
+            </ul>
+            {status.tier === 'none' ? (
+              status.stripeEnabled ? (
+                <Button
+                  size="xs"
+                  variant="primary"
+                  loading={busyPlan === 'starter'}
+                  disabled={busyPlan !== null}
+                  onClick={() => void checkout('starter')}
+                >
+                  Choose Starter
+                </Button>
+              ) : (
+                <span className="text-[11px] text-content-tertiary">Invite-only beta — checkout opening soon</span>
+              )
+            ) : status.tier === 'starter' ? (
+              <span className="text-[11px] font-medium text-emerald-500">Current plan</span>
+            ) : null}
+          </div>
+
+          <div className="grid gap-2.5 rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold text-content-primary">Pro</span>
+              <span className="font-mono text-xs text-content-secondary">$20/mo</span>
+            </div>
+            <ul className="grid gap-1 text-xs text-content-secondary">
+              <li>Up to 20 hosted projects</li>
+              <li>60 live publishes per day</li>
+              <li>Databases, file storage &amp; KV add-ons</li>
+            </ul>
+            {status.stripeEnabled ? (
+              <Button
+                size="xs"
+                variant={status.tier === 'starter' ? 'primary' : 'neutral'}
+                loading={busyPlan === 'pro'}
+                disabled={busyPlan !== null}
+                onClick={() => void checkout('pro')}
+              >
+                Upgrade to Pro
+              </Button>
+            ) : (
+              <span className="text-[11px] text-content-tertiary">Invite-only beta — checkout opening soon</span>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function OperatorInvitesCard() {
+  const [invites, setInvites] = useState<OperatorInvite[] | null>(null);
+  const [email, setEmail] = useState('');
+  const [note, setNote] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadOperatorInvites(controller.signal)
+      .then(setInvites)
+      .catch(() => setInvites([]));
+    return () => controller.abort();
+  }, []);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = email.trim();
+    if (!cleaned || adding) {
+      return;
+    }
+    setAdding(true);
+    try {
+      const updated = await addOperatorInvite(cleaned, note);
+      setInvites(updated);
+      setEmail('');
+      setNote('');
+      lazyToast.success(`Invited ${cleaned}.`);
+    } catch (error) {
+      lazyToast.error(messageOf(error, 'Could not add invite.'));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const remove = async (target: string) => {
+    setRemoving(target);
+    try {
+      const updated = await removeOperatorInvite(target);
+      setInvites(updated);
+      lazyToast.success(`Removed ${target}.`);
+    } catch (error) {
+      lazyToast.error(messageOf(error, 'Could not remove invite.'));
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  return (
+    <section id="invites" className="showcase-card grid gap-4 p-5 text-sm">
+      <div className="grid gap-0.5">
+        <h2 className="text-sm font-semibold text-content-primary">Invited friends (free hosting)</h2>
+        <p className="text-xs text-content-secondary">
+          People listed here get free hosting (10 projects, 30 deploys/day, all add-ons) when they sign in with Google.
+        </p>
+      </div>
+      <form className="grid gap-2 sm:grid-cols-[1fr_160px_auto]" onSubmit={(event) => void submit(event)}>
+        <TextInput
+          type="email"
+          required
+          aria-label="Friend's email"
+          placeholder="friend@gmail.com"
+          value={email}
+          disabled={adding}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <TextInput
+          aria-label="Note"
+          placeholder="Name / note"
+          maxLength={120}
+          value={note}
+          disabled={adding}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <Button type="submit" size="sm" variant="primary" loading={adding}>
+          Invite
+        </Button>
+      </form>
+      {invites && invites.length > 0 ? (
+        <ul className="grid divide-y divide-bolt-elements-borderColor rounded-xl border border-bolt-elements-borderColor">
+          {invites.map((item) => (
+            <li key={item.email} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+              <div className="grid min-w-0 gap-0.5">
+                <span className="truncate font-mono text-content-primary">{item.email}</span>
+                <span className="text-content-tertiary">
+                  {item.signedUp
+                    ? `${item.userName}${item.username ? ` (@${item.username})` : ''}`
+                    : 'Pending Google sign-in'}
+                  {item.note ? ` · ${item.note}` : ''}
+                </span>
+              </div>
+              <Button
+                size="xs"
+                variant="subtle"
+                loading={removing === item.email}
+                onClick={() => void remove(item.email)}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : invites ? (
+        <p className="text-xs text-content-tertiary">No friends invited yet.</p>
+      ) : null}
+    </section>
+  );
+}

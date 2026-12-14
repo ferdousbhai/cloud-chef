@@ -6,7 +6,7 @@ import { foldPublishes, type PublishOutcome, type PublishState } from '~/lib/.se
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { getAuthSession } from '~/lib/.server/auth';
-import { ensureManagedUserSpace } from '~/lib/.server/hosting';
+import { assertCanCreateProject, ensureManagedUserSpace, findDefaultPlatformBackend } from '~/lib/.server/hosting';
 import { captureProjectCover, coverUrlFor, uploadProjectCover } from '~/lib/.server/showcase/cover-media';
 import {
   findAccessibleProject,
@@ -337,9 +337,24 @@ const createProjectBodySchema = z.strictObject({
   description: z.optional(z.string().check(z.maxLength(DESCRIPTION_MAX))),
 });
 
+async function enforceManagedProjectCreation(env: Env, userId: string): Promise<Response | null> {
+  if (!(await findDefaultPlatformBackend(env.DB, env))) {
+    return null;
+  }
+  const gate = await assertCanCreateProject(env.DB, env, userId);
+  if (!gate.allowed) {
+    return Response.json({ error: gate.error, code: gate.code }, { status: gate.status, headers: NO_STORE });
+  }
+  return null;
+}
+
 /** `POST /api/projects/create`: creates an empty project directly from the browser in the user's managed space. */
 export function createProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
+    const blocked = await enforceManagedProjectCreation(env, session.user.id);
+    if (blocked) {
+      return blocked;
+    }
     let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
     if (!connectionId) {
       const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
@@ -590,6 +605,10 @@ const browserImportSchema = z.strictObject({
 /** `POST /api/projects/import`: imports a GitHub repository through CloudChef's hosting runtime. */
 export function importProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
+    const blocked = await enforceManagedProjectCreation(env, session.user.id);
+    if (blocked) {
+      return blocked;
+    }
     let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
     if (!connectionId) {
       const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
@@ -629,6 +648,10 @@ export function importProjectAction({ request, env }: { request: Request; env: E
 /** `POST /api/projects/upload?name=<name>`: uploads a ZIP through CloudChef's hosting runtime. */
 export function uploadProjectAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
+    const blocked = await enforceManagedProjectCreation(env, session.user.id);
+    if (blocked) {
+      return blocked;
+    }
     let connectionId = session.context?.role === 'admin' ? session.context.connectionId : null;
     if (!connectionId) {
       const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { deployApiDecision, deployBindingsCheck, workerSettingsSchema } from './deploy-api-policy';
+import {
+  deployAddonsPolicyCheck,
+  deployApiDecision,
+  deployBindingsCheck,
+  STARTER_ADDONS_REFUSAL,
+  workerSettingsSchema,
+} from './deploy-api-policy';
 import recordedRequests from './deploy-api-recorded-requests.json';
 
 /**
@@ -166,6 +172,30 @@ describe('what a Worker declares of its own classes', () => {
           },
         }),
       ).toHaveProperty('refusal');
+    }
+  });
+});
+
+describe('Starter plan add-on policy', () => {
+  it('allows stateless/asset bindings and rejects stateful D1/R2/KV/Queue/Workflow bindings', () => {
+    expect(
+      deployAddonsPolicyCheck({
+        bindings: [
+          { type: 'assets', name: 'ASSETS' },
+          { type: 'plain_text', name: 'ENV' },
+          { type: 'secret_text', name: 'API_KEY' },
+        ],
+      }),
+    ).toBeNull();
+
+    for (const binding of [
+      { type: 'd1', name: 'DB', id: '11111111-1111-4111-8111-111111111111' },
+      { type: 'r2_bucket', name: 'STORAGE', bucket_name: 'p-1234567890ab-storage' },
+      { type: 'kv_namespace', name: 'KV', namespace_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
+      { type: 'queue', name: 'JOBS', queue_name: 'p-1234567890ab-jobs' },
+      { type: 'durable_object_namespace', name: 'ROOM', class_name: 'Room' },
+    ]) {
+      expect(deployAddonsPolicyCheck({ bindings: [binding] })).toEqual({ refusal: STARTER_ADDONS_REFUSAL });
     }
   });
 });

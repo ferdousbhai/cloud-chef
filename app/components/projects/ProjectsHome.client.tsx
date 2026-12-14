@@ -47,6 +47,8 @@ import { DeployLogDialog } from './DeployLogDialog.client';
 import { ImportFromGitHubDialog } from './ImportFromGitHubDialog.client';
 import { deployInProgress, ProjectCard, ProjectCardSkeletons, type CardDeploy } from './ProjectCard';
 import { archiveName, ProjectHistoryDialog } from './ProjectHistoryDialog.client';
+import { HostingPlanPanel } from '~/components/settings/HostingPlanCard.client';
+import { loadBillingStatus, type BillingStatus } from '~/lib/billing.client';
 import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
 import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { ShipAppDialog } from './ShipAppDialog.client';
@@ -907,6 +909,24 @@ function SectionHeading({ id, action, children }: { id: string; action: ReactNod
 }
 
 function EmptyProjectsOnboarding() {
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadBillingStatus(controller.signal)
+      .then(setBilling)
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  if (billing && !billing.limits.canHost) {
+    return (
+      <div className="max-w-2xl">
+        <HostingPlanPanel status={billing} />
+      </div>
+    );
+  }
+
   return (
     <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
       <p className="font-semibold text-content-primary">Start your first project</p>

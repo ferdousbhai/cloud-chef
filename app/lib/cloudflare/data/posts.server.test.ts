@@ -356,4 +356,22 @@ describe('likes, follows, pins, and explore feeds', () => {
     const featured = await listFeaturedProjects(db, 6);
     expect(featured[0]?.slug).toBe('recipe-box');
   });
+
+  it('filters explore projects by search query across title, description, and username while escaping LIKE wildcards', async () => {
+    const { database, db } = seeded();
+    database.exec(`UPDATE org_projects SET description = 'Seasonal soup & 100% homemade pasta' WHERE id = 'recipes'`);
+
+    const byDesc = await listExploreProjects(db, { sort: 'latest', viewerId: null, query: 'homemade' });
+    expect(byDesc.projects.map((project) => project.slug)).toEqual(['recipe-box']);
+
+    const byOwner = await listExploreProjects(db, { sort: 'latest', viewerId: null, query: 'sara' });
+    expect(byOwner.projects.map((project) => project.slug)).toEqual(['cli-tool', 'recipe-box']);
+
+    // Literal '%' must not match every project as an unescaped SQL LIKE wildcard.
+    const percentOnly = await listExploreProjects(db, { sort: 'latest', viewerId: null, query: '%' });
+    expect(percentOnly.projects.map((project) => project.slug)).toEqual(['recipe-box']);
+
+    const noMatch = await listExploreProjects(db, { sort: 'latest', viewerId: null, query: 'nonexistent-app' });
+    expect(noMatch.projects).toEqual([]);
+  });
 });

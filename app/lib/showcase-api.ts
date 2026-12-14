@@ -86,10 +86,17 @@ export function loadPersonProjects(username: string, cursor: ShowcaseCursor | nu
   );
 }
 
-export function loadExploreProjects(sort: ExploreSort, cursor: ShowcaseCursor | null, signal?: AbortSignal) {
+export function loadExploreProjects(
+  sort: ExploreSort,
+  cursor: ShowcaseCursor | null,
+  signal?: AbortSignal,
+  query?: string,
+) {
   const tail = cursorQuery(cursor);
+  const trimmed = query?.trim();
+  const qPart = trimmed ? `&q=${encodeURIComponent(trimmed)}` : '';
   return getJson(
-    `/api/showcase/explore?sort=${encodeURIComponent(sort)}${tail ? `&${tail}` : ''}`,
+    `/api/showcase/explore?sort=${encodeURIComponent(sort)}${qPart}${tail ? `&${tail}` : ''}`,
     projectsPageSchema,
     undefined,
     signal,

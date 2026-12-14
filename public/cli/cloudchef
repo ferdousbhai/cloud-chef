@@ -517,11 +517,11 @@ More
   help [COMMAND]       Show help for a command
   --version            Show the version
 
-PROJECT is OWNER/NAME (like ferdous/alberta-plan-glossary), or just NAME when only one project has it.
+PROJECT is OWNER/NAME (like ferdous/palette-studio), or just NAME when only one project has it.
 ACCOUNT/NAME and a project id work too, and OWNER/NAME also finds public projects. Inside a clone, PROJECT
 defaults to that project.
 
-Example: cloudchef repo clone ferdous/alberta-plan-glossary
+Example: cloudchef repo clone ferdous/palette-studio
 Environment: CLOUDCHEF_HOST (default https://cloudchef.build), CLOUDCHEF_TOKEN, CLOUDCHEF_CLONE_DIR.
 EOF
       ;;
@@ -557,7 +557,7 @@ Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|delete|rewrite-ma
   delete [PROJECT] [-y]                            Delete a project, its code, and its live deployment
   rewrite-main BRANCH [--project PROJECT]          Replace main's history with a branch's (owner only)
 
-PROJECT is OWNER/NAME, as in: cloudchef repo clone ferdous/alberta-plan-glossary
+PROJECT is OWNER/NAME, as in: cloudchef repo clone ferdous/palette-studio
 EOF
       ;;
     "repo list")
@@ -607,7 +607,7 @@ nothing changes. A secret file (.env, .dev.vars) never reaches main this way eit
 It asks you to type the project's name; --accept-history-rewrite answers for you (needed when not run
 in a terminal). Inside a clone, PROJECT defaults to that project.
 
-Example: cloudchef repo rewrite-main slim --project ferdous/alberta-plan-glossary
+Example: cloudchef repo rewrite-main slim --project ferdous/palette-studio
 EOF
       ;;
     "repo delete")
@@ -638,7 +638,7 @@ prints the new project's OWNER/NAME. Copying can take a minute.
   --clone            Clone the copy into <clone-dir>/<owner>/<name>, with the original as the remote "upstream"
 EOF
       ;;
-    "repo view") echo "Usage: cloudchef repo view [PROJECT] [--json] [--web]${NL}${NL}Shows a project's full name, account, your role, git address, site and last publish.${NL}Example: cloudchef repo view ferdous/alberta-plan-glossary${NL}--web opens the projects page." ;;
+    "repo view") echo "Usage: cloudchef repo view [PROJECT] [--json] [--web]${NL}${NL}Shows a project's full name, account, your role, git address, site and last publish.${NL}Example: cloudchef repo view ferdous/palette-studio${NL}--web opens the projects page." ;;
     "repo clone")
       cat <<EOF
 Usage: cloudchef repo clone PROJECT [DIR] [-- GIT_FLAGS]
@@ -647,8 +647,8 @@ Clones a project. Without DIR it goes to <clone-dir>/<owner>/<name>, where clone
 \$CLOUDCHEF_CLONE_DIR, else \`cloudchef config get clone-dir\`, else ~/Code.
 Now: $(clone_base)
 
-Example: cloudchef repo clone ferdous/alberta-plan-glossary
-  clones into $(clone_base)/ferdous/alberta-plan-glossary
+Example: cloudchef repo clone ferdous/palette-studio
+  clones into $(clone_base)/ferdous/palette-studio
 EOF
       ;;
     "repo create")
@@ -689,7 +689,7 @@ EOF
       cat <<EOF
 Usage: cloudchef secret <list|set|delete> [-R PROJECT]
 
-  list [--json]                List secret names on the project's Worker (values are never returned)
+  list [--json]                List secret names on the project's live deployment (values are never returned)
   set NAME [VALUE]             Set or update a Worker secret (reads stdin or prompts if VALUE is omitted)
   delete NAME                  Delete a Worker secret
 EOF
@@ -698,9 +698,9 @@ EOF
       cat <<EOF
 Usage: cloudchef domain <list|add|remove> [-R PROJECT]
 
-  list [--json]                List Workers Custom Domains attached to the project
+  list [--json]                List custom domains attached to the project
   add HOSTNAME                 Attach a custom domain to the project's live deployment
-  remove HOSTNAME              Detach a custom domain from the project's Worker
+  remove HOSTNAME              Detach a custom domain from the project's live deployment
 EOF
       ;;
     logs)
@@ -2037,12 +2037,13 @@ automatically on every push (`main` live, other branches as previews). Run `clou
 
 - If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Every signed-in Google user immediately has their own personal space for creating, remixing, and shipping projects, plus any projects shared with them.
+- Hosting on CloudChef requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 
-- A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, its page is
+- A project is named `owner/name`, like `ferdous/palette-studio`, its page is
   `https://cloudchef.build/owner/name`, and its git address is `https://cloudchef.build/owner/name.git`.
+- Shipped apps go live on their own isolated URL (`https://<app>.ghostbuild.dev`) with an automatic cover preview.
 - **Zero-config web apps**:
   - Pure static sites (`index.html` at the project root) ship live immediately with zero config or build step.
   - Standard web frameworks (`package.json` with a `build` script + Vite/React/Astro/Vue/Svelte/etc. producing `dist`, `build`, `out`, `public`, or `_site`) build and go live automatically on push.

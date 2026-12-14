@@ -59,7 +59,11 @@ describe('managed platform hosting layer', () => {
       INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES
         ('op', 'Operator', 'op@cloudchef.build', 1, 1, 1),
         ('ada', 'Ada', 'ada@example.com', 1, 1, 1),
-        ('sam', 'Sam', 'sam@example.com', 1, 1, 1);
+        ('sam', 'Sam', 'sam@example.com', 1, 1, 1),
+        ('stranger', 'Stranger', 'stranger@example.com', 1, 1, 1);
+      INSERT INTO hosting_invites (email, note, invited_by, created_at) VALUES
+        ('ada@example.com', 'Friend', 'op', 1),
+        ('sam@example.com', 'Friend', 'op', 1);
       INSERT INTO organizations (id, name, personal_user_id, created_at, updated_at)
         VALUES ('org-op', 'Operator', 'op', 1, 1);
       INSERT INTO organization_members (org_id, user_id, role, joined_at)
@@ -78,6 +82,8 @@ describe('managed platform hosting layer', () => {
 
     const adaSpace = await ensureManagedUserSpace(db, {}, 'ada');
     const samSpace = await ensureManagedUserSpace(db, {}, 'sam');
+    const strangerSpace = await ensureManagedUserSpace(db, {}, 'stranger');
+    expect(strangerSpace).toBeNull();
     expect(adaSpace).not.toBeNull();
     expect(samSpace).not.toBeNull();
     expect(adaSpace!.orgId).not.toBe(samSpace!.orgId);

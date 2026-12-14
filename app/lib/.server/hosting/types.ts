@@ -20,8 +20,9 @@ export type ResolvedRuntime = {
   hostConnectionId: string;
 };
 
-export type PlatformHostingEnv = Partial<Env> & {
+export type PlatformHostingEnv = Omit<Partial<Env>, 'APP_BASE_DOMAIN' | 'OPERATOR_USER_IDS'> & {
   APP_BASE_DOMAIN?: string;
+  OPERATOR_USER_IDS?: string;
   PLATFORM_HOSTING_ACCOUNT_ID?: string;
   PLATFORM_HOSTING_API_TOKEN?: string;
 };

@@ -8,6 +8,7 @@ import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
 import { AccountDataCard } from '~/components/settings/AccountDataCard.client';
 import { CommandLineCard } from '~/components/settings/CommandLineCard.client';
+import { HostingPlanCard } from '~/components/settings/HostingPlanCard.client';
 import { OrganizationsCard } from '~/components/settings/OrganizationsCard.client';
 import { TrustFooter } from '~/components/trust/TrustLinks';
 import { classNames } from '~/utils/classNames';
@@ -24,6 +25,8 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 const TAB_FOR_HASH = {
   account: 'account',
   profile: 'account',
+  billing: 'account',
+  invites: 'account',
   'command-line': 'account',
   appearance: 'account',
   teams: 'teams',
@@ -142,6 +145,7 @@ export function SettingsContent() {
               'account',
               <>
                 <ProfileCard />
+                <HostingPlanCard />
                 <CommandLineCard />
                 <AppearanceCard />
               </>,

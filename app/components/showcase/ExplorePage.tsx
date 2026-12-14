@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@ui/Button';
 import { HeartFilledIcon, HeartIcon } from '~/components/ui/inline-icons';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -21,33 +21,55 @@ export function ExplorePage({
   next: ShowcaseCursor | null;
 }) {
   const [sort, setSort] = useState<ExploreSort>('latest');
+  const [search, setSearch] = useState('');
   const [projects, setProjects] = useState(initialProjects);
   const [next, setNext] = useState(initialNext);
   const [switching, setSwitching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const didMount = useRef(false);
   const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
 
-  const changeSort = (target: ExploreSort) => {
-    if (target === sort) {
+  useEffect(() => {
+    if (!didMount.current) {
+      didMount.current = true;
       return;
     }
-    setSort(target);
-    setSwitching(true);
-    loadExploreProjects(target, null)
-      .then((page) => {
-        setProjects(page.projects);
-        setNext(page.next);
-      })
-      .catch(() => lazyToast.error('Could not load projects right now.'))
-      .finally(() => setSwitching(false));
-  };
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        setSwitching(true);
+        loadExploreProjects(sort, null, controller.signal, search)
+          .then((page) => {
+            if (!controller.signal.aborted) {
+              setProjects(page.projects);
+              setNext(page.next);
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) {
+              lazyToast.error('Could not load projects right now.');
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setSwitching(false);
+            }
+          });
+      },
+      search.trim() ? 220 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [sort, search]);
 
   const loadMore = () => {
     if (!next) {
       return;
     }
     setLoadingMore(true);
-    loadExploreProjects(sort, next)
+    loadExploreProjects(sort, next, undefined, search)
       .then((page) => {
         setProjects((current) => [...current, ...page.projects]);
         setNext(page.next);
@@ -60,11 +82,13 @@ export function ExplorePage({
     <ShowcaseViewerProvider projectIds={projectIds}>
       <ExplorePageContent
         sort={sort}
+        search={search}
         projects={projects}
         next={next}
         switching={switching}
         loadingMore={loadingMore}
-        onChangeSort={changeSort}
+        onChangeSort={setSort}
+        onChangeSearch={setSearch}
         onLoadMore={loadMore}
       />
     </ShowcaseViewerProvider>
@@ -73,22 +97,27 @@ export function ExplorePage({
 
 function ExplorePageContent({
   sort,
+  search,
   projects,
   next,
   switching,
   loadingMore,
   onChangeSort,
+  onChangeSearch,
   onLoadMore,
 }: {
   sort: ExploreSort;
+  search: string;
   projects: PublicProjectView[];
   next: ShowcaseCursor | null;
   switching: boolean;
   loadingMore: boolean;
   onChangeSort: (sort: ExploreSort) => void;
+  onChangeSearch: (nextSearch: string) => void;
   onLoadMore: () => void;
 }) {
   const { viewer } = useShowcaseViewer();
+  const trimmedSearch = search.trim();
   const sorts: readonly { id: ExploreSort; label: string }[] = viewer?.signedIn
     ? [
         { id: 'latest', label: 'Latest' },
@@ -107,28 +136,38 @@ function ExplorePageContent({
           <h1 className="font-display text-2xl font-bold tracking-tight text-content-primary sm:text-3xl">Explore</h1>
           <p className="text-sm text-content-secondary">Live apps built with local AI agents.</p>
         </div>
-        <div
-          role="tablist"
-          aria-label="Sort projects"
-          className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-1"
-        >
-          {sorts.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={sort === option.id}
-              onClick={() => onChangeSort(option.id)}
-              className={classNames(
-                'rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
-                sort === option.id
-                  ? 'bg-content-primary text-bolt-elements-background-depth-1'
-                  : 'text-content-secondary hover:text-content-primary',
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => onChangeSearch(event.target.value)}
+            placeholder="Search apps or @creators…"
+            aria-label="Search public projects"
+            className="h-9 w-full rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3.5 text-xs text-content-primary placeholder:text-content-tertiary focus:border-content-secondary/50 focus:outline-hidden sm:w-56"
+          />
+          <div
+            role="tablist"
+            aria-label="Sort projects"
+            className="inline-flex items-center gap-1 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-1"
+          >
+            {sorts.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="tab"
+                aria-selected={sort === option.id}
+                onClick={() => onChangeSort(option.id)}
+                className={classNames(
+                  'rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
+                  sort === option.id
+                    ? 'bg-content-primary text-bolt-elements-background-depth-1'
+                    : 'text-content-secondary hover:text-content-primary',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -145,14 +184,24 @@ function ExplorePageContent({
         ) : projects.length === 0 ? (
           <div className="showcase-card grid justify-items-center gap-3 px-6 py-16 text-center">
             <p className="text-base font-semibold text-content-primary">
-              {sort === 'following' ? 'Your following feed is quiet' : 'No public projects yet'}
+              {trimmedSearch
+                ? `No projects matching “${trimmedSearch}”`
+                : sort === 'following'
+                  ? 'Your following feed is quiet'
+                  : 'No public projects yet'}
             </p>
             <p className="max-w-sm text-sm text-content-secondary">
-              {sort === 'following'
-                ? 'Follow creators from their profile pages to see their latest shipped apps here.'
-                : 'Make any project public to share it in the live gallery.'}
+              {trimmedSearch
+                ? 'Try a different keyword or clear the search.'
+                : sort === 'following'
+                  ? 'Follow creators from their profile pages to see their latest shipped apps here.'
+                  : 'Make any project public to share it in the live gallery.'}
             </p>
-            {sort === 'following' ? (
+            {trimmedSearch ? (
+              <Button size="sm" variant="neutral" onClick={() => onChangeSearch('')}>
+                Clear search
+              </Button>
+            ) : sort === 'following' ? (
               <Button size="sm" variant="neutral" onClick={() => onChangeSort('latest')}>
                 Browse latest
               </Button>

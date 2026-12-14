@@ -275,6 +275,28 @@ const OWN_BINDING_TYPES = new Set([
   'ratelimit',
 ]);
 
+/** Refusal shown when a plan without managed add-ons (Starter) tries to bind databases, storage, KV, or queues. */
+export const STARTER_ADDONS_REFUSAL =
+  'Databases, storage, and KV add-ons require the Pro ($20/mo) plan or an invited account. Upgrade in Settings.';
+
+/** Whether `type` is a lightweight self-contained binding allowed on every hosting plan (including Starter). */
+export function isOwnWorkerBindingType(type: string): boolean {
+  return OWN_BINDING_TYPES.has(type);
+}
+
+/** Rejects managed add-on bindings (D1, R2, KV, Queues, Durable Objects, Workflows, etc.) when `allowAddons` is false. */
+export function deployAddonsPolicyCheck(settings: z.infer<typeof workerSettingsSchema>): { refusal: string } | null {
+  for (const binding of settings.bindings ?? []) {
+    if (!OWN_BINDING_TYPES.has(binding.type)) {
+      return { refusal: STARTER_ADDONS_REFUSAL };
+    }
+  }
+  if (Object.keys(settings.exports ?? {}).length > 0) {
+    return { refusal: STARTER_ADDONS_REFUSAL };
+  }
+  return null;
+}
+
 /**
  * What a binding uses in the account beyond the Worker itself, in words a person reads: a resource by its name or
  * id, or a product by its name (Workers AI, sending email), which is the same thing however its variable is called.

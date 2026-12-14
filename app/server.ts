@@ -157,6 +157,15 @@ import {
   projectDeletionPreviewAction,
   runtimeDeletableProjectAction,
 } from './server-handlers/project-deletion';
+import {
+  billingCheckoutAction,
+  billingPortalAction,
+  billingStatusAction,
+  billingWebhookAction,
+  operatorAddInviteAction,
+  operatorListInvitesAction,
+  operatorRemoveInviteAction,
+} from './server-handlers/billing';
 import * as showcase from './server-handlers/showcase';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
@@ -288,6 +297,13 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [GOOGLE_RETURN_PATH]: ['GET', completeGoogleSignInAction],
     '/api/account/delete': ['POST', deleteAccountAction],
     '/api/account/export': ['POST', exportAccountAction],
+    '/api/billing/status': ['GET', billingStatusAction],
+    '/api/billing/checkout': ['POST', billingCheckoutAction],
+    '/api/billing/portal': ['POST', billingPortalAction],
+    '/api/billing/webhook': ['POST', billingWebhookAction],
+    '/api/operator/invites': ['GET', operatorListInvitesAction],
+    '/api/operator/invites/add': ['POST', operatorAddInviteAction],
+    '/api/operator/invites/remove': ['POST', operatorRemoveInviteAction],
     '/api/version': ['GET', versionAction],
     '/api/command-line/projects': ['GET', commandLineProjectsAction],
     '/api/command-line/projects/create': ['POST', commandLineCreateProjectAction],

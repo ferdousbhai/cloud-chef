@@ -20,7 +20,7 @@ import {
 } from '~/lib/cloudflare/data/org-projects.server';
 import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { importedProjectRepo } from '~/lib/.server/cloudflare/project-repo-name';
-import { ensureManagedUserSpace } from '~/lib/.server/hosting';
+import { assertCanCreateProject, ensureManagedUserSpace } from '~/lib/.server/hosting';
 import { registerGitHubImport } from './projects';
 import { answeringOrganizationErrors } from './signed-in';
 import { connectionMatchesRuntimeAccount, readAuthenticatedRuntimeRequest } from './runtime-authentication';
@@ -265,6 +265,10 @@ export async function runtimeRegisterImportAction(args: {
   const { body, identity, connection, isPlatformHost } = authenticated;
   return answeringOrganizationErrors(async () => {
     if (isPlatformHost) {
+      const gate = await assertCanCreateProject(args.env.DB, args.env, identity.userId);
+      if (!gate.allowed) {
+        return json({ error: gate.error, code: gate.code }, gate.status);
+      }
       await ensureManagedUserSpace(args.env.DB, args.env, identity.userId);
     }
     const scope = await requireProjectScope(
@@ -345,6 +349,10 @@ export async function runtimeRegisterUploadAction(args: { request: Request; env:
   }
   return answeringOrganizationErrors(async () => {
     if (isPlatformHost) {
+      const gate = await assertCanCreateProject(args.env.DB, args.env, identity.userId);
+      if (!gate.allowed) {
+        return json({ error: gate.error, code: gate.code }, gate.status);
+      }
       await ensureManagedUserSpace(args.env.DB, args.env, identity.userId);
     }
     const scope = await requireProjectScope(

@@ -2,7 +2,13 @@ import { cloudflareHostingProvider } from './cloudflare-provider';
 import type { HostingProvider, HostingProviderId } from './types';
 
 export { readPlatformHostingConfig, type HostingProvider, type HostingProviderId } from './types';
-export { ensureManagedUserSpace, isPlatformHostConnection, isPlatformHostingAccount } from './platform-hosting';
+export {
+  ensureManagedUserSpace,
+  findDefaultPlatformBackend,
+  isPlatformHostConnection,
+  isPlatformHostingAccount,
+} from './platform-hosting';
+export { assertCanCreateProject, assertCanDeployProject } from './plans';
 
 /**
  * Resolves the internal HostingProvider backend for a project.

@@ -1,5 +1,10 @@
 import * as z from 'zod/mini';
-import { ensureManagedUserSpace, getHostingProvider } from '~/lib/.server/hosting';
+import {
+  assertCanCreateProject,
+  ensureManagedUserSpace,
+  findDefaultPlatformBackend,
+  getHostingProvider,
+} from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import {
@@ -787,6 +792,12 @@ export function copyProjectAction({ request, env }: { request: Request; env: Env
     if ('response' in body) {
       return body.response;
     }
+    if (await findDefaultPlatformBackend(env.DB, env)) {
+      const gate = await assertCanCreateProject(env.DB, env, session.user.id);
+      if (!gate.allowed) {
+        return Response.json({ error: gate.error, code: gate.code }, { status: gate.status });
+      }
+    }
     let connectionId = session.context?.connectionId ?? null;
     if (!connectionId) {
       const ensured = await ensureManagedUserSpace(env.DB, env, session.user.id);
@@ -886,6 +897,12 @@ export async function commandLineCopyProjectAction({
  * Automatically provisions the user's managed personal space on first use.
  */
 async function creatableAccountNamed(_request: Request, env: Env, userId: string, name: string) {
+  if (await findDefaultPlatformBackend(env.DB, env)) {
+    const gate = await assertCanCreateProject(env.DB, env, userId);
+    if (!gate.allowed) {
+      return { status: gate.status, error: gate.error };
+    }
+  }
   await ensureManagedUserSpace(env.DB, env, userId);
   const contexts = await listWorkspaceContexts(env.DB, userId);
   const creatable = contexts.filter((option) => option.role === 'admin');

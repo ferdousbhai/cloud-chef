@@ -23,12 +23,13 @@ automatically on every push (`main` live, other branches as previews). Run `clou
 
 - If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Every signed-in Google user immediately has their own personal space for creating, remixing, and shipping projects, plus any projects shared with them.
+- Hosting on CloudChef requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 
-- A project is named `owner/name`, like `ferdous/alberta-plan-glossary`, its page is
+- A project is named `owner/name`, like `ferdous/palette-studio`, its page is
   `https://cloudchef.build/owner/name`, and its git address is `https://cloudchef.build/owner/name.git`.
+- Shipped apps go live on their own isolated URL (`https://<app>.ghostbuild.dev`) with an automatic cover preview.
 - **Zero-config web apps**:
   - Pure static sites (`index.html` at the project root) ship live immediately with zero config or build step.
   - Standard web frameworks (`package.json` with a `build` script + Vite/React/Astro/Vue/Svelte/etc. producing `dist`, `build`, `out`, `public`, or `_site`) build and go live automatically on push.

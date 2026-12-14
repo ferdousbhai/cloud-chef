@@ -147,11 +147,13 @@ describe('Google sign-in', () => {
     expect(database.prepare('SELECT COUNT(*) AS users FROM "user"').get()).toEqual({ users: 1 });
   });
 
-  it('auto-provisions a managed personal space on sign-in when a default platform backend exists', async () => {
+  it('auto-provisions a managed personal space on sign-in for invited users and blocks uninvited strangers', async () => {
     const { env, database } = setup();
     database.exec(`
       INSERT INTO platform_hosting_backends (id, provider, account_id, host_connection_id, is_default, created_at, updated_at)
         VALUES ('cloudflare-default', 'cloudflare', 'platform-acct', NULL, 1, 1, 1);
+      INSERT INTO hosting_invites (email, note, created_at)
+        VALUES ('sam@acme.com', 'Friend', 1);
     `);
     google({ sub: 'g-sam', email: 'sam@acme.com', email_verified: true, name: 'Sam' });
     const { state } = await start(env);
@@ -159,6 +161,14 @@ describe('Google sign-in', () => {
     const session = await sessionFrom(env, done);
     expect(session?.user).toMatchObject({ email: 'sam@acme.com' });
     expect(session?.context).toMatchObject({ personal: true, role: 'admin' });
+
+    // An uninvited visitor still signs in cleanly (for explore/likes/comments) without provisioning hosting.
+    google({ sub: 'g-stranger', email: 'stranger@acme.com', email_verified: true, name: 'Stranger' });
+    const { state: s2 } = await start(env);
+    const doneStranger = await completeGoogleSignInAction({ request: callback(s2), env });
+    const strangerSession = await sessionFrom(env, doneStranger);
+    expect(strangerSession?.user).toMatchObject({ email: 'stranger@acme.com' });
+    expect(strangerSession?.context).toBeNull();
   });
 
   it('finds the same user when their Google email changes', async () => {

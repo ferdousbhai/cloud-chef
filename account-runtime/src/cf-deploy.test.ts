@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   cfBuiltWorker,
   cfPublishArgs,
+  ensureManagedCustomDomain,
+  managedAppHostname,
+  publishedAddress,
   scopeConfigResourcesForProject,
   sealServerAppCommand,
   sealStaticAssetsCommand,
@@ -108,5 +111,115 @@ describe('cf deploy helpers', () => {
     expect(serverCmd).toContain('esbuild');
     expect(serverCmd).toContain('src/server.ts');
     expect(serverCmd).toContain('echo "sealed=server migrations=$migrations"');
+  });
+
+  it('computes managed app hostnames and attaches custom domains idempotently on ghostbuild.dev', async () => {
+    expect(managedAppHostname('cc-palette-12345678', 'ghostbuild.dev')).toBe('cc-palette-12345678.ghostbuild.dev');
+    expect(managedAppHostname('cc-palette-12345678', '  GHOSTBUILD.DEV. ')).toBe('cc-palette-12345678.ghostbuild.dev');
+    expect(managedAppHostname('cc-palette-12345678', 'not a domain')).toBeNull();
+
+    // Already attached: skips API calls completely.
+    let calls = 0;
+    const skipped = await ensureManagedCustomDomain({
+      accountId: 'acct-1',
+      workerName: 'cc-palette-12345678',
+      appBaseDomain: 'ghostbuild.dev',
+      token: 'tok',
+      existingDomains: ['cc-palette-12345678.ghostbuild.dev'],
+      fetchFn: async () => {
+        calls += 1;
+        return new Response(null, { status: 500 });
+      },
+    });
+    expect(skipped).toEqual({ hostname: 'cc-palette-12345678.ghostbuild.dev', newlyAttached: false });
+    expect(calls).toBe(0);
+
+    // Not yet attached: looks up zone and PUTs /workers/domains/records.
+    const requested: Array<{ method: string; url: string; body?: string }> = [];
+    const attached = await ensureManagedCustomDomain({
+      accountId: 'acct-1',
+      workerName: 'cc-palette-12345678',
+      appBaseDomain: 'ghostbuild.dev',
+      token: 'tok',
+      existingDomains: [],
+      fetchFn: async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        requested.push({
+          method: init?.method ?? 'GET',
+          url,
+          body: init?.body ? String(init.body) : undefined,
+        });
+        if (url.includes('/zones?')) {
+          return Response.json({
+            success: true,
+            result: [{ id: 'zone-ghost', name: 'ghostbuild.dev', status: 'active' }],
+          });
+        }
+        return Response.json({
+          success: true,
+          result: { id: 'dom-1', hostname: 'cc-palette-12345678.ghostbuild.dev', service: 'cc-palette-12345678' },
+        });
+      },
+    });
+    expect(attached).toEqual({ hostname: 'cc-palette-12345678.ghostbuild.dev', newlyAttached: true });
+    expect(requested).toHaveLength(2);
+    expect(requested[0]?.url).toContain('/zones?name=ghostbuild.dev');
+    expect(requested[1]?.method).toBe('PUT');
+    expect(requested[1]?.url).toContain('/accounts/acct-1/workers/domains/records');
+    expect(JSON.parse(requested[1]!.body!)).toEqual({
+      hostname: 'cc-palette-12345678.ghostbuild.dev',
+      zone_id: 'zone-ghost',
+      service: 'cc-palette-12345678',
+      environment: 'production',
+    });
+  });
+
+  it('prefers custom domains over managed ghostbuild.dev and managed ghostbuild.dev over workers.dev', () => {
+    const baseAnswers = {
+      subdomain: { result: { subdomain: 'ferdousbd' } },
+      workerSubdomain: { result: { enabled: true } },
+    };
+
+    // Managed domain beats workers.dev.
+    expect(
+      publishedAddress({
+        kind: 'production',
+        workerName: 'cc-palette-12345678',
+        alias: 'main',
+        appBaseDomain: 'ghostbuild.dev',
+        attachedHostname: 'cc-palette-12345678.ghostbuild.dev',
+        answers: { ...baseAnswers, domains: { result: [] } },
+      }),
+    ).toBe('https://cc-palette-12345678.ghostbuild.dev');
+
+    // User custom domain beats managed ghostbuild.dev.
+    expect(
+      publishedAddress({
+        kind: 'production',
+        workerName: 'cc-palette-12345678',
+        alias: 'main',
+        appBaseDomain: 'ghostbuild.dev',
+        attachedHostname: 'cc-palette-12345678.ghostbuild.dev',
+        answers: {
+          ...baseAnswers,
+          domains: {
+            result: [
+              { hostname: 'cc-palette-12345678.ghostbuild.dev', service: 'cc-palette-12345678' },
+              { hostname: 'palettes.example.com', service: 'cc-palette-12345678' },
+            ],
+          },
+        },
+      }),
+    ).toBe('https://palettes.example.com');
+
+    // Falls back to workers.dev if no custom or managed domain exists.
+    expect(
+      publishedAddress({
+        kind: 'production',
+        workerName: 'cc-palette-12345678',
+        alias: 'main',
+        answers: { ...baseAnswers, domains: { result: [] } },
+      }),
+    ).toBe('https://cc-palette-12345678.ferdousbd.workers.dev');
   });
 });

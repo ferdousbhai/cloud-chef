@@ -254,17 +254,42 @@ export async function findPersonPage(
   };
 }
 
-/** Public live showcase gallery for `/explore`, sortable by latest, popular, or followed creators. */
+function searchLikePattern(query: string | null | undefined): string | null {
+  const cleaned = query?.trim().slice(0, 80);
+  if (!cleaned) {
+    return null;
+  }
+  const escaped = cleaned.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  return `%${escaped}%`;
+}
+
+/** Public live showcase gallery for `/explore`, sortable by latest, popular, or followed creators, with optional search. */
 export async function listExploreProjects(
   db: D1Database,
-  args: { sort: ExploreSort; viewerId: string | null; cursor?: ShowcaseCursor | null; limit?: number },
+  args: {
+    sort: ExploreSort;
+    viewerId: string | null;
+    query?: string | null;
+    cursor?: ShowcaseCursor | null;
+    limit?: number;
+  },
 ): Promise<{ projects: PublicProjectView[]; next: ShowcaseCursor | null }> {
   const limit = Math.min(Math.max(args.limit ?? PAGE_SIZE, 1), 48);
+  const pattern = searchLikePattern(args.query);
+  const searchClause = (param: string) =>
+    pattern
+      ? ` AND (projects.name LIKE ${param} ESCAPE '\\' OR projects.slug LIKE ${param} ESCAPE '\\' OR COALESCE(projects.description, posts.caption, '') LIKE ${param} ESCAPE '\\' OR owners.username LIKE ${param} ESCAPE '\\')`
+      : '';
+
   if (args.sort === 'following') {
     if (!args.viewerId) {
       return { projects: [], next: null };
     }
     const [updatedAt, id] = cursorValues(args.cursor);
+    const bindings: (string | number)[] = [args.viewerId, updatedAt, id, limit];
+    if (pattern) {
+      bindings.push(pattern);
+    }
     const { results } = await db
       .prepare(
         `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
@@ -273,24 +298,30 @@ export async function listExploreProjects(
              SELECT 1 FROM user_follows
              WHERE follower_id = ?1 AND following_id = projects.created_by
            )
+           ${searchClause('?5')}
            AND ${beforeCursor('?2', '?3')}
          ORDER BY ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?4`,
       )
-      .bind(args.viewerId, updatedAt, id, limit)
+      .bind(...bindings)
       .all<ProjectViewRow>();
     return { projects: results.map(toProjectView), next: cursorOf(results, limit) };
   }
 
   if (args.sort === 'popular') {
     const [score, updatedAt, id] = scoredCursorValues(args.cursor, Number.MAX_SAFE_INTEGER);
+    const bindings: (string | number)[] = [score, updatedAt, id, limit];
+    if (pattern) {
+      bindings.push(pattern);
+    }
     const { results } = await db
       .prepare(
         `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
          WHERE ${PUBLIC_PROJECT}
+           ${searchClause('?5')}
            AND ${beforeScoredCursor(POPULAR_SCORE_EXPR, '?1', '?2', '?3')}
          ORDER BY ${POPULAR_SCORE_EXPR} DESC, ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?4`,
       )
-      .bind(score, updatedAt, id, limit)
+      .bind(...bindings)
       .all<ProjectViewRow>();
     return {
       projects: results.map(toProjectView),
@@ -299,13 +330,17 @@ export async function listExploreProjects(
   }
 
   const [updatedAt, id] = cursorValues(args.cursor);
+  const bindings: (string | number)[] = [updatedAt, id, limit];
+  if (pattern) {
+    bindings.push(pattern);
+  }
   const { results } = await db
     .prepare(
       `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
-       WHERE ${PUBLIC_PROJECT} AND ${beforeCursor('?1', '?2')}
+       WHERE ${PUBLIC_PROJECT}${searchClause('?4')} AND ${beforeCursor('?1', '?2')}
        ORDER BY ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?3`,
     )
-    .bind(updatedAt, id, limit)
+    .bind(...bindings)
     .all<ProjectViewRow>();
   return { projects: results.map(toProjectView), next: cursorOf(results, limit) };
 }

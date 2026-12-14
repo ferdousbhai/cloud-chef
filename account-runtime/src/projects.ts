@@ -419,9 +419,16 @@ export async function accountProjectCopyAction(args: {
         "CloudChef couldn't confirm the copy was made. Reload the projects page: if it's there, it's ready.",
       );
     }
-    await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(projectId))
-      .enqueue({ orgProjectId: projectId, userId: args.userId, branch: MAIN_BRANCH, commit })
-      .catch((error: Error) => console.warn({ event: 'copy_deploy_not_started', message: error.message }));
+    await enqueueDeployIfConfigured({
+      env: args.env,
+      store,
+      repo,
+      orgProjectId: projectId,
+      userId: args.userId,
+      branch: MAIN_BRANCH,
+      commit,
+      event: 'copy_deploy_not_started',
+    });
     return Response.json({ projectId, initialId: projectId }, { status: 201, headers: NO_STORE });
   } catch (error) {
     return error instanceof Error

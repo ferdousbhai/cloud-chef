@@ -156,17 +156,19 @@ export const viewerAction: Handler = ({ request, env }) =>
 
 const EXPLORE_SORT = z.enum(['latest', 'popular', 'following']);
 
-/** `GET /api/showcase/explore?sort=latest|popular|following&before=&beforeId=&beforeScore=`: live gallery feed. */
+/** `GET /api/showcase/explore?sort=latest|popular|following&q=&before=&beforeId=&beforeScore=`: live gallery feed. */
 export const exploreProjectsAction: Handler = ({ request, env }) =>
   answering(async () => {
     const url = new URL(request.url);
     const parsedSort = EXPLORE_SORT.safeParse(url.searchParams.get('sort') ?? 'latest');
     const sort = parsedSort.success ? parsedSort.data : 'latest';
+    const query = url.searchParams.get('q')?.trim().slice(0, 80) || null;
     const session = sort === 'following' ? await getAuthSession(env, request) : null;
     return json(
       await listExploreProjects(env.DB, {
         sort,
         viewerId: session?.user.id ?? null,
+        query,
         cursor: cursorFrom(url),
       }),
     );

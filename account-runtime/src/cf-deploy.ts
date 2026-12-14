@@ -484,7 +484,24 @@ export function cfPublishArgs(kind: 'production' | 'preview', alias: string, pro
 
 const subdomainSchema = z.object({ result: z.object({ subdomain: z.string().check(z.regex(/^[a-z0-9-]+$/)) }) });
 const workerSubdomainSchema = z.object({ result: z.object({ enabled: z.boolean() }) });
-const domainsSchema = z.object({ result: z.array(z.looseObject({ hostname: z.string().check(z.minLength(1)) })) });
+const domainsSchema = z.object({
+  result: z.array(
+    z.looseObject({
+      hostname: z.string().check(z.minLength(1)),
+      service: z.optional(z.string()),
+    }),
+  ),
+});
+const zonesListSchema = z.object({
+  success: z.optional(z.boolean()),
+  result: z.array(
+    z.looseObject({
+      id: z.string().check(z.minLength(1)),
+      name: z.string().check(z.minLength(1)),
+      status: z.optional(z.string()),
+    }),
+  ),
+});
 const versionSchema = z.looseObject({
   metadata: z.optional(z.looseObject({ has_preview: z.optional(z.boolean()) })),
   annotations: z.optional(z.record(z.string(), z.unknown())),
@@ -493,6 +510,117 @@ const versionSchema = z.looseObject({
 const versionsSchema = z.object({
   result: z.union([z.array(versionSchema), z.object({ items: z.array(versionSchema) })]),
 });
+const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const HOSTNAME_PATTERN = /^[a-z0-9.-]+$/i;
+const CLOUDFLARE_API_V4 = 'https://api.cloudflare.com/client/v4';
+
+/** Computes the managed subdomain (`<workerName>.<appBaseDomain>`) or null if the domain/name is invalid. */
+export function managedAppHostname(workerName: string, appBaseDomain: string | null | undefined): string | null {
+  const base =
+    appBaseDomain
+      ?.trim()
+      .toLowerCase()
+      .replace(/^\.+|\.+$/g, '') ?? '';
+  if (!base || !DOMAIN_PATTERN.test(base) || !WORKER_NAME.test(workerName)) {
+    return null;
+  }
+  const hostname = `${workerName}.${base}`;
+  return hostname.length <= 253 ? hostname : null;
+}
+
+/** Extracts valid attached custom domain hostnames for `workerName` from a Cloudflare Workers Domains response. */
+export function attachedDomainHostnames(args: { domains?: unknown; workerName?: string }): string[] {
+  const parsed = domainsSchema.safeParse(args.domains);
+  if (!parsed.success) {
+    return [];
+  }
+  return parsed.data.result
+    .filter(
+      (record) =>
+        (!args.workerName || !record.service || record.service === args.workerName) &&
+        HOSTNAME_PATTERN.test(record.hostname),
+    )
+    .map((record) => record.hostname.toLowerCase());
+}
+
+/**
+ * Ensures `<workerName>.<appBaseDomain>` is attached as a Workers Custom Domain on the account's active zone
+ * for `appBaseDomain`. Idempotent: skips API calls when already present in `existingDomains`.
+ */
+export async function ensureManagedCustomDomain(args: {
+  accountId: string;
+  workerName: string;
+  appBaseDomain: string;
+  token: string;
+  existingDomains?: readonly string[];
+  fetchFn?: typeof fetch;
+}): Promise<{ hostname: string; newlyAttached: boolean } | { error: string }> {
+  const hostname = managedAppHostname(args.workerName, args.appBaseDomain);
+  if (!hostname) {
+    return { error: `Invalid app base domain "${args.appBaseDomain}".` };
+  }
+  if (args.existingDomains?.some((domain) => domain.toLowerCase() === hostname)) {
+    return { hostname, newlyAttached: false };
+  }
+  const baseDomain = args.appBaseDomain
+    .trim()
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, '');
+  const send = args.fetchFn ?? fetch;
+  try {
+    const query = new URLSearchParams({
+      name: baseDomain,
+      'account.id': args.accountId,
+      status: 'active',
+      per_page: '10',
+    });
+    const zonesResponse = await send(`${CLOUDFLARE_API_V4}/zones?${query}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${args.token}` },
+    });
+    if (!zonesResponse.ok) {
+      await zonesResponse.body?.cancel().catch(() => undefined);
+      return { error: `Zone lookup for ${baseDomain} returned HTTP ${zonesResponse.status}.` };
+    }
+    const zonesParsed = zonesListSchema.safeParse(await zonesResponse.json().catch(() => null));
+    const zone = zonesParsed.success
+      ? zonesParsed.data.result.find(
+          (candidate) =>
+            candidate.name.toLowerCase() === baseDomain &&
+            (!candidate.status || candidate.status.toLowerCase() === 'active'),
+        )
+      : undefined;
+    if (!zone) {
+      return { error: `No active Cloudflare zone found for ${baseDomain}.` };
+    }
+    const attachResponse = await send(
+      `${CLOUDFLARE_API_V4}/accounts/${encodeURIComponent(args.accountId)}/workers/domains/records`,
+      {
+        method: 'PUT',
+        headers: {
+          authorization: `Bearer ${args.token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          hostname,
+          zone_id: zone.id,
+          service: args.workerName,
+          environment: 'production',
+        }),
+      },
+    );
+    if (!attachResponse.ok) {
+      const payload = await attachResponse.text().catch(() => '');
+      return {
+        error: `Attaching ${hostname} returned HTTP ${attachResponse.status}${payload ? `: ${payload.slice(0, 200)}` : ''}`,
+      };
+    }
+    await attachResponse.body?.cancel().catch(() => undefined);
+    return { hostname, newlyAttached: true };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Unable to attach managed app domain.' };
+  }
+}
 
 /** The paths below the account, read with the deploy's token, that say where a publish is served. */
 export function publishedAddressReads(
@@ -504,21 +632,23 @@ export function publishedAddressReads(
     ? {
         subdomain,
         workerSubdomain: `/workers/scripts/${workerName}/subdomain`,
-        domains: `/workers/domains?service=${workerName}`,
+        domains: `/workers/domains/records?service=${encodeURIComponent(workerName)}`,
       }
     : { subdomain, versions: `/workers/scripts/${workerName}/versions?per_page=10` };
 }
 
 /**
  * Where a publish is served, from what Cloudflare's API says once `cf` is done (`cf` writes no record of it, as
- * Wrangler did): for main, the Worker's workers.dev address when it has one, else its first custom domain; for a
- * branch, the alias of the newest version uploaded with it, when that version has a preview (one of a Worker with
- * Durable Objects has none). Null when it has no address or the answers can't be read.
+ * Wrangler did): for main, prefers an explicitly attached custom domain, then the managed `appBaseDomain` hostname
+ * (`<worker>.ghostbuild.dev`), then the Worker's `workers.dev` address; for a branch, the alias of the newest
+ * version uploaded with it when it has a preview. Null when it has no address or the answers can't be read.
  */
 export function publishedAddress(args: {
   kind: 'production' | 'preview';
   workerName: string;
   alias: string;
+  appBaseDomain?: string | null;
+  attachedHostname?: string | null;
   answers: { subdomain?: unknown; workerSubdomain?: unknown; domains?: unknown; versions?: unknown };
 }): string | null {
   const subdomain = subdomainSchema.safeParse(args.answers.subdomain);
@@ -533,11 +663,27 @@ export function publishedAddress(args: {
       ? `https://${args.alias}-${args.workerName}.${workersDev}`
       : null;
   }
+  const domains = attachedDomainHostnames({ domains: args.answers.domains, workerName: args.workerName });
+  const base =
+    args.appBaseDomain
+      ?.trim()
+      .toLowerCase()
+      .replace(/^\.+|\.+$/g, '') || null;
+  const customDomain = domains.find((hostname) => !base || !hostname.endsWith(`.${base}`));
+  if (customDomain) {
+    return `https://${customDomain}`;
+  }
+  const attached = args.attachedHostname?.trim().toLowerCase();
+  if (attached && HOSTNAME_PATTERN.test(attached)) {
+    return `https://${attached}`;
+  }
+  const managedDomain = base ? domains.find((hostname) => hostname.endsWith(`.${base}`)) : undefined;
+  if (managedDomain) {
+    return `https://${managedDomain}`;
+  }
   const enabled = workerSubdomainSchema.safeParse(args.answers.workerSubdomain);
   if (workersDev && enabled.success && enabled.data.result.enabled) {
     return `https://${args.workerName}.${workersDev}`;
   }
-  const domains = domainsSchema.safeParse(args.answers.domains);
-  const hostname = domains.success ? domains.data.result[0]?.hostname : undefined;
-  return hostname && /^[a-z0-9.-]+$/i.test(hostname) ? `https://${hostname}` : null;
+  return domains[0] ? `https://${domains[0]}` : null;
 }
