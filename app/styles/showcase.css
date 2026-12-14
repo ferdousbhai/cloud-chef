@@ -1,5 +1,5 @@
 @layer components {
-  /* Minimalist visual-first surfaces for profiles, explore, and project pages. */
+  /* Gallery-first surfaces for Home, Explore, Profiles, and Project pages. */
 
   .showcase-page {
     --showcase-surface: var(--cc-background-secondary);
@@ -27,11 +27,55 @@
   }
 
   .visual-project-card {
-    transition: border-color 180ms var(--cc-ease);
+    transition: border-color 240ms var(--cc-ease);
   }
 
   .visual-project-card:hover {
     border-color: color-mix(in srgb, var(--cc-content-primary) 24%, transparent);
+  }
+
+  /* Full-bleed Midjourney-style artwork tile: unobstructed at rest, delicate metadata on hover/focus/touch. */
+  .gallery-tile {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--cc-border-transparent);
+    background: var(--cc-background-secondary);
+    transition: border-color 260ms var(--cc-ease);
+  }
+
+  .gallery-tile:hover,
+  .gallery-tile:focus-within {
+    border-color: color-mix(in srgb, var(--cc-content-primary) 24%, transparent);
+  }
+
+  .gallery-tile .project-preview-stage img {
+    transition: transform 520ms var(--cc-ease);
+  }
+
+  .gallery-tile:hover .project-preview-stage img {
+    transform: scale(1.03);
+  }
+
+  .gallery-tile-overlay {
+    opacity: 0;
+    transform: translateY(4px);
+    transition:
+      opacity 220ms var(--cc-ease),
+      transform 240ms var(--cc-ease);
+  }
+
+  .gallery-tile:hover .gallery-tile-overlay,
+  .gallery-tile:focus-within .gallery-tile-overlay {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (hover: none) {
+    .gallery-tile-overlay {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   .like-button[aria-pressed='true'] svg {

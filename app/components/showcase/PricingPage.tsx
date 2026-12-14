@@ -98,7 +98,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
     <ShowcaseShell>
       <main className="mx-auto grid w-full max-w-4xl gap-12 px-4 py-10 sm:px-6 sm:py-16">
         <header className="grid max-w-2xl gap-3">
-          <h1 className="font-display text-3xl font-bold tracking-[-0.03em] text-content-primary sm:text-5xl">
+          <h1 className="font-display text-3xl font-medium tracking-[-0.035em] text-content-primary sm:text-5xl">
             Simple hosting, no AI markup.
           </h1>
           <p className="text-sm leading-relaxed text-content-secondary sm:text-base">
@@ -118,7 +118,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
               return (
                 <div
                   key={plan.id}
-                  className={`showcase-card flex flex-col gap-6 p-6 ${highlighted ? 'border-border-selected' : ''}`}
+                  className={`showcase-card flex flex-col gap-6 p-6 ${highlighted ? 'border-border-selected/45' : ''}`}
                 >
                   <div className="grid gap-2">
                     <div className="flex items-center justify-between gap-2">
@@ -197,9 +197,9 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
             })}
           </div>
 
-          <div className="showcase-card flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-bolt-elements-borderColor pt-5 text-sm">
             <p className="text-content-secondary">
-              <strong className="font-semibold text-content-primary">Community</strong>{' '}
+              <strong className="font-medium text-content-primary">Community</strong>{' '}
               <span className="font-mono text-xs text-content-tertiary">($0)</span>: browse public apps, comment, and
               edit shared projects. Invited friends host free (10 projects, 30 deploys/day, all add-ons).
             </p>
@@ -213,7 +213,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
           aria-label="Frequently asked questions"
           className="grid max-w-2xl gap-4 border-t border-bolt-elements-borderColor pt-10"
         >
-          <h2 className="font-display text-xl font-bold tracking-tight text-content-primary">Questions</h2>
+          <h2 className="font-display text-xl font-medium tracking-tight text-content-primary">Questions</h2>
           <dl className="divide-y divide-bolt-elements-borderColor">
             {FAQ.map((item) => (
               <div key={item.q} className="grid gap-1.5 py-4">

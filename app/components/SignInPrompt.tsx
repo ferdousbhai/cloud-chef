@@ -94,7 +94,7 @@ function GoogleSignInButton({
       <Button
         size="lg"
         variant="neutral"
-        className="w-full justify-center gap-2.5 rounded-xl border border-black/15! bg-white! py-3 text-sm font-semibold text-[#111318]! shadow-sm hover:bg-neutral-100!"
+        className="w-full justify-center gap-2.5 rounded-full! border border-black/15! bg-white! px-6! py-3 text-sm font-medium text-[#111318]! shadow-sm hover:bg-neutral-100!"
         loading={busy}
         onClick={() => void continueWithGoogle()}
       >
@@ -155,23 +155,32 @@ function PromptCard({
   embedded: boolean;
   children: ReactNode;
 }) {
+  if (embedded) {
+    return (
+      <div className="mx-auto w-full max-w-xs text-center">
+        {title ? (
+          <h1 className="font-display text-2xl font-medium tracking-tight text-content-primary text-balance">
+            {title}
+          </h1>
+        ) : null}
+        {children}
+      </div>
+    );
+  }
+
   const card = (
-    <div className="showcase-card mx-auto w-full max-w-md p-6 text-center shadow-panel sm:p-7">
+    <div className="showcase-card mx-auto w-full max-w-md p-6 text-center sm:p-7">
       {showBrand ? (
         <div className="mb-5 flex justify-center">
           <BrandLink />
         </div>
       ) : null}
       {title ? (
-        <h1 className="font-display text-2xl font-bold tracking-tight text-content-primary text-balance">{title}</h1>
+        <h1 className="font-display text-2xl font-medium tracking-tight text-content-primary text-balance">{title}</h1>
       ) : null}
       {children}
     </div>
   );
-
-  if (embedded) {
-    return card;
-  }
 
   return <div className="app-page-shell flex min-h-full items-center px-4 py-8">{card}</div>;
 }

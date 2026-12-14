@@ -127,10 +127,12 @@ function ExplorePageContent({
       ];
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
+    <main className="mx-auto w-full max-w-[1520px] px-3 pb-16 pt-6 sm:px-6 sm:pt-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-content-primary sm:text-3xl">Explore</h1>
+          <h1 className="font-display text-2xl font-medium tracking-[-0.03em] text-content-primary sm:text-3xl">
+            Explore
+          </h1>
           <p className="text-sm text-content-secondary">Live apps built with local AI agents.</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -170,11 +172,11 @@ function ExplorePageContent({
 
       <section aria-label="Public projects" className="mt-6 sm:mt-8">
         {switching ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2, 3, 4, 5].map((item) => (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((item) => (
               <div
                 key={item}
-                className="aspect-16/12 animate-pulse rounded-2xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/60"
+                className="aspect-16/10 animate-pulse rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/60"
               />
             ))}
           </div>
@@ -205,7 +207,7 @@ function ExplorePageContent({
             ) : null}
           </div>
         ) : (
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {projects.map((project) => (
               <ShowcaseProjectCard
                 key={project.id}

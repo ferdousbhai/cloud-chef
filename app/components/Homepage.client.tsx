@@ -13,11 +13,9 @@ const ProjectsHome = lazy(() =>
 export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicProjectView[] }) {
   const { data: session, isPending } = authClient.useSession();
   const signedIn = Boolean(session);
-  const heroProject = featuredProjects[0] ?? null;
-  const moreProjects = featuredProjects.slice(1);
 
   return (
-    <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
+    <div className="cloudchef-home-shell grow px-3 pb-12 pt-4 sm:px-6 lg:px-8">
       {isPending ? (
         <h1 className="sr-only">GhostBuild</h1>
       ) : signedIn ? (
@@ -28,70 +26,29 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
           </Suspense>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-14 py-10 sm:py-16">
-          <section
-            className={
-              heroProject
-                ? 'grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-12'
-                : 'mx-auto grid w-full max-w-lg justify-items-center gap-7 text-center'
-            }
-          >
-            <div
-              className={
-                heroProject
-                  ? 'grid justify-items-center gap-6 text-center lg:justify-items-start lg:text-left'
-                  : 'grid justify-items-center gap-6 text-center'
-              }
-            >
-              <div className="grid gap-3">
-                <p className="font-mono text-xs text-content-tertiary">claude · codex · gemini · antigravity</p>
-                <h1 className="font-display text-[clamp(2.25rem,5.5vw,3.75rem)] font-bold leading-[1.03] tracking-[-0.04em] text-content-primary text-balance">
-                  Use your own AI. Ship live.
-                </h1>
-                <p className="max-w-md text-base leading-relaxed text-content-secondary text-pretty">
-                  Keep the AI subscription you already pay for. Connect via MCP or git; GhostBuild stores your code and
-                  hosts it live from $5/mo.
-                </p>
-              </div>
-              <div className="grid w-full max-w-sm gap-2.5">
-                <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
-                <p
-                  className={
-                    heroProject ? 'text-xs text-content-tertiary lg:text-left' : 'text-xs text-content-tertiary'
-                  }
-                >
-                  Browse free · Hosting from{' '}
-                  <Link
-                    to="/pricing"
-                    className="font-medium text-content-secondary underline hover:text-content-primary"
-                  >
-                    $5/mo
-                  </Link>
-                </p>
-              </div>
+        <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-10 pb-8 pt-6 sm:gap-12 sm:pt-12">
+          <section className="mx-auto grid w-full max-w-xl justify-items-center gap-6 text-center">
+            <div className="grid gap-3">
+              <p className="font-mono text-xs text-content-tertiary">claude · codex · gemini · antigravity</p>
+              <h1 className="font-display text-[clamp(2.25rem,4.8vw,3.5rem)] font-medium leading-[1.06] tracking-[-0.038em] text-content-primary text-balance">
+                Use your own AI. Ship live.
+              </h1>
+              <p className="mx-auto max-w-md text-sm leading-relaxed text-content-secondary text-pretty sm:text-[15px]">
+                Bring the AI subscription you already pay for. Store your code and host live from $5/mo.
+              </p>
             </div>
-
-            {heroProject ? (
-              <div className="grid gap-3">
-                {moreProjects.length === 0 ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="font-mono text-xs text-content-tertiary">Live on GhostBuild</h2>
-                    <Link
-                      to="/explore"
-                      className="text-xs font-medium text-content-secondary no-underline hover:text-content-primary hover:underline"
-                    >
-                      See all
-                    </Link>
-                  </div>
-                ) : null}
-                <ul className="grid">
-                  <ShowcaseProjectCard project={heroProject} />
-                </ul>
-              </div>
-            ) : null}
+            <div className="grid w-full justify-items-center gap-2.5">
+              <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
+              <p className="text-xs text-content-tertiary">
+                Browse free · Hosting from{' '}
+                <Link to="/pricing" className="text-content-secondary underline hover:text-content-primary">
+                  $5/mo
+                </Link>
+              </p>
+            </div>
           </section>
 
-          {moreProjects.length > 0 ? <FeaturedGallery projects={moreProjects} /> : null}
+          {featuredProjects.length > 0 ? <FeaturedGallery projects={featuredProjects} /> : null}
         </div>
       )}
 
@@ -103,22 +60,20 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
 function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
   const gridClass =
     projects.length === 1
-      ? 'grid w-full max-w-md gap-5'
+      ? 'mx-auto grid w-full max-w-2xl gap-3'
       : projects.length === 2
-        ? 'grid w-full gap-5 sm:grid-cols-2'
-        : 'grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3';
+        ? 'mx-auto grid w-full max-w-5xl gap-3 sm:grid-cols-2'
+        : 'grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <section aria-label="Live on GhostBuild" className="grid gap-5 border-t border-bolt-elements-borderColor pt-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-bold tracking-tight text-content-primary sm:text-xl">
-          Live on GhostBuild
-        </h2>
+    <section aria-label="Live on GhostBuild" className="grid gap-5">
+      <div className="flex items-center justify-between gap-3 px-0.5">
+        <h2 className="font-mono text-xs text-content-tertiary">Live on GhostBuild</h2>
         <Link
           to="/explore"
-          className="inline-flex min-h-8 items-center rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3 text-xs font-medium text-content-primary no-underline transition-colors hover:bg-bolt-elements-background-depth-3"
+          className="text-xs font-medium text-content-secondary no-underline transition-colors hover:text-content-primary"
         >
-          See all
+          Explore all →
         </Link>
       </div>
       <ul className={gridClass}>

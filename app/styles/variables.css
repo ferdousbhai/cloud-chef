@@ -11,74 +11,74 @@
 
 :root,
 html.light {
-  --cc-accent: rgb(234, 88, 12);
+  --cc-accent: rgb(232, 92, 36);
   --cc-accent-ink: rgb(255, 255, 255);
-  --cc-background-primary: rgb(247, 248, 250);
+  --cc-background-primary: rgb(249, 249, 247);
   --cc-background-secondary: rgb(255, 255, 255);
-  --cc-background-tertiary: rgb(238, 240, 244);
-  --cc-background-highlight: rgb(229, 233, 240);
+  --cc-background-tertiary: rgb(240, 240, 237);
+  --cc-background-highlight: rgb(231, 232, 228);
   --cc-background-success: rgb(220, 252, 231);
   --cc-background-warning: rgb(254, 243, 199);
   --cc-background-error: rgb(255, 228, 230);
-  --cc-content-primary: rgb(17, 19, 24);
-  --cc-content-secondary: rgb(88, 96, 112);
-  --cc-content-tertiary: rgb(132, 141, 158);
-  --cc-content-accent: rgb(217, 78, 11);
+  --cc-content-primary: rgb(18, 19, 22);
+  --cc-content-secondary: rgb(92, 96, 108);
+  --cc-content-tertiary: rgb(138, 142, 154);
+  --cc-content-accent: rgb(214, 78, 24);
   --cc-content-success: rgb(21, 128, 61);
   --cc-content-warning: rgb(180, 83, 9);
   --cc-content-error: rgb(190, 18, 60);
   --cc-content-error-secondary: rgb(225, 29, 72);
   --cc-content-link: rgb(37, 99, 235);
-  --cc-border-transparent: rgba(17, 19, 24, 0.1);
-  --cc-border-selected: rgb(234, 88, 12);
+  --cc-border-transparent: rgba(18, 19, 22, 0.08);
+  --cc-border-selected: rgb(232, 92, 36);
   --background-primary: var(--cc-background-primary);
-  --background-primary-rgb: 247 248 250;
+  --background-primary-rgb: 249 249 247;
   --background-secondary-rgb: 255 255 255;
   --content-primary: var(--cc-content-primary);
-  --content-primary-rgb: 17 19 24;
+  --content-primary-rgb: 18 19 22;
   --content-secondary: var(--cc-content-secondary);
-  --content-secondary-rgb: 88 96 112;
+  --content-secondary-rgb: 92 96 108;
   --content-tertiary: var(--cc-content-tertiary);
-  --content-tertiary-rgb: 132 141 158;
+  --content-tertiary-rgb: 138 142 154;
   --content-link: var(--cc-content-link);
   --border-transparent: var(--cc-border-transparent);
-  --border-transparent-rgb: 17 19 24 / 0.1;
+  --border-transparent-rgb: 18 19 22 / 0.08;
 }
 
 :root,
 html.dark {
-  --cc-accent: rgb(255, 146, 84);
-  --cc-accent-ink: rgb(17, 18, 23);
-  --cc-background-primary: rgb(13, 14, 18);
-  --cc-background-secondary: rgb(21, 23, 30);
-  --cc-background-tertiary: rgb(30, 33, 43);
-  --cc-background-highlight: rgb(40, 44, 58);
+  --cc-accent: rgb(246, 144, 92);
+  --cc-accent-ink: rgb(13, 14, 18);
+  --cc-background-primary: rgb(9, 10, 13);
+  --cc-background-secondary: rgb(16, 18, 23);
+  --cc-background-tertiary: rgb(24, 27, 35);
+  --cc-background-highlight: rgb(34, 38, 49);
   --cc-background-success: rgb(20, 48, 34);
   --cc-background-warning: rgb(62, 43, 16);
   --cc-background-error: rgb(68, 22, 34);
-  --cc-content-primary: rgb(244, 245, 249);
-  --cc-content-secondary: rgb(163, 170, 188);
-  --cc-content-tertiary: rgb(113, 121, 142);
-  --cc-content-accent: rgb(255, 158, 102);
+  --cc-content-primary: rgb(244, 245, 248);
+  --cc-content-secondary: rgb(156, 162, 178);
+  --cc-content-tertiary: rgb(104, 111, 130);
+  --cc-content-accent: rgb(248, 158, 110);
   --cc-content-success: rgb(74, 222, 128);
   --cc-content-warning: rgb(251, 191, 36);
   --cc-content-error: rgb(253, 164, 175);
   --cc-content-error-secondary: rgb(251, 113, 133);
   --cc-content-link: rgb(125, 211, 252);
-  --cc-border-transparent: rgba(255, 255, 255, 0.1);
-  --cc-border-selected: rgb(255, 146, 84);
+  --cc-border-transparent: rgba(255, 255, 255, 0.08);
+  --cc-border-selected: rgb(246, 144, 92);
   --background-primary: var(--cc-background-primary);
-  --background-primary-rgb: 13 14 18;
-  --background-secondary-rgb: 21 23 30;
+  --background-primary-rgb: 9 10 13;
+  --background-secondary-rgb: 16 18 23;
   --content-primary: var(--cc-content-primary);
-  --content-primary-rgb: 244 245 249;
+  --content-primary-rgb: 244 245 248;
   --content-secondary: var(--cc-content-secondary);
-  --content-secondary-rgb: 163 170 188;
+  --content-secondary-rgb: 156 162 178;
   --content-tertiary: var(--cc-content-tertiary);
-  --content-tertiary-rgb: 113 121 142;
+  --content-tertiary-rgb: 104 111 130;
   --content-link: var(--cc-content-link);
   --border-transparent: var(--cc-border-transparent);
-  --border-transparent-rgb: 255 255 255 / 0.1;
+  --border-transparent-rgb: 255 255 255 / 0.08;
 }
 
 :root {

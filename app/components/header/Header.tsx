@@ -22,7 +22,7 @@ export function Header() {
   const ShipAppDialog = showShip ? getShipAppDialog() : undefined;
 
   return (
-    <header className="cloudchef-header flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b px-3 py-0.5 sm:px-4">
+    <header className="cloudchef-header sticky top-0 z-40 flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b bg-background-primary/80 px-3 py-0.5 backdrop-blur-xl sm:px-5">
       <div className="z-40 flex shrink-0 items-center gap-3 text-content-primary">
         <BrandLink
           variant="header"

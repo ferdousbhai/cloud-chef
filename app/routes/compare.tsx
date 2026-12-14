@@ -42,7 +42,7 @@ function ComparePage() {
     <ShowcaseShell>
       <main className="mx-auto grid w-full max-w-4xl gap-10 px-4 py-10 sm:px-6 sm:py-14">
         <header className="grid max-w-2xl gap-3">
-          <h1 className="font-display text-3xl font-bold tracking-tight text-content-primary sm:text-4xl">
+          <h1 className="font-display text-3xl font-medium tracking-[-0.03em] text-content-primary sm:text-4xl">
             Built-in AI builders vs. using your own AI
           </h1>
           <p className="text-sm leading-relaxed text-content-secondary sm:text-base">

@@ -106,7 +106,7 @@ function PersonPageContent({
   };
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-5 sm:px-6 sm:pt-10">
+    <main className="mx-auto w-full max-w-6xl px-3 pb-16 pt-6 sm:px-6 sm:pt-10">
       <header className="grid gap-4">
         <div className="flex items-center gap-4 sm:gap-7">
           <div className={liveCount > 0 ? 'showcase-avatar-ring shrink-0' : 'shrink-0'}>
@@ -122,7 +122,7 @@ function PersonPageContent({
           <div className="grid min-w-0 flex-1 gap-1.5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <h1 className="truncate font-display text-xl font-bold tracking-tight text-content-primary sm:text-3xl">
+                <h1 className="truncate font-display text-xl font-medium tracking-[-0.025em] text-content-primary sm:text-3xl">
                   {person.name}
                 </h1>
                 <p className="font-mono text-xs text-content-secondary sm:text-sm">@{person.username}</p>
@@ -239,13 +239,12 @@ function PersonPageContent({
             </p>
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
             {filteredProjects.map((project) => (
               <ShowcaseProjectCard
                 key={project.id}
                 project={project}
                 showOwner={false}
-                showDescription={false}
                 showPinned
                 showVisit={false}
                 like={{

@@ -168,33 +168,6 @@ export function ProjectPreviewTile({
   );
 }
 
-/** Compact external-link pill used on visual project cards. */
-export function VisitSitePill({
-  siteUrl,
-  projectName,
-  className,
-}: {
-  siteUrl: string;
-  projectName: string;
-  className?: string;
-}) {
-  return (
-    <a
-      href={siteUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`Open ${projectName} live site`}
-      className={classNames(
-        'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border border-bolt-elements-borderColor px-2.5 text-xs font-medium text-content-secondary no-underline transition-colors hover:border-content-secondary/40 hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
-        className,
-      )}
-    >
-      Visit
-      <ExternalLinkIcon className="size-3" aria-hidden />
-    </a>
-  );
-}
-
 /**
  * Interactive browser-framed live preview shown on `/<owner>/<slug>` when a project is live.
  */
