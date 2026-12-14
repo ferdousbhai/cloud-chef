@@ -8,10 +8,14 @@ import {
 import type { PlatformHostingEnv } from './types';
 
 const DAY_MS = 24 * 60 * 60_000;
+const MONTH_MS = 30 * DAY_MS;
+/** Global 24-hour managed deploy circuit breaker across non-operator accounts to prevent runaway build bills. */
+export const PLATFORM_DAILY_DEPLOY_CAP = 500;
 
 type UserHostingUsage = {
   projectCount: number;
   deploysToday: number;
+  deploysThisMonth: number;
 };
 
 type UserHostingSubscription = {
@@ -44,7 +48,7 @@ export type HostingInviteRecord = {
 
 export type HostingGateResult =
   | { allowed: true; plan: ResolvedHostingPlan }
-  | { allowed: false; status: 402 | 403 | 429; code: string; error: string; plan: ResolvedHostingPlan };
+  | { allowed: false; status: 402 | 403 | 429 | 503; code: string; error: string; plan: ResolvedHostingPlan };
 
 /** Whether `userId` is listed in `OPERATOR_USER_IDS`. */
 export function isOperatorUser(env: PlatformHostingEnv | undefined, userId: string): boolean {
@@ -81,9 +85,10 @@ export async function resolveUserHostingPlan(
   const operator = isOperatorUser(env, userId);
   const userRow = await db.prepare('SELECT email FROM "user" WHERE id = ?1').bind(userId).first<UserEmailRow>();
   const normalizedEmail = userRow?.email?.trim().toLowerCase() ?? null;
-  const since = now - DAY_MS;
+  const sinceDay = now - DAY_MS;
+  const sinceMonth = now - MONTH_MS;
 
-  const [inviteRow, subRow, projectsRow, deploysRow] = await Promise.all([
+  const [inviteRow, subRow, projectsRow, deploysDayRow, deploysMonthRow] = await Promise.all([
     normalizedEmail
       ? db
           .prepare('SELECT 1 AS hit FROM hosting_invites WHERE email = ?1')
@@ -111,7 +116,17 @@ export async function resolveUserHostingPlan(
          JOIN org_projects AS projects ON projects.id = deployments.project_id
          WHERE projects.created_by = ?1 AND deployments.created_at >= ?2`,
       )
-      .bind(userId, since)
+      .bind(userId, sinceDay)
+      .first<CountRow>()
+      .catch(() => ({ count: 0 })),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count
+         FROM project_deployments AS deployments
+         JOIN org_projects AS projects ON projects.id = deployments.project_id
+         WHERE projects.created_by = ?1 AND deployments.created_at >= ?2`,
+      )
+      .bind(userId, sinceMonth)
       .first<CountRow>()
       .catch(() => ({ count: 0 })),
   ]);
@@ -146,7 +161,8 @@ export async function resolveUserHostingPlan(
     limits: limitsForHostingPlan(tier),
     usage: {
       projectCount: projectsRow?.count ?? 0,
-      deploysToday: deploysRow?.count ?? 0,
+      deploysToday: deploysDayRow?.count ?? 0,
+      deploysThisMonth: deploysMonthRow?.count ?? 0,
     },
     invited,
     isOperator: operator,
@@ -182,13 +198,14 @@ export async function assertCanCreateProject(
   return { allowed: true, plan };
 }
 
-/** Enforces hosting plan access and 24-hour deploy quotas before claiming a managed build/deploy. */
+/** Enforces hosting plan access, 24h & 30d deploy quotas, and the platform-wide daily deploy circuit breaker. */
 export async function assertCanDeployProject(
   db: D1Database,
   env: PlatformHostingEnv | undefined,
   projectOwnerUserId: string,
+  now = Date.now(),
 ): Promise<HostingGateResult> {
-  const plan = await resolveUserHostingPlan(db, env, projectOwnerUserId);
+  const plan = await resolveUserHostingPlan(db, env, projectOwnerUserId, now);
   if (!plan.limits.canHost) {
     return {
       allowed: false,
@@ -204,6 +221,78 @@ export async function assertCanDeployProject(
       status: 429,
       code: 'deploy_quota_exceeded',
       error: `Daily publish limit reached (${plan.limits.maxDeploysPerDay}/day on ${plan.limits.label}). Try again tomorrow or upgrade in Settings.`,
+      plan,
+    };
+  }
+  if (plan.usage.deploysThisMonth >= plan.limits.maxDeploysPerMonth) {
+    return {
+      allowed: false,
+      status: 429,
+      code: 'monthly_deploy_quota_exceeded',
+      error: `Monthly publish limit reached (${plan.limits.maxDeploysPerMonth}/30 days on ${plan.limits.label}). Upgrade in Settings or contact support for higher volume.`,
+      plan,
+    };
+  }
+  if (!plan.isOperator) {
+    const platformDay = await db
+      .prepare('SELECT COUNT(*) AS count FROM project_deployments WHERE created_at >= ?1')
+      .bind(now - DAY_MS)
+      .first<CountRow>()
+      .catch(() => ({ count: 0 }));
+    if ((platformDay?.count ?? 0) >= PLATFORM_DAILY_DEPLOY_CAP) {
+      return {
+        allowed: false,
+        status: 503,
+        code: 'platform_deploy_cap_reached',
+        error: 'GhostBuild build capacity is temporarily paused due to high traffic. Please retry shortly.',
+        plan,
+      };
+    }
+  }
+  return { allowed: true, plan };
+}
+
+/** Enforces per-project collaborator caps based on the project owner's hosting plan. */
+export async function assertCanAddCollaborator(
+  db: D1Database,
+  env: PlatformHostingEnv | undefined,
+  projectId: string,
+  fallbackOwnerUserId: string,
+  now = Date.now(),
+): Promise<HostingGateResult> {
+  const ownerRow = await db
+    .prepare('SELECT created_by FROM org_projects WHERE id = ?1')
+    .bind(projectId)
+    .first<{ created_by: string | null }>();
+  const plan = await resolveUserHostingPlan(db, env, ownerRow?.created_by ?? fallbackOwnerUserId, now);
+  if (plan.limits.maxCollaboratorsPerProject <= 0) {
+    return {
+      allowed: false,
+      status: 402,
+      code: 'hosting_plan_required',
+      error: 'An active hosting plan is required to invite collaborators.',
+      plan,
+    };
+  }
+  const [membersRow, invitesRow] = await Promise.all([
+    db
+      .prepare('SELECT COUNT(*) AS count FROM org_project_access WHERE project_id = ?1')
+      .bind(projectId)
+      .first<CountRow>()
+      .catch(() => ({ count: 0 })),
+    db
+      .prepare('SELECT COUNT(*) AS count FROM project_invitations WHERE project_id = ?1 AND expires_at > ?2')
+      .bind(projectId, now)
+      .first<CountRow>()
+      .catch(() => ({ count: 0 })),
+  ]);
+  const total = (membersRow?.count ?? 0) + (invitesRow?.count ?? 0);
+  if (total >= plan.limits.maxCollaboratorsPerProject) {
+    return {
+      allowed: false,
+      status: 403,
+      code: 'collaborator_quota_exceeded',
+      error: `Your ${plan.limits.label} plan includes up to ${plan.limits.maxCollaboratorsPerProject} ${plan.limits.maxCollaboratorsPerProject === 1 ? 'collaborator' : 'collaborators'} per project. Upgrade in Settings to add more.`,
       plan,
     };
   }

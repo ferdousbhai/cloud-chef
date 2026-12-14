@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { controlPlaneDatabase } from '~/test/control-plane-d1';
 import {
   addHostingInvite,
+  assertCanAddCollaborator,
   assertCanCreateProject,
   assertCanDeployProject,
   listHostingInvites,
+  PLATFORM_DAILY_DEPLOY_CAP,
   removeHostingInvite,
   resolveUserHostingPlan,
   upsertHostingSubscription,
@@ -198,5 +200,76 @@ describe('hosting plans, invite allowlist, and quotas', () => {
 
     await removeHostingInvite(db, 'FRIEND@EXAMPLE.COM');
     expect((await listHostingInvites(db)).map((entry) => entry.email)).toEqual(['newpal@example.com']);
+  });
+
+  it('enforces monthly deploy caps, global platform deploy circuit breaker, and per-project collaborator caps', async () => {
+    const { database, db } = seedUsers();
+    const env = { OPERATOR_USER_IDS: 'op' };
+    await upsertHostingSubscription(db, {
+      userId: 'starter',
+      stripeCustomerId: 'cus_s',
+      stripeSubscriptionId: 'sub_s',
+      plan: 'starter',
+      status: 'active',
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    });
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, name, slug, artifact_repo, created_from, created_by, created_at)
+        VALUES ('p-starter', 'conn-starter', 'Demo', 'demo', 't-p-starter', 'zip', 'starter', 1);
+    `);
+
+    const now = Date.now();
+    // 100 deploys spread over the past 15 days (under 10/day, at 100/month cap) triggers monthly limit.
+    const insertDeploy = database.prepare(
+      `INSERT INTO project_deployments (id, project_id, branch, commit_sha, kind, state, attempt, claimed_by, created_at, updated_at)
+       VALUES (?, 'p-starter', 'main', ?, 'production', 'succeeded', 1, 'starter', ?, ?)`,
+    );
+    for (let index = 1; index <= 100; index += 1) {
+      const at = now - (2 + (index % 15)) * 24 * 60 * 60_000;
+      insertDeploy.run(`m-${index}`, String(index).padStart(40, '0'), at, at);
+    }
+    expect(await assertCanDeployProject(db, env, 'starter', now)).toMatchObject({
+      allowed: false,
+      status: 429,
+      code: 'monthly_deploy_quota_exceeded',
+    });
+
+    // Global 24h platform circuit breaker blocks non-operators while operator still passes.
+    await upsertHostingSubscription(db, {
+      userId: 'pro',
+      stripeCustomerId: 'cus_p',
+      stripeSubscriptionId: 'sub_p',
+      plan: 'pro',
+      status: 'active',
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    });
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, name, slug, artifact_repo, created_from, created_by, created_at)
+        VALUES ('p-pro', 'conn-pro', 'Pro App', 'pro-app', 't-p-pro', 'zip', 'pro', 1);
+    `);
+    for (let index = 1; index <= PLATFORM_DAILY_DEPLOY_CAP; index += 1) {
+      const at = now - 60_000;
+      insertDeploy.run(`g-${index}`, String(index + 1000).padStart(40, '0'), at, at);
+    }
+    expect(await assertCanDeployProject(db, env, 'pro', now)).toMatchObject({
+      allowed: false,
+      status: 503,
+      code: 'platform_deploy_cap_reached',
+    });
+    expect((await assertCanDeployProject(db, env, 'op', now)).allowed).toBe(true);
+
+    // Collaborator cap: Starter gets 1 collaborator per project; adding a second is blocked with 403.
+    expect((await assertCanAddCollaborator(db, env, 'p-starter', 'starter', now)).allowed).toBe(true);
+    database.exec(`
+      INSERT INTO org_project_access (project_id, user_id, role, granted_at)
+        VALUES ('p-starter', 'friend', 'edit', 1);
+    `);
+    expect(await assertCanAddCollaborator(db, env, 'p-starter', 'starter', now)).toMatchObject({
+      allowed: false,
+      status: 403,
+      code: 'collaborator_quota_exceeded',
+    });
   });
 });

@@ -18,6 +18,8 @@ export type HostingPlanLimits = {
   priceMonthlyUsd: number | null;
   maxProjects: number;
   maxDeploysPerDay: number;
+  maxDeploysPerMonth: number;
+  maxCollaboratorsPerProject: number;
   allowAddons: boolean;
   canHost: boolean;
 };
@@ -29,6 +31,8 @@ const PLAN_LIMITS_BY_TIER = {
     priceMonthlyUsd: null,
     maxProjects: 0,
     maxDeploysPerDay: 0,
+    maxDeploysPerMonth: 0,
+    maxCollaboratorsPerProject: 0,
     allowAddons: false,
     canHost: false,
   },
@@ -38,6 +42,8 @@ const PLAN_LIMITS_BY_TIER = {
     priceMonthlyUsd: 5,
     maxProjects: 3,
     maxDeploysPerDay: 10,
+    maxDeploysPerMonth: 100,
+    maxCollaboratorsPerProject: 1,
     allowAddons: false,
     canHost: true,
   },
@@ -47,6 +53,8 @@ const PLAN_LIMITS_BY_TIER = {
     priceMonthlyUsd: 0,
     maxProjects: 10,
     maxDeploysPerDay: 30,
+    maxDeploysPerMonth: 300,
+    maxCollaboratorsPerProject: 10,
     allowAddons: true,
     canHost: true,
   },
@@ -56,6 +64,8 @@ const PLAN_LIMITS_BY_TIER = {
     priceMonthlyUsd: 20,
     maxProjects: 20,
     maxDeploysPerDay: 60,
+    maxDeploysPerMonth: 600,
+    maxCollaboratorsPerProject: 5,
     allowAddons: true,
     canHost: true,
   },
@@ -65,6 +75,8 @@ const PLAN_LIMITS_BY_TIER = {
     priceMonthlyUsd: 0,
     maxProjects: 500,
     maxDeploysPerDay: 500,
+    maxDeploysPerMonth: 5000,
+    maxCollaboratorsPerProject: 100,
     allowAddons: true,
     canHost: true,
   },

@@ -37,6 +37,7 @@ import {
   shareProject,
 } from '~/lib/cloudflare/data/project-shares.server';
 import { accountRuntimeFor, readerRuntime, scanProjectSafety, tokenUser } from './command-line';
+import { assertCanAddCollaborator, isPlatformHostConnection } from '~/lib/.server/hosting';
 import { invitationLink, sendSharedEmail } from './project-shares';
 import { projectIdOfPath } from './projects';
 import { signedIn } from './signed-in';
@@ -1021,6 +1022,12 @@ export async function commandLineSharesAddAction({ request, env }: { request: Re
         { error: 'Too many shares at once. Try again in a minute.' },
         { status: 429, headers: NO_STORE },
       );
+    }
+    if (await isPlatformHostConnection(env.DB, project.connectionId)) {
+      const gate = await assertCanAddCollaborator(env.DB, env, project.id, userId);
+      if (!gate.allowed) {
+        return Response.json({ error: gate.error, code: gate.code }, { status: gate.status, headers: NO_STORE });
+      }
     }
     const actor = await env.DB.prepare('SELECT name, username FROM "user" WHERE id = ?')
       .bind(userId)

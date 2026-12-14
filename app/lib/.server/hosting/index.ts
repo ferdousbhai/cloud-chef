@@ -8,7 +8,7 @@ export {
   isPlatformHostConnection,
   isPlatformHostingAccount,
 } from './platform-hosting';
-export { assertCanCreateProject, assertCanDeployProject } from './plans';
+export { assertCanAddCollaborator, assertCanCreateProject, assertCanDeployProject } from './plans';
 
 /**
  * Resolves the internal HostingProvider backend for a project.

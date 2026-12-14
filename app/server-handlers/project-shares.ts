@@ -4,7 +4,7 @@ import { hasSameOrigin, readJsonRequest, withinAddressRateLimit } from '~/lib/.s
 import { getAuthSession, setSessionContext } from '~/lib/.server/auth';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { SENDER } from '~/lib/.server/email-sender';
-import { ensureManagedUserSpace } from '~/lib/.server/hosting';
+import { assertCanAddCollaborator, ensureManagedUserSpace, isPlatformHostConnection } from '~/lib/.server/hosting';
 import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import { listSharedProjects, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
 import { shownName } from '~/lib/shown-name';
@@ -79,6 +79,12 @@ export function addProjectShareAction({ request, env }: { request: Request; env:
     const { success } = await env.SIGN_IN_RATE_LIMITER.limit({ key: `share:${session.user.id}` });
     if (!success) {
       return Response.json({ error: 'Too many shares at once. Try again in a minute.' }, { status: 429 });
+    }
+    if (await isPlatformHostConnection(env.DB, project.connectionId)) {
+      const gate = await assertCanAddCollaborator(env.DB, env, project.id, session.user.id);
+      if (!gate.allowed) {
+        return Response.json({ error: gate.error, code: gate.code }, { status: gate.status });
+      }
     }
     const outcome = await shareProject(env.DB, {
       project,
