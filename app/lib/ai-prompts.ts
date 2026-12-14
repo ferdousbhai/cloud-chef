@@ -58,7 +58,7 @@ export function fixDeployPrompt(args: {
   reason?: string | null;
   origin?: string;
 }): string {
-  const details = [args.stage ? `stage: ${args.stage}` : null, args.reason?.trim() || null].filter(Boolean).join(' — ');
+  const details = [args.stage ? `stage: ${args.stage}` : null, args.reason?.trim() || null].filter(Boolean).join('; ');
   return `Shipping ${args.projectRef} failed on ${args.branch} (${args.commit.slice(0, 7)})${details ? `: ${details}` : ''}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, read the log with ghostbuild run list -R ${args.projectRef}, fix it, verify locally, and push to ${args.branch}.`;
 }
 

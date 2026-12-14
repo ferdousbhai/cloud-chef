@@ -1,15 +1,15 @@
 {
-  "name": "cloudchef",
-  "description": "A visual, friendly home for your code and live apps—built with your local AI coding agents",
+  "name": "ghostbuild",
+  "description": "Code hosting and live deploys for apps built with your own AI",
   "private": true,
   "license": "Apache-2.0",
-  "homepage": "https://cloudchef.build",
+  "homepage": "https://ghostbuild.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ferdousbhai/cloud-chef.git"
+    "url": "git+https://github.com/ferdousbhai/ghostbuild.git"
   },
   "bugs": {
-    "url": "https://github.com/ferdousbhai/cloud-chef/issues"
+    "url": "https://github.com/ferdousbhai/ghostbuild/issues"
   },
   "type": "module",
   "version": "0.0.8",

@@ -1,21 +1,13 @@
 import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react';
-import { ChatBubbleIcon, CheckIcon, HeartFilledIcon, HeartIcon, Share2Icon } from '~/components/ui/inline-icons';
+import { CheckIcon, Share2Icon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
 import { loadPersonProjects, setBio } from '~/lib/showcase-api';
-import {
-  BIO_MAX,
-  countLabel,
-  timeAgo,
-  type PublicPerson,
-  type PublicProjectView,
-  type ShowcaseCursor,
-} from '~/lib/showcase';
+import { BIO_MAX, countLabel, type PublicPerson, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
-import { ProjectPreviewTile, VisitSitePill } from './ProjectPreview';
-import { PostLink } from './ShowcaseLinks';
+import { ShowcaseProjectCard } from './ShowcaseProjectCard';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
 const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
@@ -23,8 +15,8 @@ const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module
 type ProfileFilter = 'all' | 'live' | 'remixes';
 
 /**
- * Instagram-inspired visual profile at `/<username>`: circular avatar with studio ring, display name, handle,
- * live stats, follow/share controls, bio, and a responsive visual showcase grid of public projects.
+ * Minimalist visual profile at `/<username>`: avatar with live-apps ring, handle, mono stats, bio,
+ * and a screenshot-first project grid.
  */
 export function PersonPage({
   person: initialPerson,
@@ -83,7 +75,7 @@ function PersonPageContent({
   onPersonChange: (nextPerson: PublicPerson) => void;
   onLoadMore: () => void;
 }) {
-  const { viewer, isFollowing, toggleFollow } = useShowcaseViewer();
+  const { viewer, isFollowing, toggleFollow, hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
   const [copiedProfile, setCopiedProfile] = useState(false);
   const [filter, setFilter] = useState<ProfileFilter>('all');
   const own = viewer?.signedIn === true && viewer.me.username === person.username;
@@ -165,22 +157,27 @@ function PersonPageContent({
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-content-secondary">
               <span>
-                <strong className="font-semibold text-content-primary tabular-nums">{person.projects}</strong>{' '}
+                <strong className="font-mono font-semibold text-content-primary tabular-nums">{person.projects}</strong>{' '}
                 {person.projects === 1 ? 'project' : 'projects'}
               </span>
               {liveCount > 0 ? (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden />
-                  <strong className="font-semibold text-content-primary tabular-nums">{liveCount}</strong> live
+                  <span className="size-1.5 rounded-full bg-(--cc-content-success)" aria-hidden />
+                  <strong className="font-mono font-semibold text-content-primary tabular-nums">
+                    {liveCount}
+                  </strong>{' '}
+                  live
                 </span>
               ) : null}
               <span>
-                <strong className="font-semibold text-content-primary tabular-nums">{followers}</strong>{' '}
+                <strong className="font-mono font-semibold text-content-primary tabular-nums">{followers}</strong>{' '}
                 {followers === 1 ? 'follower' : 'followers'}
               </span>
               {followingCount > 0 ? (
                 <span>
-                  <strong className="font-semibold text-content-primary tabular-nums">{followingCount}</strong>{' '}
+                  <strong className="font-mono font-semibold text-content-primary tabular-nums">
+                    {followingCount}
+                  </strong>{' '}
                   following
                 </span>
               ) : null}
@@ -236,15 +233,27 @@ function PersonPageContent({
             <p className="max-w-sm text-sm text-content-secondary">
               {projects.length === 0
                 ? own
-                  ? 'Switch any project to Public in its Settings to showcase it here.'
+                  ? 'Switch a project to Public in Settings to show it here.'
                   : `When ${person.name} shares a public project, it appears here.`
-                : 'Try switching back to All to see every public project.'}
+                : 'Switch back to All to see every public project.'}
             </p>
           </div>
         ) : (
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
             {filteredProjects.map((project) => (
-              <ProjectProfileTile key={project.id} project={project} />
+              <ShowcaseProjectCard
+                key={project.id}
+                project={project}
+                showOwner={false}
+                showDescription={false}
+                showPinned
+                showVisit={false}
+                like={{
+                  liked: hasLiked(project.id),
+                  count: likeCountFor(project.id, project.likeCount ?? 0),
+                  onToggle: () => toggleLike(project.id, project.likeCount ?? 0),
+                }}
+              />
             ))}
           </ul>
         )}
@@ -257,79 +266,6 @@ function PersonPageContent({
         ) : null}
       </section>
     </main>
-  );
-}
-
-function ProjectProfileTile({ project }: { project: PublicProjectView }) {
-  const { hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
-  const liked = hasLiked(project.id);
-  const likeCount = likeCountFor(project.id, project.likeCount ?? 0);
-  const when = timeAgo(project.updatedAt);
-
-  return (
-    <li className="visual-project-card flex min-w-0 flex-col overflow-hidden rounded-2xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1">
-      <ProjectPreviewTile
-        name={project.name}
-        seed={`${project.owner.username}/${project.slug}`}
-        siteUrl={project.siteUrl}
-        siteFrameable={project.siteFrameable}
-        coverUrl={project.coverUrl}
-        pinned={Boolean(project.pinned)}
-        href={project.path}
-      />
-      <div className="flex flex-1 flex-col gap-2 p-4">
-        <PostLink
-          path={project.path}
-          className="line-clamp-1 text-[15px] font-semibold tracking-tight text-content-primary hover:underline"
-        >
-          {project.name}
-        </PostLink>
-        {project.description ? (
-          <p className="line-clamp-2 text-xs leading-relaxed text-content-secondary wrap-anywhere">
-            {project.description}
-          </p>
-        ) : null}
-        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2 text-xs text-content-tertiary">
-          <span>{/^\d/.test(when) ? `${when} ago` : when}</span>
-          {project.remixedFrom ? (
-            <span className="truncate">
-              Remix of{' '}
-              <PostLink path={project.remixedFrom.path} className="text-content-secondary hover:underline">
-                @{project.remixedFrom.username}/{project.remixedFrom.title}
-              </PostLink>
-            </span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={liked}
-              aria-label={liked ? `Unlike ${project.name}` : `Like ${project.name}`}
-              onClick={() => toggleLike(project.id, project.likeCount ?? 0)}
-              className={classNames(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors',
-                liked
-                  ? 'bg-rose-500/15 text-rose-500'
-                  : 'text-content-tertiary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
-              )}
-            >
-              {liked ? (
-                <HeartFilledIcon className="size-3.5" aria-hidden />
-              ) : (
-                <HeartIcon className="size-3.5" aria-hidden />
-              )}
-              {likeCount > 0 ? <span>{likeCount}</span> : null}
-            </button>
-            {project.commentCount > 0 ? (
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <ChatBubbleIcon className="size-3.5" aria-hidden />
-                {project.commentCount}
-              </span>
-            ) : null}
-            {project.siteUrl ? <VisitSitePill siteUrl={project.siteUrl} projectName={project.name} /> : null}
-          </div>
-        </div>
-      </div>
-    </li>
   );
 }
 

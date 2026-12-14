@@ -23,11 +23,5 @@ function SignIn() {
   if (isPending || session) {
     return <Loading />;
   }
-  return (
-    <SignInPrompt
-      title="Sign in to GhostBuild"
-      description="Your visual home for code, live apps, and projects you build with AI."
-      returnTo="/"
-    />
-  );
+  return <SignInPrompt title="Sign in to GhostBuild" returnTo="/" />;
 }

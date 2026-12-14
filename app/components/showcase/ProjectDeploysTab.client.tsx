@@ -171,12 +171,11 @@ export function ProjectDeploysTab({
       {data.deployments.length === 0 ? (
         <div className="showcase-card grid gap-3 p-6 text-sm text-content-secondary">
           <div className="grid gap-1">
-            <p className="font-semibold text-content-primary">Stored as code — not shipped live yet</p>
+            <p className="font-semibold text-content-primary">Code only (not live yet)</p>
             <p>
-              GhostBuild stores any project’s code automatically. Push an{' '}
-              <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
+              Push an <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
               <code className="font-mono text-xs">ghostbuild.json</code> to{' '}
-              <code className="font-mono text-xs">main</code> and GhostBuild ships it live automatically.
+              <code className="font-mono text-xs">main</code> and GhostBuild deploys it automatically.
             </p>
           </div>
           {canEdit ? (

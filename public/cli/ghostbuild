@@ -2014,13 +2014,12 @@ skill_text() {
   cat <<'GHOSTBUILD_SKILL_END'
 ---
 name: ghostbuild
-description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other local AI coding agent via the `ghostbuild` CLI — build personalized projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
+description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other local AI coding agent via the `ghostbuild` CLI: build projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
 ---
 
 # GhostBuild (`ghostbuild` CLI)
 
-GhostBuild (`ghostbuild.dev`) is a friendly, visual home for building personalized projects, storing code, and shipping live apps on
-managed hosting—no cloud account setup required. Users sign in with Google, build locally with their AI
+GhostBuild (`ghostbuild.dev`) is a place to store code and ship live apps on managed hosting with no cloud account setup. Users sign in with Google, build locally with their AI
 coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps
 (Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and go live
 automatically on every push (`main` live, other branches as previews). Run `ghostbuild help` for every command, and pass
@@ -2030,14 +2029,14 @@ automatically on every push (`main` live, other branches as previews). Run `ghos
 
 - Use plain, everyday words instead of git, GitHub, or cloud-infrastructure jargon unless the user asks for technical details:
   - Say **project** (not repository/repo), **remix** (not fork), **ship / put live** (not deploy), **comments** (not issues).
-- Never mention internal hosting providers to the user—GhostBuild handles hosting automatically.
+- Never mention internal hosting providers to the user; GhostBuild handles hosting automatically.
 - Handle git commands, branches, and `ghostbuild` CLI calls yourself; report outcomes clearly (e.g., project link, live URL, or preview URL).
 
 ## Setup (handle automatically)
 
 - If `ghostbuild` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`ghostbuild auth status` fails), run `ghostbuild auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings or `/pricing`). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
+- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons; manage in Settings or `/pricing`). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 
@@ -2060,16 +2059,16 @@ automatically on every push (`main` live, other branches as previews). Run `ghos
   `ghostbuild` remote, and pushes to `main`. Without `--push` it creates an empty project. On a folder without git
   commits, it uploads the files as the first save. Flags: `--remote NAME`, `--account ACCOUNT`, `--source DIR`.
 - `ghostbuild repo edit OWNER/NAME --visibility public|private` changes visibility. Making a project public requires
-  `--accept-visibility-change-consequences` when non-interactive — ask the user first, since anyone on the web can then
+  `--accept-visibility-change-consequences` when non-interactive. Ask the user first, since anyone on the web can then
   view, try, and remix the project.
 - `ghostbuild repo rename NEW-NAME [-R OWNER/NAME]` renames the project and updates local git remotes (old links keep
-  redirecting). Needs `--yes` when non-interactive — ask the user first.
+  redirecting). Needs `--yes` when non-interactive; ask the user first.
 - `ghostbuild repo delete [OWNER/NAME] [--yes]` permanently deletes the project, its code, and its live deployment
-  (owner only). Needs `--yes` when non-interactive — ALWAYS ask the user before deleting.
+  (owner only). Needs `--yes` when non-interactive; ALWAYS ask the user before deleting.
 - `ghostbuild branch list [-R PROJECT] [--json]` lists branches; `ghostbuild branch delete BRANCH [-R PROJECT]` deletes a
   non-`main` branch.
 - `ghostbuild repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only; normal pushes to
-  `main` never rewrite history). Needs `--accept-history-rewrite` when non-interactive — ask the user first.
+  `main` never rewrite history). Needs `--accept-history-rewrite` when non-interactive; ask the user first.
 
 ## Public projects and remixes
 

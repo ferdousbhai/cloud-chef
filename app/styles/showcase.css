@@ -1,5 +1,5 @@
 @layer components {
-  /* Visual-first profile and project studio surfaces. */
+  /* Minimalist visual-first surfaces for profiles, explore, and project pages. */
 
   .showcase-page {
     --showcase-surface: var(--cc-background-secondary);
@@ -9,41 +9,45 @@
   }
 
   .showcase-avatar {
-    background: color-mix(in srgb, var(--cc-accent) 18%, var(--cc-background-secondary));
+    background: var(--cc-background-tertiary);
     color: var(--cc-content-primary);
     box-shadow: 0 0 0 1px var(--cc-border-transparent);
   }
 
   .showcase-avatar-ring {
-    background: linear-gradient(135deg, #f43f5e, #fb923c, #a855f7);
-    padding: 2.5px;
     border-radius: 9999px;
+    box-shadow: 0 0 0 2px var(--cc-content-success);
+    padding: 2px;
   }
 
   .showcase-card {
     background: var(--showcase-surface, var(--cc-background-secondary));
     border: 1px solid var(--showcase-rule, var(--cc-border-transparent));
-    border-radius: 1rem;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
-  }
-
-  .studio-hero-glow {
-    background:
-      radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--cc-accent) 14%, transparent), transparent 72%),
-      radial-gradient(45% 40% at 85% 15%, rgba(168, 85, 247, 0.08), transparent 70%);
+    border-radius: var(--cc-radius-lg);
   }
 
   .visual-project-card {
-    transition:
-      transform 180ms var(--cc-ease),
-      box-shadow 180ms var(--cc-ease),
-      border-color 180ms var(--cc-ease);
+    transition: border-color 180ms var(--cc-ease);
   }
 
   .visual-project-card:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--cc-content-primary) 22%, transparent);
-    box-shadow: 0 16px 34px -18px rgba(0, 0, 0, 0.45);
+    border-color: color-mix(in srgb, var(--cc-content-primary) 24%, transparent);
+  }
+
+  .like-button[aria-pressed='true'] svg {
+    animation: cc-like-pop 150ms var(--cc-ease);
+  }
+
+  @keyframes cc-like-pop {
+    0% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.24);
+    }
+    100% {
+      transform: scale(1);
+    }
   }
 
   .no-scrollbar {

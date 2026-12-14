@@ -39,7 +39,7 @@ type SectionName = (typeof SECTION_NAMES)[number];
 const SECTION_UNAVAILABLE = 'CloudChef could not read this section, so it is missing from this export.';
 
 const EXPORT_COVERS =
-  'Every record the CloudChef control plane — the operator-held database — stores for this account, and nothing else.';
+  'Every record the GhostBuild control plane (the operator-held database) stores for this account, and nothing else.';
 
 const EXPORT_OMITS = [
   'Project code, git history, and build logs. These live in the connected Cloudflare account, not in the control plane. Clone a project or download a ZIP from its project page.',

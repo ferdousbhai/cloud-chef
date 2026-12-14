@@ -54,7 +54,7 @@ const DESKTOP_APPS: readonly DesktopAppConfig[] = [
 
 /**
  * First-class remote MCP setup snippets for Antigravity Desktop, Claude Desktop, and Codex Desktop.
- * Uses GhostBuild's OAuth 2.1 endpoint (`https://ghostbuild.dev/mcp`) — zero CLI or manual tokens needed.
+ * Uses GhostBuild's OAuth 2.1 endpoint (`https://ghostbuild.dev/mcp`); no CLI or manual tokens needed.
  */
 export function McpSetupCard({ origin }: { origin?: string }) {
   const [selected, setSelected] = useState<DesktopAppId>('antigravity');

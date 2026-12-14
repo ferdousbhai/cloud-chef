@@ -104,10 +104,7 @@ function Approve({ initialCode, userEmail }: { initialCode: string; userEmail: s
             <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
               Connected.
             </h1>
-            <p className="text-sm text-content-secondary">
-              Close this tab and go back to your AI coding agent or terminal—you&apos;re ready to create, save, and
-              ship.
-            </p>
+            <p className="text-sm text-content-secondary">Close this tab and return to your agent or terminal.</p>
             <div>
               <LinkButton to="/" variant="neutral" size="sm">
                 View your projects

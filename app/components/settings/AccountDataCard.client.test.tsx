@@ -220,7 +220,7 @@ describe('AccountDataCard', () => {
       confirmation: ACCOUNT_DELETION_CONFIRMATION,
       acknowledgeCloudflareResourcesRetained: true,
     });
-    expect(document.body.textContent).toContain('Cloudflare did not confirm that CloudChef’s access was removed');
+    expect(document.body.textContent).toContain('Cloudflare did not confirm that GhostBuild’s access was removed');
     expect(document.body.textContent).toContain('still in the Cloudflare accounts they were deployed to');
   });
 
@@ -276,14 +276,14 @@ describe('AccountDataCard', () => {
     expect(text).toContain(
       "because the account Acme, the account Sara's sites and another person working on their own still build there with it",
     );
-    expect(text).toContain('Cloudflare did not confirm that CloudChef’s access was removed');
+    expect(text).toContain('Cloudflare did not confirm that GhostBuild’s access was removed');
   });
 
   it('says Cloudflare confirmed the access was removed when it did', async () => {
     const text = await deleteAnswering({ cloudflareAuthorizationRevoked: true, workspacesLeftIn: [] });
 
     expect(text).toContain('encrypted credentials');
-    expect(text).toContain('Cloudflare confirmed that CloudChef’s access was removed');
+    expect(text).toContain('Cloudflare confirmed that GhostBuild’s access was removed');
   });
 
   it('offers a Google re-sign-in when the session is not freshly re-authenticated', async () => {

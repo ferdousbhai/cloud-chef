@@ -99,7 +99,7 @@ export function CommandLineCard() {
     <SettingsCard
       id="command-line"
       title="Desktop apps & CLI"
-      description="Connect Antigravity, Claude Desktop, or Codex via MCP — or use the terminal CLI."
+      description="Connect Antigravity, Claude Desktop, or Codex via MCP, or use the CLI."
     >
       <div className="mt-3 grid gap-3">
         <McpSetupCard />
@@ -121,8 +121,8 @@ export function CommandLineCard() {
         </details>
       </div>
       <p className="mt-3 text-xs text-content-tertiary">
-        Connected desktop apps and CLI sign-ins appear below. For scripts or CI, create a token here and pass it as
-        GHOSTBUILD_TOKEN or Authorization: Bearer.
+        Connected apps and CLI logins appear below. For scripts or CI, make a token and pass it as GHOSTBUILD_TOKEN or
+        Authorization: Bearer.
       </p>
 
       {created !== null ? (

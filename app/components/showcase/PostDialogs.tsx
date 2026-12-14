@@ -6,7 +6,7 @@ import { reportProject } from '~/lib/showcase-api';
 import { REPORT_REASON_LABELS, REPORT_REASONS, type ReportReason } from '~/lib/showcase';
 
 const TEXTAREA_CLASS =
-  'w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden';
+  'w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary';
 
 function ErrorLine({ error }: { error: string | null }) {
   return error ? (

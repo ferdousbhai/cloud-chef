@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
+import { Route as CompareRouteImport } from './routes/compare';
 import { Route as ExploreRouteImport } from './routes/explore';
 import { Route as NotificationsRouteImport } from './routes/notifications';
 import { Route as PricingRouteImport } from './routes/pricing';
@@ -29,6 +30,11 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in.index';
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any);
 const ExploreRoute = ExploreRouteImport.update({
@@ -109,6 +115,7 @@ const SignInIndexRoute = SignInIndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
+  '/compare': typeof CompareRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
   '/pricing': typeof PricingRoute;
@@ -127,6 +134,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
+  '/compare': typeof CompareRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
   '/pricing': typeof PricingRoute;
@@ -146,6 +154,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
+  '/compare': typeof CompareRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
   '/pricing': typeof PricingRoute;
@@ -166,6 +175,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | '/'
+    | '/compare'
     | '/explore'
     | '/notifications'
     | '/pricing'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
+    | '/compare'
     | '/explore'
     | '/notifications'
     | '/pricing'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/compare'
     | '/explore'
     | '/notifications'
     | '/pricing'
@@ -221,6 +233,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
+  CompareRoute: typeof CompareRoute;
   ExploreRoute: typeof ExploreRoute;
   NotificationsRoute: typeof NotificationsRoute;
   PricingRoute: typeof PricingRoute;
@@ -245,6 +258,13 @@ declare module '@tanstack/react-router' {
       path: '/';
       fullPath: '/';
       preLoaderRoute: typeof IndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/compare': {
+      id: '/compare';
+      path: '/compare';
+      fullPath: '/compare';
+      preLoaderRoute: typeof CompareRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/explore': {
@@ -357,6 +377,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CompareRoute: CompareRoute,
   ExploreRoute: ExploreRoute,
   NotificationsRoute: NotificationsRoute,
   PricingRoute: PricingRoute,

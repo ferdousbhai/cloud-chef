@@ -30,13 +30,17 @@ export function TrustFooter({ className = '' }: { className?: string }) {
           reassurance. */}
       <div className="mx-auto flex w-full max-w-270 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="text-xs text-content-tertiary">
-          <a className="underline underline-offset-4" href="https://github.com/ferdousbhai/cloud-chef">
+          <Link className="underline underline-offset-4" to="/compare">
+            Compare
+          </Link>{' '}
+          ·{' '}
+          <a className="underline underline-offset-4" href="https://github.com/ferdousbhai/ghostbuild">
             Open source
           </a>{' '}
           ·{' '}
           <a
             className="underline underline-offset-4"
-            href="https://github.com/sponsors/ferdousbhai?metadata_campaign=cloudchef-app"
+            href="https://github.com/sponsors/ferdousbhai?metadata_campaign=ghostbuild-app"
           >
             Sponsor
           </a>

@@ -25,7 +25,7 @@ export function HostingPlanCard() {
       return null;
     }
     return new URLSearchParams(window.location.search).get('billing') === 'canceled'
-      ? { tone: 'info', text: 'Checkout canceled — your plan was not changed.' }
+      ? { tone: 'info', text: 'Checkout canceled. Your plan did not change.' }
       : null;
   });
 
@@ -60,7 +60,7 @@ export function HostingPlanCard() {
           }
           setBanner({
             tone: 'success',
-            text: `Your ${confirmed.limits.label} hosting plan is active — your personal space is ready.`,
+            text: `Your ${confirmed.limits.label} plan is active. Your space is ready.`,
           });
           clearQuery();
         })
@@ -94,7 +94,7 @@ export function HostingPlanCard() {
           role="status"
           className={`showcase-card px-4 py-3 text-xs ${
             banner.tone === 'success'
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+              ? 'border-content-success/30 bg-background-success text-content-success'
               : 'text-content-secondary'
           }`}
         >
@@ -140,7 +140,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
       {status.subscription?.status === 'past_due' ? (
         <div
           role="alert"
-          className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
+          className="rounded-lg border border-content-warning/30 bg-background-warning px-3.5 py-2.5 text-xs text-content-warning"
         >
           Your last payment didn’t go through. Update your payment method in <strong>Manage billing</strong> to resume
           publishing.
@@ -165,7 +165,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
           <p className="text-xs text-content-secondary">
             {status.limits.canHost
               ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
-              : 'Personal app hosting is currently for invited friends or paid Starter ($5/mo) and Pro ($20/mo) plans. You can still explore, like, comment, and edit projects shared with you.'}
+              : 'Personal hosting requires an invite, Starter ($5/mo), or Pro ($20/mo). You can still browse, comment, and edit projects shared with you.'}
           </p>
         </div>
         {status.subscription?.canOpenPortal ? (
@@ -199,10 +199,10 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
                   Choose Starter
                 </Button>
               ) : (
-                <span className="text-[11px] text-content-tertiary">Invite-only beta — checkout opening soon</span>
+                <span className="text-[11px] text-content-tertiary">Invite-only beta; checkout opening soon</span>
               )
             ) : status.tier === 'starter' ? (
-              <span className="text-[11px] font-medium text-emerald-500">Current plan</span>
+              <span className="text-xs font-medium text-content-success">Current plan</span>
             ) : null}
           </div>
 
@@ -227,7 +227,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
                 Upgrade to Pro
               </Button>
             ) : (
-              <span className="text-[11px] text-content-tertiary">Invite-only beta — checkout opening soon</span>
+              <span className="text-[11px] text-content-tertiary">Invite-only beta; checkout opening soon</span>
             )}
           </div>
         </div>

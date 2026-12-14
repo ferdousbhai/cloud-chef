@@ -62,11 +62,12 @@ async function renderHome(session: CloudflareAuthSession | null, featuredProject
 }
 
 describe('Homepage', () => {
-  it('shows the visual landing hero, Google sign-in card, and 3-step overview when signed out', async () => {
+  it('shows the minimalist hero and Google sign-in card when signed out', async () => {
     const text = await renderHome(null);
-    expect(text).toContain('Your space for code & live apps.');
+    expect(text).toContain('Use your own AI. Ship live.');
     expect(text).toContain('Continue with Google');
-    expect(text).toContain('Zero cloud setup');
+    expect(text).toContain('$5/mo');
+    expect(text).not.toContain('—');
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();

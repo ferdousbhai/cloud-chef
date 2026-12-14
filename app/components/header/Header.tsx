@@ -33,18 +33,18 @@ export function Header() {
           <Link
             to="/explore"
             activeProps={{
-              className: 'bg-bolt-elements-background-depth-3 text-content-primary',
+              className: 'text-content-primary font-semibold',
             }}
-            className="rounded-full px-3 py-1 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-bolt-elements-background-depth-3/70 hover:text-content-primary"
+            className="rounded-md px-2.5 py-1 text-[13px] font-medium text-content-secondary no-underline transition-colors hover:text-content-primary"
           >
             Explore
           </Link>
           <Link
             to="/pricing"
             activeProps={{
-              className: 'bg-bolt-elements-background-depth-3 text-content-primary',
+              className: 'text-content-primary font-semibold',
             }}
-            className="rounded-full px-3 py-1 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-bolt-elements-background-depth-3/70 hover:text-content-primary"
+            className="rounded-md px-2.5 py-1 text-[13px] font-medium text-content-secondary no-underline transition-colors hover:text-content-primary"
           >
             Pricing
           </Link>

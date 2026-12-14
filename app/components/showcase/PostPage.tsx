@@ -1,19 +1,13 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  ChatBubbleIcon,
   CheckIcon,
-  CodeIcon,
   CopyIcon,
   DesktopIcon,
   DotsHorizontalIcon,
-  ExternalLinkIcon,
-  EyeOpenIcon,
-  GearIcon,
   HeartFilledIcon,
   HeartIcon,
   LockClosedIcon,
-  RocketIcon,
   Share2Icon,
 } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
@@ -258,38 +252,14 @@ function ProjectPageContent({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {project.siteUrl ? (
-              <a
-                href={project.siteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-semibold text-white no-underline shadow-xs transition-colors hover:bg-emerald-500"
-              >
-                <span className="size-1.5 rounded-full bg-emerald-200" aria-hidden />
-                Open live
-                <ExternalLinkIcon className="size-3.5" aria-hidden />
-              </a>
-            ) : null}
-            <Button
-              size="xs"
-              variant={project.siteUrl ? 'neutral' : 'primary'}
-              className="min-h-8 rounded-full! px-3!"
-              icon={<DesktopIcon />}
-              onClick={() => setShowOpenAi(true)}
-            >
-              Open with AI
-            </Button>
             {project.isPublic || canManage ? (
-              <Button
-                size="xs"
-                variant="neutral"
-                className="min-h-8 rounded-full! px-3!"
-                icon={<CopyIcon />}
-                onClick={copy.start}
-              >
+              <Button size="xs" variant="primary" icon={<CopyIcon />} onClick={copy.start}>
                 Remix
               </Button>
             ) : null}
+            <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={() => setShowOpenAi(true)}>
+              With AI
+            </Button>
             {project.isPublic ? (
               <button
                 type="button"
@@ -297,9 +267,9 @@ function ProjectPageContent({
                 aria-label={liked ? `Unlike ${project.name}` : `Like ${project.name}`}
                 onClick={() => toggleLike(project.id, project.likeCount ?? 0)}
                 className={classNames(
-                  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium tabular-nums transition-colors',
+                  'like-button inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-mono font-medium tabular-nums transition-colors',
                   liked
-                    ? 'border-rose-500/40 bg-rose-500/12 text-rose-500'
+                    ? 'border-border-selected/40 bg-bolt-elements-background-depth-2 text-content-accent'
                     : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-content-secondary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
                 )}
               >
@@ -308,25 +278,22 @@ function ProjectPageContent({
                 ) : (
                   <HeartIcon className="size-3.5" aria-hidden />
                 )}
-                <span>{likeCount > 0 ? likeCount : 'Like'}</span>
+                {likeCount > 0 ? <span>{likeCount}</span> : null}
               </button>
             ) : null}
             <Button
               size="xs"
               variant="subtle"
-              className="min-h-8 rounded-full! px-2.5!"
+              aria-label={sharedLink ? 'Copied link' : 'Share link'}
               icon={sharedLink ? <CheckIcon /> : <Share2Icon />}
               onClick={() => void sharePage()}
-            >
-              {sharedLink ? 'Copied' : 'Share'}
-            </Button>
+            />
             {project.isPublic ? (
               <Menu
                 buttonProps={{
                   variant: 'subtle',
                   size: 'xs',
                   inline: true,
-                  className: 'min-h-8 rounded-full!',
                   title: 'More actions',
                   icon: <DotsHorizontalIcon />,
                 }}
@@ -347,15 +314,15 @@ function ProjectPageContent({
       </header>
 
       {showRemixBanner ? (
-        <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-emerald-500/30 bg-emerald-500/8 px-4 py-3 text-xs">
+        <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-content-success/30 bg-background-success px-4 py-3 text-xs">
           <div className="grid gap-0.5">
             <p className="font-semibold text-content-primary">
               {project.siteUrl ? 'Your remix is live.' : 'Your remix is building…'}
             </p>
             <p className="text-content-secondary">
               {project.siteUrl
-                ? 'Copy this prompt into your local AI agent to personalize it and push live.'
-                : 'Your live preview is deploying now. Copy this prompt into your local AI agent to personalize it.'}
+                ? 'Paste this into your AI agent to edit and ship changes.'
+                : 'Deploying now. Paste this into your AI agent to edit it.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -386,39 +353,22 @@ function ProjectPageContent({
       <nav
         role="tablist"
         aria-label="Project sections"
-        className="no-scrollbar mb-5 flex items-center gap-1 overflow-x-auto pb-1 sm:gap-1.5"
+        className="no-scrollbar mb-5 flex items-center gap-5 overflow-x-auto border-b border-bolt-elements-borderColor"
       >
         {hasLiveSite ? (
-          <TabPill
-            active={effectiveTab === 'preview'}
-            icon={<EyeOpenIcon className="size-3.5" aria-hidden />}
-            label="Preview"
-            onClick={() => selectTab('preview')}
-          />
+          <ProjectTabButton active={effectiveTab === 'preview'} label="Preview" onClick={() => selectTab('preview')} />
         ) : null}
-        <TabPill
-          active={effectiveTab === 'code'}
-          icon={<CodeIcon className="size-3.5" aria-hidden />}
-          label="Code"
-          onClick={() => selectTab('code')}
-        />
-        <TabPill
-          active={effectiveTab === 'shipping'}
-          icon={<RocketIcon className="size-3.5" aria-hidden />}
-          label="Shipping"
-          onClick={() => selectTab('shipping')}
-        />
-        <TabPill
+        <ProjectTabButton active={effectiveTab === 'code'} label="Code" onClick={() => selectTab('code')} />
+        <ProjectTabButton active={effectiveTab === 'shipping'} label="Shipping" onClick={() => selectTab('shipping')} />
+        <ProjectTabButton
           active={effectiveTab === 'comments'}
-          icon={<ChatBubbleIcon className="size-3.5" aria-hidden />}
           label="Comments"
           count={project.commentCount > 0 ? project.commentCount : undefined}
           onClick={() => selectTab('comments')}
         />
         {canManage ? (
-          <TabPill
+          <ProjectTabButton
             active={effectiveTab === 'settings'}
-            icon={<GearIcon className="size-3.5" aria-hidden />}
             label="Settings"
             onClick={() => selectTab('settings')}
           />
@@ -558,15 +508,13 @@ function ProjectCommentsTab({
   );
 }
 
-function TabPill({
+function ProjectTabButton({
   active,
-  icon,
   label,
   count,
   onClick,
 }: {
   active: boolean;
-  icon: React.ReactNode;
   label: string;
   count?: number;
   onClick: () => void;
@@ -578,25 +526,15 @@ function TabPill({
       aria-selected={active}
       onClick={onClick}
       className={classNames(
-        'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-3.5 sm:text-sm',
+        'relative inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-1 text-sm font-medium transition-colors',
         active
-          ? 'bg-content-primary text-bolt-elements-background-depth-1'
-          : 'bg-bolt-elements-background-depth-1 text-content-secondary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
+          ? 'border-content-primary text-content-primary'
+          : 'border-transparent text-content-secondary hover:text-content-primary',
       )}
     >
-      {icon}
       <span>{label}</span>
       {count !== undefined ? (
-        <span
-          className={classNames(
-            'rounded-full px-1.5 py-0.5 text-[11px] tabular-nums',
-            active
-              ? 'bg-bolt-elements-background-depth-1/20 text-bolt-elements-background-depth-1'
-              : 'bg-bolt-elements-background-depth-1 text-content-secondary',
-          )}
-        >
-          {count}
-        </span>
+        <span className="font-mono text-xs text-content-tertiary tabular-nums">{count}</span>
       ) : null}
     </button>
   );

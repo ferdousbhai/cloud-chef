@@ -231,7 +231,7 @@ export function ProjectCodeTab({
                 aria-label="Version line"
                 value={selectedRef}
                 onChange={(event) => setSelectedRef(event.target.value)}
-                className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2 py-1 font-mono text-xs text-content-primary focus:border-(--cc-accent) focus:outline-hidden"
+                className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-2 py-1 font-mono text-xs text-content-primary"
               >
                 {branches.map((branch) => (
                   <option key={branch.name} value={branch.name}>

@@ -334,17 +334,17 @@ function DeleteTeam({
         `Deleted ${orgName}.`,
         ...(outcome.runtimeDeleted === false
           ? [
-              "Its CloudChef runtime Worker couldn't be deleted from its Cloudflare account; remove it in the Cloudflare dashboard.",
+              "Its GhostBuild runtime Worker couldn't be deleted from its Cloudflare account; remove it in the Cloudflare dashboard.",
             ]
           : []),
         ...(outcome.cloudflareAuthorizationRevoked === false
           ? [
-              "CloudChef's access to its Cloudflare account couldn't be revoked. Whoever last connected that account " +
-                'to CloudChef can remove it in the Cloudflare dashboard, under Profile, Manage OAuth authorizations.',
+              "GhostBuild's access to its Cloudflare account couldn't be revoked. Whoever last connected that account " +
+                'to GhostBuild can remove it in the Cloudflare dashboard, under Profile, Manage OAuth authorizations.',
             ]
           : []),
         ...(outcome.cloudflareAuthorizationKept
-          ? ['CloudChef kept access to the Cloudflare account because someone else still uses it.']
+          ? ['GhostBuild kept access to the Cloudflare account because someone else still uses it.']
           : []),
       ].join(' ');
       try {

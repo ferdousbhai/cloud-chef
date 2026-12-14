@@ -289,7 +289,7 @@ export function AccountDataCard() {
             ) : null}
             {kept.map((account, index) => (
               <p key={index}>
-                CloudChef kept its access to a Cloudflare account you built in, instead of removing it, because{' '}
+                GhostBuild kept its access to a Cloudflare account you built in, instead of removing it, because{' '}
                 {keptForText(account)} still {builders(account) === 1 ? 'builds' : 'build'} there with it. If that
                 access was given with your Cloudflare login and you remove it in the Cloudflare dashboard, they lose it
                 too until one of them connects Cloudflare again.
@@ -297,7 +297,7 @@ export function AccountDataCard() {
             ))}
             {revoked === false ? (
               <p>
-                Cloudflare did not confirm that CloudChef’s access was removed
+                Cloudflare did not confirm that GhostBuild’s access was removed
                 {kept.length > 0 ? ' from your other Cloudflare accounts' : ''}. If that access was given with your
                 Cloudflare login, remove it in the Cloudflare dashboard under{' '}
                 <strong>Profile → Manage OAuth authorizations</strong> (
@@ -308,12 +308,12 @@ export function AccountDataCard() {
               </p>
             ) : revoked === true ? (
               <p>
-                Cloudflare confirmed that CloudChef’s access was removed
+                Cloudflare confirmed that GhostBuild’s access was removed
                 {kept.length > 0 ? ' from your other Cloudflare accounts' : ''}.
               </p>
             ) : null}
             <p>
-              Resources CloudChef deployed are still in the Cloudflare accounts they were deployed to, and still billed
+              Resources GhostBuild deployed are still in the Cloudflare accounts they were deployed to, and still billed
               to them. Clear this browser’s site data to remove cookies, preferences, and any saved AI key.
             </p>
             <div>

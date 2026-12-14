@@ -1,7 +1,7 @@
 import { createSocialPageHead } from './social-meta';
 import trustStyles from '~/styles/trust.css?url';
 
-const CLOUDCHEF_REPOSITORY_URL = 'https://github.com/ferdousbhai/cloud-chef';
+const CLOUDCHEF_REPOSITORY_URL = 'https://github.com/ferdousbhai/ghostbuild';
 export const CLOUDCHEF_SUPPORT_URL = `${CLOUDCHEF_REPOSITORY_URL}/issues/new?template=support_request.yml`;
 export const CLOUDCHEF_SECURITY_URL = `${CLOUDCHEF_REPOSITORY_URL}/security/advisories/new`;
 // Support and Security both open their escalation table with this row. One definition, so the two
@@ -41,7 +41,7 @@ export function createPublicBetaTrustPageHead(options: { title: string; descript
   const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v6.png',
-    imageAlt: 'GhostBuild — your visual home for code and live apps',
+    imageAlt: 'GhostBuild: code and live apps',
   });
   return {
     ...head,

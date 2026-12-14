@@ -101,9 +101,6 @@ function GoogleSignInButton({
         <GoogleMark />
         Continue with Google
       </Button>
-      <p className="text-center text-xs leading-relaxed text-content-tertiary">
-        One account for your code, live apps, and local AI coding agents.
-      </p>
     </div>
   );
 }
@@ -176,5 +173,5 @@ function PromptCard({
     return card;
   }
 
-  return <div className="app-page-shell studio-hero-glow flex min-h-full items-center px-4 py-8">{card}</div>;
+  return <div className="app-page-shell flex min-h-full items-center px-4 py-8">{card}</div>;
 }

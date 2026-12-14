@@ -241,7 +241,7 @@ export function ProjectSettingsTab({
             value={nextDescription}
             disabled={savingDescription}
             onChange={(event) => setNextDescription(event.target.value)}
-            className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden"
+            className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary placeholder:text-content-tertiary"
           />
           {descriptionError ? (
             <p role="alert" className="text-xs text-content-error">

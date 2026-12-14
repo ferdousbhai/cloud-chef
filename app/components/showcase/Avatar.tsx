@@ -1,23 +1,14 @@
 import { classNames } from '~/utils/classNames';
 
-const AVATAR_GRADIENTS = [
-  'from-orange-500 to-rose-500',
-  'from-indigo-500 to-violet-500',
-  'from-emerald-500 to-teal-500',
-  'from-sky-500 to-blue-600',
-  'from-fuchsia-500 to-pink-500',
-  'from-amber-500 to-orange-600',
-] as const;
-
-function gradientFor(name: string): string {
+function hueFor(name: string): number {
   let hash = 0;
   for (let index = 0; index < name.length; index += 1) {
     hash = (hash * 31 + name.charCodeAt(index)) >>> 0;
   }
-  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length] ?? AVATAR_GRADIENTS[0];
+  return hash % 360;
 }
 
-/** A person's picture, round, or their first letter on a vibrant studio gradient when they have none. */
+/** Round avatar: user photo or first letter on a calm deterministic surface tint. */
 export function Avatar({
   name,
   image,
@@ -29,7 +20,7 @@ export function Avatar({
   size?: number;
   className?: string;
 }) {
-  const style = { width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.42)) };
+  const fontSize = Math.max(11, Math.round(size * 0.42));
   if (image) {
     return (
       <img
@@ -41,19 +32,24 @@ export function Avatar({
         decoding="async"
         referrerPolicy="no-referrer"
         className={classNames('showcase-avatar shrink-0 rounded-full object-cover', className)}
-        style={style}
+        style={{ width: size, height: size, fontSize }}
       />
     );
   }
+  const hue = hueFor(name);
   return (
     <span
       aria-hidden
       className={classNames(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-linear-to-br font-semibold text-white uppercase shadow-xs',
-        gradientFor(name),
+        'showcase-avatar inline-flex shrink-0 items-center justify-center rounded-full font-medium text-content-primary uppercase',
         className,
       )}
-      style={style}
+      style={{
+        width: size,
+        height: size,
+        fontSize,
+        background: `color-mix(in oklch, hsl(${hue} 55% 48%) 16%, var(--cc-background-tertiary))`,
+      }}
     >
       {Array.from(name.trim())[0] ?? '?'}
     </span>

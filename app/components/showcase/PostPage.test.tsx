@@ -29,7 +29,7 @@ async function renderInRouter(element: ReactNode): Promise<string> {
 }
 
 describe('visual project page', () => {
-  it('renders Preview, Code, Shipping, Comments tabs, interactive live preview, Open live, Open with AI, Remix, description, and remix lineage', async () => {
+  it('renders Preview, Code, Shipping, Comments tabs, browser preview bar, Remix, With AI, description, and remix lineage', async () => {
     const markup = await renderInRouter(<PostPage project={SAMPLE_PROJECT} />);
     expect(markup).toContain('role="tablist"');
     expect(markup).toContain('Preview');
@@ -38,14 +38,15 @@ describe('visual project page', () => {
     expect(markup).toContain('Comments');
     expect(markup).not.toContain('>Settings<');
     expect(markup).not.toContain('Ask Gemini');
-    expect(markup).toContain('Open live');
+    expect(markup).toContain('glossary.example.workers.dev');
+    expect(markup).toContain('>Open<');
     expect(markup).toContain('<iframe');
     expect(markup).toContain('Desktop');
     expect(markup).toContain('Mobile');
     expect(markup).toContain('Remix');
-    expect(markup).toContain('Open with AI');
-    expect(markup).toContain('Like');
-    expect(markup).toContain('Share');
+    expect(markup).toContain('With AI');
+    expect(markup).toContain('Like Glossary');
+    expect(markup).toContain('Share link');
     expect(markup).toContain('Remixed from');
     expect(markup).not.toContain('/explore');
     expect(markup).toContain('A searchable glossary.');
@@ -73,9 +74,9 @@ describe('visual project page', () => {
     expect(markup).toContain('Shipping');
     expect(markup).toContain('Comments');
     expect(markup).toContain('Settings');
-    expect(markup).toContain('Open with AI');
+    expect(markup).toContain('With AI');
     expect(markup).not.toContain('Ask Gemini');
-    expect(markup).not.toContain('Open live');
+    expect(markup).not.toContain('Open site');
     expect(markup).not.toContain('<iframe');
   });
 
@@ -92,7 +93,7 @@ describe('visual project page', () => {
         permissions={{ canManage: false, canEdit: true }}
       />,
     );
-    expect(markup).toContain('Open with AI');
+    expect(markup).toContain('With AI');
     expect(markup).toContain('Comments');
     expect(markup).not.toContain('Ask Gemini');
     expect(markup).not.toContain('>Settings<');
@@ -108,9 +109,9 @@ describe('visual project page', () => {
         }}
       />,
     );
-    expect(markup).toContain('Open live');
     expect(markup).toContain('>Preview<');
-    expect(markup).toContain('Launch live app');
+    expect(markup).toContain('Open site');
+    expect(markup).toContain('glossary.example.workers.dev');
     expect(markup).toContain(
       '/media/covers/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.webp',
     );

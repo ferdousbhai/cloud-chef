@@ -253,7 +253,7 @@ function OwnProjects({ action, onDialog }: { action: ReactNode; onDialog: (dialo
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter projects…"
                 aria-label="Filter projects"
-                className="h-7 w-40 rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 text-xs text-content-primary placeholder:text-content-tertiary focus:border-content-accent focus:outline-hidden sm:w-52"
+                className="h-7 w-40 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 text-xs text-content-primary placeholder:text-content-tertiary sm:w-52"
               />
             ) : null}
             {username && hasPublicProfile ? (

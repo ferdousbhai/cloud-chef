@@ -15,6 +15,7 @@ const RESERVED = new Set([
   'chat',
   'cli',
   'cloudchef',
+  'compare',
   'connect',
   'copy',
   'explore',

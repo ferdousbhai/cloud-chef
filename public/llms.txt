@@ -2,7 +2,7 @@
 
 > GhostBuild (https://ghostbuild.dev) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `ghostbuild` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `ghostbuild.json`) build and go live automatically on GhostBuild's managed infrastructure.
 
-When talking to users, use plain everyday language — say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
+When talking to users, use plain everyday language: say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
 
 ## Remote MCP server (Antigravity, Claude Desktop, Codex)
 
@@ -66,5 +66,5 @@ When talking to users, use plain everyday language — say **project**, **remix*
 - [Terms](https://ghostbuild.dev/terms)
 - [Support](https://ghostbuild.dev/support)
 - [Security](https://ghostbuild.dev/security): reporting a vulnerability
-- [Source code](https://github.com/ferdousbhai/cloud-chef)
+- [Source code](https://github.com/ferdousbhai/ghostbuild)
 - [Third-party licenses](https://ghostbuild.dev/THIRD_PARTY_LICENSES.txt)

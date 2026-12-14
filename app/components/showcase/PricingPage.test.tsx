@@ -49,13 +49,14 @@ describe('PricingPage', () => {
     expect(text).toContain('ghostbuild.json');
     expect(text).toContain('Get Starter');
     expect(text).toContain('Get Pro');
-    expect(text).toContain('Do I own my code if I cancel?');
+    expect(text).toContain('Do I keep my code if I cancel?');
+    expect(text).not.toContain('—');
   });
 
   it('shows invite-only beta messaging honestly when Stripe is not yet configured', async () => {
     await renderPricing(false);
 
     const text = document.body.textContent ?? '';
-    expect(text).toContain('Invite-only beta — paid checkout opening soon');
+    expect(text).toContain('Invite-only beta; checkout opening soon');
   });
 });

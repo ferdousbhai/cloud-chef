@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@ui/Button';
-import { HeartFilledIcon, HeartIcon } from '~/components/ui/inline-icons';
 import { lazyToast } from '~/lib/lazy-toast';
 import { loadExploreProjects } from '~/lib/showcase-api';
 import { type ExploreSort, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
-import { Avatar } from './Avatar';
-import { ProjectPreviewTile, VisitSitePill } from './ProjectPreview';
-import { PersonLink, PostLink } from './ShowcaseLinks';
+import { ShowcaseProjectCard } from './ShowcaseProjectCard';
 import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
 /**
- * `/explore`: visual gallery of live apps and remixable projects across CloudChef.
+ * `/explore`: visual gallery of live apps and remixable projects across GhostBuild.
  */
 export function ExplorePage({
   projects: initialProjects,
@@ -116,7 +113,7 @@ function ExplorePageContent({
   onChangeSearch: (nextSearch: string) => void;
   onLoadMore: () => void;
 }) {
-  const { viewer } = useShowcaseViewer();
+  const { viewer, hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
   const trimmedSearch = search.trim();
   const sorts: readonly { id: ExploreSort; label: string }[] = viewer?.signedIn
     ? [
@@ -132,7 +129,7 @@ function ExplorePageContent({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6 sm:pt-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid gap-1.5">
+        <div className="grid gap-1">
           <h1 className="font-display text-2xl font-bold tracking-tight text-content-primary sm:text-3xl">Explore</h1>
           <p className="text-sm text-content-secondary">Live apps built with local AI agents.</p>
         </div>
@@ -143,7 +140,7 @@ function ExplorePageContent({
             onChange={(event) => onChangeSearch(event.target.value)}
             placeholder="Search apps or @creators…"
             aria-label="Search public projects"
-            className="h-9 w-full rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3.5 text-xs text-content-primary placeholder:text-content-tertiary focus:border-content-secondary/50 focus:outline-hidden sm:w-56"
+            className="h-9 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3 text-xs text-content-primary placeholder:text-content-tertiary sm:w-56"
           />
           <div
             role="tablist"
@@ -194,8 +191,8 @@ function ExplorePageContent({
               {trimmedSearch
                 ? 'Try a different keyword or clear the search.'
                 : sort === 'following'
-                  ? 'Follow creators from their profile pages to see their latest shipped apps here.'
-                  : 'Make any project public to share it in the live gallery.'}
+                  ? 'Follow people to see their shipped apps here.'
+                  : 'Make a project public to show it here.'}
             </p>
             {trimmedSearch ? (
               <Button size="sm" variant="neutral" onClick={() => onChangeSearch('')}>
@@ -210,7 +207,15 @@ function ExplorePageContent({
         ) : (
           <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((project) => (
-              <ExploreProjectCard key={project.id} project={project} />
+              <ShowcaseProjectCard
+                key={project.id}
+                project={project}
+                like={{
+                  liked: hasLiked(project.id),
+                  count: likeCountFor(project.id, project.likeCount ?? 0),
+                  onToggle: () => toggleLike(project.id, project.likeCount ?? 0),
+                }}
+              />
             ))}
           </ul>
         )}
@@ -223,68 +228,5 @@ function ExplorePageContent({
         ) : null}
       </section>
     </main>
-  );
-}
-
-function ExploreProjectCard({ project }: { project: PublicProjectView }) {
-  const { hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
-  const liked = hasLiked(project.id);
-  const likeCount = likeCountFor(project.id, project.likeCount ?? 0);
-
-  return (
-    <li className="visual-project-card flex min-w-0 flex-col overflow-hidden rounded-2xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1">
-      <ProjectPreviewTile
-        name={project.name}
-        seed={`${project.owner.username}/${project.slug}`}
-        siteUrl={project.siteUrl}
-        siteFrameable={project.siteFrameable}
-        coverUrl={project.coverUrl}
-        href={project.path}
-      />
-      <div className="flex flex-1 flex-col gap-2 p-4">
-        <PostLink
-          path={project.path}
-          className="line-clamp-1 text-[15px] font-semibold tracking-tight text-content-primary hover:underline"
-        >
-          {project.name}
-        </PostLink>
-        {project.description ? (
-          <p className="line-clamp-2 text-xs leading-relaxed text-content-secondary wrap-anywhere">
-            {project.description}
-          </p>
-        ) : null}
-        <div className="mt-auto flex items-center gap-2 pt-2.5 text-xs text-content-secondary">
-          <PersonLink
-            username={project.owner.username}
-            className="flex min-w-0 items-center gap-2 text-content-secondary hover:text-content-primary hover:underline"
-          >
-            <Avatar name={project.owner.name} image={project.owner.image} size={20} />
-            <span className="truncate font-mono text-[11px]">@{project.owner.username}</span>
-          </PersonLink>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={liked}
-              aria-label={liked ? `Unlike ${project.name}` : `Like ${project.name}`}
-              onClick={() => toggleLike(project.id, project.likeCount ?? 0)}
-              className={classNames(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors',
-                liked
-                  ? 'bg-rose-500/15 text-rose-500'
-                  : 'text-content-tertiary hover:bg-bolt-elements-background-depth-3 hover:text-content-primary',
-              )}
-            >
-              {liked ? (
-                <HeartFilledIcon className="size-3.5" aria-hidden />
-              ) : (
-                <HeartIcon className="size-3.5" aria-hidden />
-              )}
-              {likeCount > 0 ? <span>{likeCount}</span> : null}
-            </button>
-            {project.siteUrl ? <VisitSitePill siteUrl={project.siteUrl} projectName={project.name} /> : null}
-          </div>
-        </div>
-      </div>
-    </li>
   );
 }

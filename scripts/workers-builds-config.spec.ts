@@ -3,7 +3,7 @@ import { findWorkersBuildsConfigErrors } from './workers-builds-config.mjs';
 
 const validConfig = {
   worker: 'cloudchef',
-  repository: 'ferdousbhai/cloud-chef',
+  repository: 'ferdousbhai/ghostbuild',
   productionBranch: 'main',
   rootDirectory: '/',
   buildCommand: 'pnpm run workers-builds:build',

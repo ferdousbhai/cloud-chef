@@ -9,7 +9,7 @@ import { runVerifierIfMain } from './run-verifier.mjs';
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const EXPECTED_WORKER = 'cloudchef';
-const EXPECTED_REPOSITORY = 'ferdousbhai/cloud-chef';
+const EXPECTED_REPOSITORY = 'ferdousbhai/ghostbuild';
 const EXPECTED_BRANCH = 'main';
 const EXPECTED_BUILD_COMMAND = 'pnpm run workers-builds:build';
 const EXPECTED_DEPLOY_COMMAND = 'pnpm run workers-builds:deploy';

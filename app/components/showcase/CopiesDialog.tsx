@@ -98,7 +98,7 @@ export function CopiesDialog({
               onChange={(event) => setText(event.target.value)}
               placeholder="What did you change, and why might they want it?"
               aria-label="Your suggestion"
-              className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary placeholder:text-content-tertiary focus:border-(--cc-accent) focus:outline-hidden"
+              className="w-full resize-y rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-content-primary placeholder:text-content-tertiary"
             />
             <div className="flex justify-end">
               <Button type="submit" loading={sending} disabled={text.trim() === ''}>
