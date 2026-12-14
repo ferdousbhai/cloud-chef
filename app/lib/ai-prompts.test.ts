@@ -22,12 +22,12 @@ describe('AI prompt builders', () => {
     expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/cli/SKILL.md');
     expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/install.sh');
     expect(buildPersonalProjectPrompt()).toContain('build a project');
-    expect(buildPersonalProjectPrompt()).toContain('cloudchef.json');
+    expect(buildPersonalProjectPrompt()).toContain('ghostbuild.json');
     expect(saveProjectPrompt()).toContain('save this folder as a project');
     expect(populateNewProjectPrompt('ferdous/demo')).toContain('ferdous/demo');
-    expect(enableShippingPrompt('ferdous/demo')).toContain('cloudchef.json');
-    expect(openProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo clone ferdous/demo');
-    expect(remixProjectInAiPrompt('ferdous/demo')).toContain('cloudchef repo fork ferdous/demo --clone');
+    expect(enableShippingPrompt('ferdous/demo')).toContain('ghostbuild.json');
+    expect(openProjectInAiPrompt('ferdous/demo')).toContain('ghostbuild repo clone ferdous/demo');
+    expect(remixProjectInAiPrompt('ferdous/demo')).toContain('ghostbuild repo fork ferdous/demo --clone');
     expect(
       fixDeployPrompt({
         projectRef: 'ferdous/demo',
@@ -38,7 +38,7 @@ describe('AI prompt builders', () => {
       }),
     ).toContain('1234567');
     expect(fixRuntimeErrorPrompt({ projectRef: 'ferdous/demo', errorSummary: '500 on /api/save' })).toContain(
-      'cloudchef logs -R ferdous/demo --errors',
+      'ghostbuild logs -R ferdous/demo --errors',
     );
     expect(
       fixSecretLeakPrompt({

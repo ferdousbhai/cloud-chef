@@ -209,7 +209,7 @@ export function parseSinceDurationMs(input: string | null): number {
 async function requireCliUser(request: Request, env: Env): Promise<string | Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401, headers: NO_STORE });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401, headers: NO_STORE });
   }
   return userId;
 }

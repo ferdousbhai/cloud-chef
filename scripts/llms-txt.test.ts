@@ -7,9 +7,9 @@ import { describe, expect, it } from 'vitest';
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const llmsTxt = readFileSync(join(rootDir, 'public/llms.txt'), 'utf8');
 
-/** The commands `cloudchef help` lists, like `repo clone` and `browse`, without their arguments. */
+/** The commands `ghostbuild help` lists, like `repo clone` and `browse`, without their arguments. */
 function cliCommands(): string[] {
-  const help = execFileSync('bash', [join(rootDir, 'public/cli/cloudchef'), 'help'], { encoding: 'utf8' });
+  const help = execFileSync('bash', [join(rootDir, 'public/cli/ghostbuild'), 'help'], { encoding: 'utf8' });
   return help
     .split('\n')
     .flatMap((line) => /^ {2}([a-z][a-z-]*(?: [a-z][a-z-]*)?)(?= {2,}| [A-Z[])/.exec(line)?.[1] ?? []);
@@ -23,12 +23,12 @@ describe('public/llms.txt', () => {
     expect(lines[2]).toMatch(/^> \S/);
   });
 
-  it('names every command the cloudchef command line has', () => {
+  it('names every command the ghostbuild command line has', () => {
     const commands = cliCommands();
     expect(commands).toEqual(
       expect.arrayContaining(['auth login', 'repo rewrite-main', 'run watch', 'browse', 'api', 'skill install']),
     );
-    const missing = commands.filter((command) => command !== 'help' && !llmsTxt.includes(`cloudchef ${command}`));
+    const missing = commands.filter((command) => command !== 'help' && !llmsTxt.includes(`ghostbuild ${command}`));
     expect(missing).toEqual([]);
   });
 

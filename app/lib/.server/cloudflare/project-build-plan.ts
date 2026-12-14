@@ -1,11 +1,11 @@
 import * as z from 'zod/mini';
 
 /**
- * Provider-agnostic build planning for CloudChef projects, evaluated in the trusted Worker before any build
+ * Provider-agnostic build planning for GhostBuild projects, evaluated in the trusted Worker before any build
  * container starts:
  *
- * 1. Explicit opt-out: `cloudchef.json` with `deploy: false` or `type: "none"` keeps the repo code-only.
- * 2. Provider-agnostic `cloudchef.json`: supports static sites (`output`, optional `build`, `spa`), JS/TS server
+ * 1. Explicit opt-out: `ghostbuild.json` with `deploy: false` or `type: "none"` keeps the repo code-only.
+ * 2. Provider-agnostic `ghostbuild.json`: supports static sites (`output`, optional `build`, `spa`), JS/TS server
  *    apps (`entry`, optional `output`/`build`), and abstract managed add-ons (`database`, `storage`, `kv`).
  * 3. Legacy `cloudflare.config.{ts,mts,js,mjs}` compatibility: runs the project's build script and deploys its
  *    Build Output under strict per-project isolation.
@@ -18,11 +18,11 @@ import * as z from 'zod/mini';
  *      store cleanly as code with zero builds.
  */
 
-const CLOUDCHEF_CONFIG_FILE = 'cloudchef.json';
+const GHOSTBUILD_CONFIG_FILE = 'ghostbuild.json';
 
 /** The files at the root of a commit that decide how it builds. */
 export const BUILD_PLAN_FILES = [
-  CLOUDCHEF_CONFIG_FILE,
+  GHOSTBUILD_CONFIG_FILE,
   'package.json',
   'index.html',
   'public/index.html',
@@ -58,13 +58,13 @@ export type BuildPlan =
       install: string | null;
       /** Run as the unprivileged build user, with no credential; null when no build step is needed. */
       build: string | null;
-      /** Explicit static output directory from `cloudchef.json`, or null for auto-detection. */
+      /** Explicit static output directory from `ghostbuild.json`, or null for auto-detection. */
       outputDir?: string | null;
-      /** Relative JS/TS server entrypoint from `cloudchef.json`, if any. */
+      /** Relative JS/TS server entrypoint from `ghostbuild.json`, if any. */
       entry?: string | null;
       /** Whether unknown paths fall back to `index.html` for single-page apps. */
       spa?: boolean;
-      /** Abstract provider-agnostic add-ons declared in `cloudchef.json`. */
+      /** Abstract provider-agnostic add-ons declared in `ghostbuild.json`. */
       addons?: ManagedAddons;
       /** Empty until sealed; populated with the deterministic Worker/service name at seal/deploy time. */
       workerName: string;
@@ -166,7 +166,7 @@ const SAFE_COMMAND = z.string().check(
   ),
 );
 
-const cloudchefConfigSchema = z.looseObject({
+const ghostbuildConfigSchema = z.looseObject({
   deploy: z.optional(z.boolean()),
   type: z.optional(z.enum(['static', 'web', 'server', 'none'])),
   build: z.optional(SAFE_COMMAND),
@@ -191,13 +191,13 @@ export function hasCloudflareConfig(files: readonly { path: string }[]): boolean
 }
 
 /**
- * Fast pre-check on a commit's file list: whether this commit might be deployable (either via `cloudchef.json`,
+ * Fast pre-check on a commit's file list: whether this commit might be deployable (either via `ghostbuild.json`,
  * zero-config web/static files, or legacy `cloudflare.config.*`). Repos with none of these stay code-only.
  */
 export function hasDeployableProjectFiles(files: readonly { path: string }[]): boolean {
   return files.some(
     (file) =>
-      file.path === CLOUDCHEF_CONFIG_FILE ||
+      file.path === GHOSTBUILD_CONFIG_FILE ||
       file.path === 'index.html' ||
       file.path === 'package.json' ||
       CF_CONFIG_FILE_SET.has(file.path),
@@ -243,21 +243,21 @@ export function buildPlan(files: Partial<Record<BuildPlanFile, string>>): BuildP
     parsePackageManifest(files['package.json']).manifest?.packageManager,
   );
 
-  // 1. Optional provider-agnostic `cloudchef.json` takes explicit precedence when present.
-  if (files[CLOUDCHEF_CONFIG_FILE] !== undefined) {
-    let config: z.infer<typeof cloudchefConfigSchema>;
+  // 1. Optional provider-agnostic `ghostbuild.json` takes explicit precedence when present.
+  if (files[GHOSTBUILD_CONFIG_FILE] !== undefined) {
+    let config: z.infer<typeof ghostbuildConfigSchema>;
     try {
-      config = cloudchefConfigSchema.parse(JSON.parse(files[CLOUDCHEF_CONFIG_FILE]));
+      config = ghostbuildConfigSchema.parse(JSON.parse(files[GHOSTBUILD_CONFIG_FILE]));
     } catch {
       return {
         deployable: false,
-        reason: 'CloudChef couldn’t read cloudchef.json. Check that it is valid JSON with safe relative paths.',
+        reason: 'GhostBuild couldn’t read ghostbuild.json. Check that it is valid JSON with safe relative paths.',
       };
     }
     if (config.deploy === false || config.type === 'none') {
       return {
         deployable: false,
-        reason: 'This project is set to code-only in cloudchef.json.',
+        reason: 'This project is set to code-only in ghostbuild.json.',
       };
     }
     const parsedPkg = parsePackageManifest(files['package.json']);
@@ -284,7 +284,7 @@ export function buildPlan(files: Partial<Record<BuildPlanFile, string>>): BuildP
       if (!config.entry) {
         return {
           deployable: false,
-          reason: 'Set "entry" in cloudchef.json (for example "src/index.ts") to ship a server app.',
+          reason: 'Set "entry" in ghostbuild.json (for example "src/index.ts") to ship a server app.',
         };
       }
       return {
@@ -419,7 +419,7 @@ export function buildPlan(files: Partial<Record<BuildPlanFile, string>>): BuildP
   return {
     deployable: false,
     reason:
-      'Code-only project. Add an index.html, a web app package.json build script, or cloudchef.json whenever you want CloudChef to ship it live.',
+      'Code-only project. Add an index.html, a web app package.json build script, or ghostbuild.json whenever you want GhostBuild to ship it live.',
   };
 }
 

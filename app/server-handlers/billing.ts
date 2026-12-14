@@ -14,48 +14,56 @@ import {
   createStripePortalSession,
   planForStripePriceId,
   readStripeConfig,
+  retrieveStripeCheckoutSession,
   verifyStripeWebhookSignature,
 } from '~/lib/.server/hosting/stripe';
 import { publicOrigin } from '~/lib/.server/public-origin';
-import { readJsonRequest } from '~/lib/.server/request-guards';
+import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
 import type { PaidHostingPlan, SubscriptionStatus } from '~/lib/hosting-plans';
 import { signedIn } from './signed-in';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
+async function buildBillingStatusPayload(env: Env, userId: string) {
+  const plan = await resolveUserHostingPlan(env.DB, env, userId);
+  const stripe = readStripeConfig(env);
+  return {
+    tier: plan.tier,
+    limits: plan.limits,
+    usage: plan.usage,
+    invited: plan.invited,
+    isOperator: plan.isOperator,
+    stripeEnabled: stripe.configured,
+    subscription: plan.subscription
+      ? {
+          plan: plan.subscription.plan,
+          status: plan.subscription.status,
+          currentPeriodEnd: plan.subscription.currentPeriodEnd,
+          cancelAtPeriodEnd: plan.subscription.cancelAtPeriodEnd,
+          canOpenPortal: Boolean(plan.subscription.stripeCustomerId && stripe.configured),
+        }
+      : null,
+  };
+}
+
 /** `GET /api/billing/status`: current hosting tier, quota usage, invite status, and Stripe availability. */
 export function billingStatusAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
-    const plan = await resolveUserHostingPlan(env.DB, env, session.user.id);
-    const stripe = readStripeConfig(env);
-    return Response.json(
-      {
-        tier: plan.tier,
-        limits: plan.limits,
-        usage: plan.usage,
-        invited: plan.invited,
-        isOperator: plan.isOperator,
-        stripeEnabled: stripe.configured,
-        subscription: plan.subscription
-          ? {
-              plan: plan.subscription.plan,
-              status: plan.subscription.status,
-              currentPeriodEnd: plan.subscription.currentPeriodEnd,
-              cancelAtPeriodEnd: plan.subscription.cancelAtPeriodEnd,
-              canOpenPortal: Boolean(plan.subscription.stripeCustomerId && stripe.configured),
-            }
-          : null,
-      },
-      { headers: NO_STORE },
-    );
+    return Response.json(await buildBillingStatusPayload(env, session.user.id), { headers: NO_STORE });
   });
 }
 
 const checkoutSchema = z.strictObject({ plan: z.enum(['starter', 'pro']) });
 
-/** `POST /api/billing/checkout`: starts a Stripe Checkout subscription for Starter ($5/mo) or Pro ($20/mo). */
+/** `POST /api/billing/checkout`: starts a Stripe Checkout subscription for Starter ($5/mo) or Pro ($20/mo), or opens Billing Portal if already subscribed. */
 export function billingCheckoutAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
+    if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
+      return Response.json(
+        { error: 'Too many billing requests. Try again shortly.' },
+        { status: 429, headers: NO_STORE },
+      );
+    }
     const body = await readJsonRequest(request, checkoutSchema, 'Choose Starter or Pro.');
     if ('response' in body) {
       return body.response;
@@ -70,13 +78,23 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
     const plan = await resolveUserHostingPlan(env.DB, env, session.user.id);
     const origin = publicOrigin(request);
     try {
+      // Existing active/trialing subscribers upgrade or switch plans via Stripe Billing Portal to prevent duplicate subscriptions.
+      const existingSub = plan.subscription;
+      if (existingSub?.stripeCustomerId && (existingSub.status === 'active' || existingSub.status === 'trialing')) {
+        const portalUrl = await createStripePortalSession({
+          config: stripe,
+          customerId: existingSub.stripeCustomerId,
+          returnUrl: `${origin}/settings`,
+        });
+        return Response.json({ url: portalUrl }, { headers: NO_STORE });
+      }
       const url = await createStripeCheckoutSession({
         config: stripe,
         userId: session.user.id,
         email: session.user.email,
-        customerId: plan.subscription?.stripeCustomerId ?? null,
+        customerId: existingSub?.stripeCustomerId ?? null,
         plan: body.data.plan,
-        successUrl: `${origin}/settings?billing=success`,
+        successUrl: `${origin}/settings?billing=success&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${origin}/settings?billing=canceled`,
       });
       return Response.json({ url }, { headers: NO_STORE });
@@ -89,9 +107,68 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
   });
 }
 
+const confirmSchema = z.strictObject({
+  sessionId: z.string().check(z.regex(/^cs_[A-Za-z0-9_]{8,128}$/)),
+});
+
+/** `POST /api/billing/confirm`: verifies a completed Stripe Checkout Session on redirect so hosting activates immediately. */
+export function billingConfirmAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
+      return Response.json({ error: 'Too many requests. Try again shortly.' }, { status: 429, headers: NO_STORE });
+    }
+    const body = await readJsonRequest(request, confirmSchema, 'Invalid checkout session.');
+    if ('response' in body) {
+      return body.response;
+    }
+    const stripe = readStripeConfig(env);
+    if (!stripe.configured) {
+      return Response.json({ error: 'Billing is not configured.' }, { status: 503, headers: NO_STORE });
+    }
+    try {
+      const checkout = await retrieveStripeCheckoutSession({ config: stripe, sessionId: body.data.sessionId });
+      if (checkout.userId !== session.user.id) {
+        return Response.json(
+          { error: 'That checkout session belongs to another account.' },
+          { status: 403, headers: NO_STORE },
+        );
+      }
+      if (checkout.complete) {
+        const plan =
+          planForStripePriceId(stripe, checkout.priceId) ?? parsePaidPlan(checkout.metadataPlan) ?? 'starter';
+        const status = checkout.subscriptionStatus ? normalizeStripeStatus(checkout.subscriptionStatus) : 'active';
+        await upsertHostingSubscription(env.DB, {
+          userId: session.user.id,
+          stripeCustomerId: checkout.customerId,
+          stripeSubscriptionId: checkout.subscriptionId,
+          plan,
+          status,
+          currentPeriodEnd: checkout.currentPeriodEndMs,
+          cancelAtPeriodEnd: checkout.cancelAtPeriodEnd,
+        });
+        if (status === 'active' || status === 'trialing') {
+          await ensureManagedUserSpace(env.DB, env, session.user.id).catch(() => undefined);
+        }
+      }
+      return Response.json(await buildBillingStatusPayload(env, session.user.id), { headers: NO_STORE });
+    } catch (error) {
+      return Response.json(
+        { error: error instanceof Error ? error.message : 'Checkout could not be confirmed.' },
+        { status: 502, headers: NO_STORE },
+      );
+    }
+  });
+}
+
 /** `POST /api/billing/portal`: opens Stripe's Customer Portal for managing or upgrading an existing subscription. */
 export function billingPortalAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
+    if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
+      return Response.json(
+        { error: 'Too many billing requests. Try again shortly.' },
+        { status: 429, headers: NO_STORE },
+      );
+    }
     const stripe = readStripeConfig(env);
     if (!stripe.configured) {
       return Response.json({ error: 'Billing portal is not configured.' }, { status: 503, headers: NO_STORE });
@@ -248,6 +325,26 @@ export async function billingWebhookAction({ request, env }: { request: Request;
       if (status === 'active' || status === 'trialing') {
         await ensureManagedUserSpace(env.DB, env, userId).catch(() => undefined);
       }
+    }
+    return Response.json({ received: true }, { headers: NO_STORE });
+  }
+
+  if (eventType === 'invoice.paid' || eventType === 'invoice.payment_succeeded') {
+    const matched = await findSubscriptionUserByStripeIds(env.DB, {
+      customerId: obj.customer ?? null,
+      subscriptionId: obj.subscription ?? null,
+    });
+    if (matched) {
+      await upsertHostingSubscription(env.DB, {
+        userId: matched.userId,
+        stripeCustomerId: obj.customer ?? null,
+        stripeSubscriptionId: obj.subscription ?? null,
+        plan: matched.plan,
+        status: 'active',
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+      });
+      await ensureManagedUserSpace(env.DB, env, matched.userId).catch(() => undefined);
     }
     return Response.json({ received: true }, { headers: NO_STORE });
   }

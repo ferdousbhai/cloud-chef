@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as ExploreRouteImport } from './routes/explore';
 import { Route as NotificationsRouteImport } from './routes/notifications';
+import { Route as PricingRouteImport } from './routes/pricing';
 import { Route as PrivacyRouteImport } from './routes/privacy';
 import { Route as ReportsRouteImport } from './routes/reports';
 import { Route as SecurityRouteImport } from './routes/security';
@@ -22,6 +23,7 @@ import { Route as TermsRouteImport } from './routes/terms';
 import { Route as UsernameIndexRouteImport } from './routes/$username.index';
 import { Route as UsernameSlugRouteImport } from './routes/$username.$slug';
 import { Route as LoginDeviceRouteImport } from './routes/login.device';
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize';
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index';
 
 const IndexRoute = IndexRouteImport.update({
@@ -37,6 +39,11 @@ const ExploreRoute = ExploreRouteImport.update({
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any);
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -89,6 +96,11 @@ const LoginDeviceRoute = LoginDeviceRouteImport.update({
   path: '/login/device',
   getParentRoute: () => rootRouteImport,
 } as any);
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any);
 const SignInIndexRoute = SignInIndexRouteImport.update({
   id: '/sign-in/',
   path: '/sign-in/',
@@ -99,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
+  '/pricing': typeof PricingRoute;
   '/privacy': typeof PrivacyRoute;
   '/reports': typeof ReportsRoute;
   '/security': typeof SecurityRoute;
@@ -108,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
+  '/oauth/authorize': typeof OauthAuthorizeRoute;
   '/$username/': typeof UsernameIndexRoute;
   '/sign-in/': typeof SignInIndexRoute;
 }
@@ -115,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
+  '/pricing': typeof PricingRoute;
   '/privacy': typeof PrivacyRoute;
   '/reports': typeof ReportsRoute;
   '/security': typeof SecurityRoute;
@@ -124,6 +139,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
+  '/oauth/authorize': typeof OauthAuthorizeRoute;
   '/$username': typeof UsernameIndexRoute;
   '/sign-in': typeof SignInIndexRoute;
 }
@@ -132,6 +148,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute;
   '/explore': typeof ExploreRoute;
   '/notifications': typeof NotificationsRoute;
+  '/pricing': typeof PricingRoute;
   '/privacy': typeof PrivacyRoute;
   '/reports': typeof ReportsRoute;
   '/security': typeof SecurityRoute;
@@ -141,6 +158,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute;
   '/$username/$slug': typeof UsernameSlugRoute;
   '/login/device': typeof LoginDeviceRoute;
+  '/oauth/authorize': typeof OauthAuthorizeRoute;
   '/$username/': typeof UsernameIndexRoute;
   '/sign-in/': typeof SignInIndexRoute;
 }
@@ -150,6 +168,7 @@ export interface FileRouteTypes {
     | '/'
     | '/explore'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/reports'
     | '/security'
@@ -159,6 +178,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
+    | '/oauth/authorize'
     | '/$username/'
     | '/sign-in/';
   fileRoutesByTo: FileRoutesByTo;
@@ -166,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/explore'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/reports'
     | '/security'
@@ -175,6 +196,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
+    | '/oauth/authorize'
     | '/$username'
     | '/sign-in';
   id:
@@ -182,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/explore'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/reports'
     | '/security'
@@ -191,6 +214,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/$username/$slug'
     | '/login/device'
+    | '/oauth/authorize'
     | '/$username/'
     | '/sign-in/';
   fileRoutesById: FileRoutesById;
@@ -199,6 +223,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   ExploreRoute: typeof ExploreRoute;
   NotificationsRoute: typeof NotificationsRoute;
+  PricingRoute: typeof PricingRoute;
   PrivacyRoute: typeof PrivacyRoute;
   ReportsRoute: typeof ReportsRoute;
   SecurityRoute: typeof SecurityRoute;
@@ -208,6 +233,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute;
   UsernameSlugRoute: typeof UsernameSlugRoute;
   LoginDeviceRoute: typeof LoginDeviceRoute;
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute;
   UsernameIndexRoute: typeof UsernameIndexRoute;
   SignInIndexRoute: typeof SignInIndexRoute;
 }
@@ -233,6 +259,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications';
       fullPath: '/notifications';
       preLoaderRoute: typeof NotificationsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/pricing': {
+      id: '/pricing';
+      path: '/pricing';
+      fullPath: '/pricing';
+      preLoaderRoute: typeof PricingRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/privacy': {
@@ -305,6 +338,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginDeviceRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/oauth/authorize': {
+      id: '/oauth/authorize';
+      path: '/oauth/authorize';
+      fullPath: '/oauth/authorize';
+      preLoaderRoute: typeof OauthAuthorizeRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/sign-in/': {
       id: '/sign-in/';
       path: '/sign-in';
@@ -319,6 +359,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ExploreRoute: ExploreRoute,
   NotificationsRoute: NotificationsRoute,
+  PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
   SecurityRoute: SecurityRoute,
@@ -328,6 +369,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   UsernameSlugRoute: UsernameSlugRoute,
   LoginDeviceRoute: LoginDeviceRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
   UsernameIndexRoute: UsernameIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
 };

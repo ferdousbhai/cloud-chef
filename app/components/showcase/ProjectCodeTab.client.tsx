@@ -854,7 +854,7 @@ function buildTree(files: readonly ProjectTreeEntry[]): TreeNode[] {
 }
 
 function pickInitialFile(files: readonly ProjectTreeEntry[]): string | null {
-  const preferred = ['README.md', 'readme.md', 'cloudchef.json', 'package.json', 'index.html'];
+  const preferred = ['README.md', 'readme.md', 'ghostbuild.json', 'package.json', 'index.html'];
   for (const candidate of preferred) {
     const found = files.find((file) => file.path === candidate);
     if (found) {

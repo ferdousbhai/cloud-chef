@@ -3,6 +3,7 @@ import { formatMediumDate } from '~/lib/dates';
 import { CheckIcon, CopyIcon } from '~/components/ui/inline-icons';
 import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
+import { McpSetupCard } from '~/components/projects/McpSetupCard';
 import { errorFeedback, FeedbackLine, type Feedback } from './Feedback';
 import { SettingsCard } from './SettingsLayout';
 import { getJson, messageOf, postJson } from '~/lib/json-request';
@@ -97,25 +98,31 @@ export function CommandLineCard() {
   return (
     <SettingsCard
       id="command-line"
-      title="Command line"
-      description="Push and manage projects from your terminal or coding agent."
+      title="Desktop apps & CLI"
+      description="Connect Antigravity, Claude Desktop, or Codex via MCP — or use the terminal CLI."
     >
-      <ol className="mt-3 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
-        <li>
-          Install it: <code className="font-mono text-xs">curl -fsSL https://ghostbuild.dev/install.sh | bash</code>
-        </li>
-        <li>
-          Sign in: <code className="font-mono text-xs">cloudchef auth login</code>
-        </li>
-        <li>
-          See your projects and get one: <code className="font-mono text-xs">cloudchef repo list</code>,{' '}
-          <code className="font-mono text-xs">cloudchef repo clone &lt;project&gt;</code>. Pushing main publishes;{' '}
-          <code className="font-mono text-xs">cloudchef run watch</code> follows it.
-        </li>
-      </ol>
+      <div className="mt-3 grid gap-3">
+        <McpSetupCard />
+        <details className="rounded-lg border border-bolt-elements-borderColor px-3 py-2 text-xs text-content-secondary">
+          <summary className="cursor-pointer font-medium text-content-primary">Use the terminal CLI instead</summary>
+          <ol className="mt-2.5 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
+            <li>
+              Install: <code className="font-mono text-xs">curl -fsSL https://ghostbuild.dev/install.sh | bash</code>
+            </li>
+            <li>
+              Sign in: <code className="font-mono text-xs">ghostbuild auth login</code>
+            </li>
+            <li>
+              Push and watch: <code className="font-mono text-xs">ghostbuild repo list</code>,{' '}
+              <code className="font-mono text-xs">ghostbuild repo clone &lt;project&gt;</code>,{' '}
+              <code className="font-mono text-xs">ghostbuild run watch</code>.
+            </li>
+          </ol>
+        </details>
+      </div>
       <p className="mt-3 text-xs text-content-tertiary">
-        Each sign-in makes a token, listed below. For scripts or CI, make one here and use it as the git password or set
-        it as CLOUDCHEF_TOKEN.
+        Connected desktop apps and CLI sign-ins appear below. For scripts or CI, create a token here and pass it as
+        GHOSTBUILD_TOKEN or Authorization: Bearer.
       </p>
 
       {created !== null ? (

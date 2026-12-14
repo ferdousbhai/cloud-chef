@@ -159,6 +159,7 @@ import {
 } from './server-handlers/project-deletion';
 import {
   billingCheckoutAction,
+  billingConfirmAction,
   billingPortalAction,
   billingStatusAction,
   billingWebhookAction,
@@ -166,6 +167,16 @@ import {
   operatorListInvitesAction,
   operatorRemoveInviteAction,
 } from './server-handlers/billing';
+import {
+  mcpOptionsAction,
+  oauthApproveAuthorizeAction,
+  oauthAuthorizationServerMetadataAction,
+  oauthDescribeAuthorizeAction,
+  oauthProtectedResourceMetadataAction,
+  oauthRegisterAction,
+  oauthTokenAction,
+} from './server-handlers/mcp-oauth';
+import { mcpAction } from './server-handlers/mcp';
 import * as showcase from './server-handlers/showcase';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
@@ -316,8 +327,17 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     [GOOGLE_RETURN_PATH]: ['GET', completeGoogleSignInAction],
     '/api/account/delete': ['POST', deleteAccountAction],
     '/api/account/export': ['POST', exportAccountAction],
+    '/.well-known/oauth-protected-resource': ['GET', oauthProtectedResourceMetadataAction],
+    '/.well-known/oauth-protected-resource/mcp': ['GET', oauthProtectedResourceMetadataAction],
+    '/.well-known/oauth-authorization-server': ['GET', oauthAuthorizationServerMetadataAction],
+    '/.well-known/openid-configuration': ['GET', oauthAuthorizationServerMetadataAction],
+    '/oauth/register': ['POST', oauthRegisterAction],
+    '/oauth/token': ['POST', oauthTokenAction],
+    '/api/oauth/authorize/describe': ['GET', oauthDescribeAuthorizeAction],
+    '/api/oauth/authorize/approve': ['POST', oauthApproveAuthorizeAction],
     '/api/billing/status': ['GET', billingStatusAction],
     '/api/billing/checkout': ['POST', billingCheckoutAction],
+    '/api/billing/confirm': ['POST', billingConfirmAction],
     '/api/billing/portal': ['POST', billingPortalAction],
     '/api/billing/webhook': ['POST', billingWebhookAction],
     '/api/operator/invites': ['GET', operatorListInvitesAction],
@@ -442,6 +462,15 @@ async function runtimeRateLimited(request: Request, env: Env): Promise<boolean> 
   return !success;
 }
 
+const MCP_CORS_PREFLIGHT_PATHS = new Set([
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/openid-configuration',
+  '/oauth/register',
+  '/oauth/token',
+]);
+
 async function routeApplicationRequest(
   request: Request,
   env: Env,
@@ -449,6 +478,12 @@ async function routeApplicationRequest(
   pathname: string,
   ctx?: ExecutionContext,
 ): Promise<Response> {
+  if (pathname === '/mcp') {
+    return mcpAction({ request, env, ctx });
+  }
+  if (request.method === 'OPTIONS' && MCP_CORS_PREFLIGHT_PATHS.has(pathname)) {
+    return mcpOptionsAction();
+  }
   // Visual cover images served straight from R2 with immutable edge caching for public apps.
   if (isCoverMediaPath(pathname)) {
     return serveProjectCover(request, env);

@@ -48,7 +48,7 @@ import { ImportFromGitHubDialog } from './ImportFromGitHubDialog.client';
 import { deployInProgress, ProjectCard, ProjectCardSkeletons, type CardDeploy } from './ProjectCard';
 import { archiveName, ProjectHistoryDialog } from './ProjectHistoryDialog.client';
 import { HostingPlanPanel } from '~/components/settings/HostingPlanCard.client';
-import { loadBillingStatus, type BillingStatus } from '~/lib/billing.client';
+import { loadBillingStatus, type BillingStatus } from '~/lib/billing-api';
 import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
 import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { ShipAppDialog } from './ShipAppDialog.client';

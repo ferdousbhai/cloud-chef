@@ -11,6 +11,7 @@ const RESERVED = new Set([
   'app',
   'approvals',
   'assets',
+  'billing',
   'chat',
   'cli',
   'cloudchef',
@@ -20,18 +21,22 @@ const RESERVED = new Set([
   'feed',
   'followers',
   'following',
+  'ghostbuild',
   'git',
   'help',
   'home',
   'install',
   'join',
   'login',
+  'mcp',
   'media',
   'move',
   'new',
   'notifications',
+  'oauth',
   'post',
   'posts',
+  'pricing',
   'privacy',
   'projects',
   'reports',
@@ -53,7 +58,7 @@ export function usernameProblem(username: string): string | null {
   if (!USERNAME.test(username)) {
     return 'Use up to 39 lowercase letters, numbers and single dashes, starting and ending with a letter or number.';
   }
-  return RESERVED.has(username) ? 'That name is kept for CloudChef itself. Choose another.' : null;
+  return RESERVED.has(username) ? 'That name is kept for GhostBuild itself. Choose another.' : null;
 }
 
 /** A suggestion from the person's name or email: what they type is checked as they go. */

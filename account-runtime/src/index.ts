@@ -10,6 +10,7 @@ import {
   accountProjectArchiveAction,
   accountProjectBlobAction,
   accountProjectBranchesAction,
+  accountProjectCommitAction,
   accountProjectCommitDiffAction,
   accountProjectCommitsAction,
   accountProjectCopyAction,
@@ -191,6 +192,9 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/v1/projects/upload') {
       return accountProjectUploadAction({ request, url, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/commit') {
+      return accountProjectCommitAction({ request, env, userId });
     }
     if (request.method === 'POST' && url.pathname === '/v1/projects/import') {
       return accountProjectImportAction({ request, env, userId });

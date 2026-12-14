@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod/mini';
 import { createAuthSession } from '~/lib/.server/auth';
 import { resolveUserHostingPlan } from '~/lib/.server/hosting/plans';
 import { verifyStripeWebhookSignature } from '~/lib/.server/hosting/stripe';
 import { controlPlaneDatabase, createProvenEmailUser, envWith } from '~/test/control-plane-d1';
 import {
+  billingCheckoutAction,
+  billingConfirmAction,
   billingStatusAction,
   billingWebhookAction,
   operatorAddInviteAction,
@@ -12,7 +14,7 @@ import {
   operatorRemoveInviteAction,
 } from './billing';
 
-const ORIGIN = 'https://cloudchef.build';
+const ORIGIN = 'https://ghostbuild.dev';
 const OPERATOR_ID = '4128ec6e-8d8b-4c8a-8f93-ea2973525d00';
 const WEBHOOK_SECRET = 'whsec_test_secret_1234567890';
 const STARTER_PRICE = 'price_starter_5';
@@ -194,12 +196,18 @@ describe('billing & operator invites server handlers', () => {
       subscription: { plan: 'pro', cancelAtPeriodEnd: true, canOpenPortal: true },
     });
 
-    // Payment failure revokes active hosting until settled.
+    // Payment failure revokes active hosting until settled, and invoice.paid restores it.
     await postWebhook({
       type: 'invoice.payment_failed',
       data: { object: { customer: 'cus_alice', subscription: 'sub_alice' } },
     });
     expect((await resolveUserHostingPlan(db, env, alice.id)).tier).toBe('none');
+
+    await postWebhook({
+      type: 'invoice.paid',
+      data: { object: { customer: 'cus_alice', subscription: 'sub_alice' } },
+    });
+    expect((await resolveUserHostingPlan(db, env, alice.id)).tier).toBe('pro');
 
     // Subscription deletion marks canceled.
     await postWebhook({
@@ -207,6 +215,133 @@ describe('billing & operator invites server handlers', () => {
       data: { object: { id: 'sub_alice', customer: 'cus_alice', status: 'canceled' } },
     });
     expect((await resolveUserHostingPlan(db, env, alice.id)).subscription?.status).toBe('canceled');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('confirms Stripe checkout immediately on redirect and prevents duplicate subscriptions via billing portal', async () => {
+    const { db, env, alice, aliceCookie } = await setupWorld();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const stripeCalls: Array<{ url: string; method: string; body: string }> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const method = init?.method ?? 'GET';
+        const body = init?.body ? String(init.body) : '';
+        stripeCalls.push({ url, method, body });
+
+        if (url === 'https://api.stripe.com/v1/checkout/sessions' && method === 'POST') {
+          return Response.json({ id: 'cs_test_123', url: 'https://checkout.stripe.com/c/pay/cs_test_123' });
+        }
+        if (url === 'https://api.stripe.com/v1/billing_portal/sessions' && method === 'POST') {
+          return Response.json({ url: 'https://billing.stripe.com/p/session/portal_123' });
+        }
+        if (url.startsWith('https://api.stripe.com/v1/checkout/sessions/cs_test_123')) {
+          return Response.json({
+            id: 'cs_test_123',
+            status: 'complete',
+            payment_status: 'paid',
+            customer: 'cus_alice',
+            client_reference_id: alice.id,
+            metadata: { userId: alice.id, plan: 'starter' },
+            subscription: {
+              id: 'sub_alice_1',
+              status: 'active',
+              cancel_at_period_end: false,
+              current_period_end: nowSec + 2_592_000,
+              items: { data: [{ price: { id: STARTER_PRICE } }] },
+            },
+          });
+        }
+        if (url.startsWith('https://api.stripe.com/v1/checkout/sessions/cs_test_other')) {
+          return Response.json({
+            id: 'cs_test_other',
+            status: 'complete',
+            payment_status: 'paid',
+            customer: 'cus_bob',
+            client_reference_id: 'other-user-id',
+            metadata: { userId: 'other-user-id', plan: 'pro' },
+            subscription: 'sub_bob_1',
+          });
+        }
+        return Response.json({ error: { message: 'unexpected stripe url' } }, { status: 404 });
+      }),
+    );
+
+    // 1. First checkout creates a Checkout Session with session_id return template.
+    const checkoutRes = await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'starter' }),
+      }),
+    });
+    expect(checkoutRes.status).toBe(200);
+    expect(z.object({ url: z.string() }).parse(await checkoutRes.json())).toEqual({
+      url: 'https://checkout.stripe.com/c/pay/cs_test_123',
+    });
+    expect(stripeCalls[0]?.body).toContain('session_id%3D%7BCHECKOUT_SESSION_ID%7D');
+
+    // 2. Malformed sessionId rejected with 400; another user's session rejected with 403.
+    const badId = await billingConfirmAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ sessionId: 'not-a-stripe-session' }),
+      }),
+    });
+    expect(badId.status).toBe(400);
+
+    const wrongUser = await billingConfirmAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ sessionId: 'cs_test_other' }),
+      }),
+    });
+    expect(wrongUser.status).toBe(403);
+
+    // 3. Valid completed checkout activates Starter and provisions Alice's personal space without waiting for webhooks.
+    const confirmRes = await billingConfirmAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ sessionId: 'cs_test_123' }),
+      }),
+    });
+    expect(confirmRes.status).toBe(200);
+    expect(
+      z
+        .looseObject({ tier: z.string(), subscription: z.nullable(z.looseObject({ status: z.string() })) })
+        .parse(await confirmRes.json()),
+    ).toMatchObject({
+      tier: 'starter',
+      subscription: { status: 'active' },
+    });
+    expect((await resolveUserHostingPlan(db, env, alice.id)).tier).toBe('starter');
+
+    // 4. Clicking Pro while already subscribed to Starter opens Billing Portal instead of making a second subscription.
+    const upgradeAttempt = await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'pro' }),
+      }),
+    });
+    expect(upgradeAttempt.status).toBe(200);
+    expect(z.object({ url: z.string() }).parse(await upgradeAttempt.json())).toEqual({
+      url: 'https://billing.stripe.com/p/session/portal_123',
+    });
+    expect(stripeCalls.at(-1)?.url).toBe('https://api.stripe.com/v1/billing_portal/sessions');
   });
 
   it('restricts invite endpoints to operators and lets operators add/list/remove friends', async () => {

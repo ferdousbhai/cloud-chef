@@ -59,6 +59,10 @@ export async function startHostingCheckout(plan: PaidHostingPlan): Promise<strin
     .url;
 }
 
+export function confirmBillingCheckout(sessionId: string): Promise<BillingStatus> {
+  return postJson('/api/billing/confirm', { sessionId }, billingStatusSchema, 'Could not confirm checkout.');
+}
+
 export async function openBillingPortal(): Promise<string> {
   return (await postJson('/api/billing/portal', {}, redirectUrlSchema, 'Could not open billing portal.')).url;
 }

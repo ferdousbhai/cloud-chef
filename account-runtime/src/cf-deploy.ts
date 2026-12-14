@@ -324,7 +324,7 @@ export function sealStaticAssetsCommand(args: {
     `rm -rf ${PUBLISH_DIR}`,
     `mkdir -p ${shellQuote(assetsTarget)}`,
     'if [ "$candidate" = "." ]; then',
-    `  tar -C ${shellQuote(WORK_DIR)} --exclude=.git --exclude=node_modules --exclude=.cloudflare --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' --exclude=cloudchef.json --exclude=package-lock.json --exclude=pnpm-lock.yaml --exclude=yarn.lock --exclude=bun.lock --exclude=bun.lockb -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
+    `  tar -C ${shellQuote(WORK_DIR)} --exclude=.git --exclude=node_modules --exclude=.cloudflare --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' --exclude=ghostbuild.json --exclude=package-lock.json --exclude=pnpm-lock.yaml --exclude=yarn.lock --exclude=bun.lock --exclude=bun.lockb -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
     'else',
     `  tar -C "$src" --exclude=.git --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
     'fi',

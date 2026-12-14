@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPT = join(rootDir, 'public/cli/cloudchef');
+const SCRIPT = join(rootDir, 'public/cli/ghostbuild');
 const INSTALLER = join(rootDir, 'public/install.sh');
 const TOKEN = 'cct_test_token_123';
 
@@ -74,9 +74,9 @@ function bodyField(body: Buffer, key: string): string {
 
 type Upload = { query: URLSearchParams; contentType: string | undefined; body: Buffer };
 
-/** A CloudChef that answers the command-line API, plus dumb-HTTP git repositories at /<owner>/<name>.git and
+/** A GhostBuild that answers the command-line API, plus dumb-HTTP git repositories at /<owner>/<name>.git and
  * /git/<id>.git. */
-class FakeCloudChef {
+class FakeGhostBuild {
   server: Server;
   host = '';
   polls = 0;
@@ -126,13 +126,13 @@ class FakeCloudChef {
     };
     const route = `${request.method} ${url.pathname}`;
 
-    if (route === 'GET /cli/cloudchef') {
+    if (route === 'GET /cli/ghostbuild') {
       return text(200, readFileSync(SCRIPT, 'utf8'));
     }
     if (/^\/[^/]+\/[^/]+\.git\//.test(url.pathname)) {
-      const basic = `Basic ${Buffer.from(`cloudchef:${TOKEN}`).toString('base64')}`;
+      const basic = `Basic ${Buffer.from(`ghostbuild:${TOKEN}`).toString('base64')}`;
       if (request.headers.authorization !== basic) {
-        response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="CloudChef"' });
+        response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="GhostBuild"' });
         return response.end('Use a command-line token.\n');
       }
       // Pushes need smart HTTP, which git's own http-backend answers; clones read the files as dumb HTTP.
@@ -148,7 +148,7 @@ class FakeCloudChef {
     }
     if (route === 'POST /api/command-line/login') {
       const label = bodyField(body, 'label');
-      if (!label.endsWith('(cloudchef CLI)')) {
+      if (!label.endsWith('(ghostbuild CLI)')) {
         return json(400, { error: 'Bad label.' });
       }
       return json(200, {
@@ -178,7 +178,7 @@ class FakeCloudChef {
     }
 
     if (request.headers.authorization !== `Bearer ${TOKEN}`) {
-      return json(401, { error: 'Use a command-line token from CloudChef Settings.' });
+      return json(401, { error: 'Use a command-line token from GhostBuild Settings.' });
     }
     if (route === 'GET /api/command-line/user') {
       return json(200, {
@@ -279,9 +279,9 @@ class FakeCloudChef {
       if (this.rewriteRefusal) {
         return json(this.rewriteRefusal.status, { error: this.rewriteRefusal.error });
       }
-      // ferdous/broken's repository: main moves from the commit the command read, as CloudChef's does.
+      // ferdous/broken's repository: main moves from the commit the command read, as GhostBuild's does.
       const served = join(this.gitRoot, 'ferdous/broken.git');
-      // A branch that only adds to main is no rewrite, as CloudChef says.
+      // A branch that only adds to main is no rewrite, as GhostBuild says.
       let rewritten = true;
       try {
         execFileSync('git', ['merge-base', '--is-ancestor', rewrite.expected ?? '', rewrite.commit ?? ''], {
@@ -416,7 +416,7 @@ class FakeCloudChef {
     return json(404, { error: `No route ${route}.` });
   }
 
-  /** Answers a smart-HTTP git request through `git http-backend` (CGI), as the signed-in "cloudchef". */
+  /** Answers a smart-HTTP git request through `git http-backend` (CGI), as the signed-in "ghostbuild". */
   smartGit(request: IncomingMessage, response: ServerResponse, url: URL, body: Buffer) {
     const backend = spawn('git', ['http-backend'], {
       env: {
@@ -425,7 +425,7 @@ class FakeCloudChef {
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_PROJECT_ROOT: this.gitRoot,
         GIT_HTTP_EXPORT_ALL: '1',
-        REMOTE_USER: 'cloudchef',
+        REMOTE_USER: 'ghostbuild',
         REQUEST_METHOD: request.method ?? 'GET',
         PATH_INFO: url.pathname,
         QUERY_STRING: url.search.slice(1),
@@ -461,7 +461,7 @@ class FakeCloudChef {
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
-let fake: FakeCloudChef;
+let fake: FakeGhostBuild;
 let workDir: string;
 
 function git(cwd: string, ...args: string[]) {
@@ -476,13 +476,13 @@ function git(cwd: string, ...args: string[]) {
 function makeHome(loggedIn = true) {
   const home = mkdtempSync(join(workDir, 'home-'));
   if (loggedIn) {
-    mkdirSync(join(home, '.config/cloudchef'), { recursive: true });
-    writeFileSync(join(home, '.config/cloudchef/token'), `${TOKEN}\n`, { mode: 0o600 });
+    mkdirSync(join(home, '.config/ghostbuild'), { recursive: true });
+    writeFileSync(join(home, '.config/ghostbuild/token'), `${TOKEN}\n`, { mode: 0o600 });
   }
   return home;
 }
 
-/** Only what the script needs from this machine (its PATH), so no CLOUDCHEF_, GIT_ or XDG_ setting leaks in. */
+/** Only what the script needs from this machine (its PATH), so no GHOSTBUILD_, GIT_ or XDG_ setting leaks in. */
 function environment(home: string, extra: Record<string, string> = {}) {
   return {
     PATH: hostEnvironment.PATH ?? '/usr/bin:/bin',
@@ -491,8 +491,8 @@ function environment(home: string, extra: Record<string, string> = {}) {
     GIT_CONFIG_GLOBAL: join(home, '.gitconfig'),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
-    CLOUDCHEF_HOST: fake.host,
-    CLOUDCHEF_BROWSER: 'true',
+    GHOSTBUILD_HOST: fake.host,
+    GHOSTBUILD_BROWSER: 'true',
     ...extra,
   };
 }
@@ -524,7 +524,7 @@ function runBash(
 }
 
 beforeAll(async () => {
-  workDir = mkdtempSync(join(tmpdir(), 'cloudchef-cli-'));
+  workDir = mkdtempSync(join(tmpdir(), 'ghostbuild-cli-'));
   // The project every clone test fetches, served the way dumb-HTTP git reads it.
   const source = join(workDir, 'source');
   mkdirSync(source);
@@ -538,7 +538,7 @@ beforeAll(async () => {
     git(workDir, 'clone', '-q', '--bare', source, join(gitRoot, path));
     git(join(gitRoot, path), 'update-server-info');
   }
-  fake = new FakeCloudChef(gitRoot);
+  fake = new FakeGhostBuild(gitRoot);
   await fake.start();
 });
 
@@ -547,7 +547,7 @@ afterAll(async () => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe('cloudchef auth', () => {
+describe('ghostbuild auth', () => {
   it('logs in with the device flow, saves the token privately and sets up git', async () => {
     const home = makeHome(false);
     const result = await cli(home, ['auth', 'login']);
@@ -558,7 +558,7 @@ describe('cloudchef auth', () => {
     expect(result.stdout).toContain('Logged in as sara@example.com');
     expect(fake.polls).toBe(2);
 
-    const tokenFile = join(home, '.config/cloudchef/token');
+    const tokenFile = join(home, '.config/ghostbuild/token');
     expect(readFileSync(tokenFile, 'utf8').trim()).toBe(TOKEN);
     expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
 
@@ -567,13 +567,16 @@ describe('cloudchef auth', () => {
       encoding: 'utf8',
     }).split('\n');
     expect(helpers[0]).toBe('');
-    expect(helpers[1]).toMatch(/^!'.*\/public\/cli\/cloudchef' auth git-credential$/);
+    expect(helpers[1]).toMatch(/^!'.*\/public\/cli\/ghostbuild' auth git-credential$/);
     expect(
       execFileSync('git', ['config', '--global', `credential.${fake.host}.username`], {
         env: environment(home),
         encoding: 'utf8',
       }).trim(),
-    ).toBe('cloudchef');
+    ).toBe('ghostbuild');
+
+    // Running auth setup-git a second time stays idempotent even with multiple helper entries.
+    expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
 
     // git itself now gets the token from the helper.
     const port = new URL(fake.host).port;
@@ -607,13 +610,13 @@ describe('cloudchef auth', () => {
     }
   });
 
-  it('answers git only for the CloudChef host', async () => {
+  it('answers git only for the GhostBuild host', async () => {
     const home = makeHome();
     const port = new URL(fake.host).port;
     const ours = await cli(home, ['auth', 'git-credential', 'get'], {
       input: `protocol=http\nhost=127.0.0.1:${port}\npath=git/proj-beta.git\n\n`,
     });
-    expect(ours.stdout).toContain('username=cloudchef\n');
+    expect(ours.stdout).toContain('username=ghostbuild\n');
     expect(ours.stdout).toContain(`password=${TOKEN}\n`);
 
     for (const input of ['protocol=https\nhost=github.com\n\n', `protocol=https\nhost=127.0.0.1:${port}\n\n`]) {
@@ -628,13 +631,13 @@ describe('cloudchef auth', () => {
     const home = makeHome(false);
     const list = await cli(home, ['repo', 'list']);
     expect(list.code).toBe(1);
-    expect(list.stderr).toContain('cloudchef auth login');
+    expect(list.stderr).toContain('ghostbuild auth login');
 
-    const revoked = await cli(home, ['repo', 'list'], { env: { CLOUDCHEF_TOKEN: 'cct_revoked' } });
+    const revoked = await cli(home, ['repo', 'list'], { env: { GHOSTBUILD_TOKEN: 'cct_revoked' } });
     expect(revoked.code).toBe(1);
-    expect(revoked.stderr).toContain('Use a command-line token from CloudChef Settings. Run: cloudchef auth login');
+    expect(revoked.stderr).toContain('Use a command-line token from GhostBuild Settings. Run: ghostbuild auth login');
 
-    const status = await cli(home, ['auth', 'status'], { env: { CLOUDCHEF_TOKEN: 'cct_revoked' } });
+    const status = await cli(home, ['auth', 'status'], { env: { GHOSTBUILD_TOKEN: 'cct_revoked' } });
     expect(status.code).toBe(1);
     expect(status.stdout).toContain('Not logged in');
   });
@@ -643,11 +646,11 @@ describe('cloudchef auth', () => {
     const home = makeHome();
     const result = await cli(home, ['auth', 'logout']);
     expect(result.stdout).toContain('Settings → Command line');
-    expect(existsSync(join(home, '.config/cloudchef/token'))).toBe(false);
+    expect(existsSync(join(home, '.config/ghostbuild/token'))).toBe(false);
   });
 });
 
-describe('cloudchef repo', { timeout: 30_000 }, () => {
+describe('ghostbuild repo', { timeout: 30_000 }, () => {
   it('lists projects as a table', async () => {
     const result = await cli(makeHome(), ['repo', 'list']);
     expect(result.code).toBe(0);
@@ -755,7 +758,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     const before = fake.visibilityChanges.length;
     const unconsented = await cli(home, ['repo', 'edit', 'ferdous/alberta-plan-glossary', '--visibility', 'public']);
     expect(unconsented.code).toBe(1);
-    expect(unconsented.stderr).toContain('Anyone signed in to CloudChef can find, read and copy a public project.');
+    expect(unconsented.stderr).toContain('Anyone signed in to GhostBuild can find, read and copy a public project.');
     expect(unconsented.stderr).toContain('--accept-visibility-change-consequences');
     expect(fake.visibilityChanges).toHaveLength(before);
 
@@ -822,13 +825,13 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
       '--project=ferdous/broken',
       '--accept-history-rewrite',
     ]);
-    expect(rewritten.stderr).not.toContain('cloudchef:');
+    expect(rewritten.stderr).not.toContain('ghostbuild:');
     expect(rewritten.code).toBe(0);
     expect(fake.rewrites.at(-1)).toEqual({ project: 'proj-broken', branch: 'slim', commit: slim, expected: main });
     expect(rewritten.stdout).toContain(
       `main of ferdous/broken is now ${slim.slice(0, 7)} (it was ${main.slice(0, 7)}). It is publishing now.\n`,
     );
-    expect(rewritten.stdout).toContain('Follow the publish: cloudchef run watch --project ferdous/broken\n');
+    expect(rewritten.stdout).toContain('Follow the publish: ghostbuild run watch --project ferdous/broken\n');
     expect(git(served, 'rev-parse', 'main').trim()).toBe(slim);
 
     // main is there already.
@@ -869,7 +872,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(viewer.stderr).toContain("You can't change ferdous/alpha. Only its owner can rewrite its main.");
     expect(fake.rewrites).toHaveLength(before);
 
-    // An editor who doesn't own it: CloudChef says no.
+    // An editor who doesn't own it: GhostBuild says no.
     pushRewrittenBranch('sara/alpha.git', 'slim');
     const editor = await cli(home, [
       'repo',
@@ -923,7 +926,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
 
     expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
     const cloned = await cli(home, ['repo', 'fork', 'maria/recipes', '--clone']);
-    expect(cloned.stderr).not.toContain('cloudchef:');
+    expect(cloned.stderr).not.toContain('ghostbuild:');
     expect(cloned.code).toBe(0);
     expect(fake.copies.at(-1)).toEqual({ project: 'proj-recipes' });
     const target = join(home, 'Code/sara/recipes');
@@ -984,7 +987,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
     const result = await cli(home, ['repo', 'clone', 'sara/alpha']);
     const target = join(home, 'Code/sara/alpha');
-    expect(result.stderr).not.toContain('cloudchef:');
+    expect(result.stderr).not.toContain('ghostbuild:');
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`Cloned sara/alpha into ${target}`);
     expect(readFileSync(join(target, 'index.html'), 'utf8')).toBe('<h1>alpha</h1>\n');
@@ -1002,12 +1005,12 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect((await cli(home, ['repo', 'view'], { cwd: legacyTarget })).stdout).toMatch(/id:\s+proj-old/);
   });
 
-  it('clones under the configured clone-dir, which CLOUDCHEF_CLONE_DIR and DIR override', async () => {
+  it('clones under the configured clone-dir, which GHOSTBUILD_CLONE_DIR and DIR override', async () => {
     const home = makeHome();
     expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
     expect((await cli(home, ['config', 'get', 'clone-dir'])).stdout).toBe('~/Code\n');
     expect((await cli(home, ['config', 'set', 'clone-dir', '~/work'])).code).toBe(0);
-    expect(readFileSync(join(home, '.config/cloudchef/config'), 'utf8')).toBe('clone-dir=~/work\n');
+    expect(readFileSync(join(home, '.config/ghostbuild/config'), 'utf8')).toBe('clone-dir=~/work\n');
     expect((await cli(home, ['config', 'list'])).stdout).toBe('clone-dir=~/work\n');
 
     const configured = await cli(home, ['repo', 'clone', 'ferdous/alberta-plan-glossary']);
@@ -1015,13 +1018,13 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(existsSync(join(home, 'work/ferdous/alberta-plan-glossary/index.html'))).toBe(true);
 
     const fromEnvironment = await cli(home, ['repo', 'clone', 'alberta-plan-glossary'], {
-      env: { CLOUDCHEF_CLONE_DIR: '~/elsewhere' },
+      env: { GHOSTBUILD_CLONE_DIR: '~/elsewhere' },
     });
     expect(fromEnvironment.stdout).toContain(`into ${join(home, 'elsewhere/ferdous/alberta-plan-glossary')}`);
     expect(existsSync(join(home, 'elsewhere/ferdous/alberta-plan-glossary/index.html'))).toBe(true);
 
     const explicit = await cli(home, ['repo', 'clone', 'ferdous/alberta-plan-glossary', '~/here'], {
-      env: { CLOUDCHEF_CLONE_DIR: '~/x' },
+      env: { GHOSTBUILD_CLONE_DIR: '~/x' },
     });
     expect(explicit.stdout).toContain(`into ${join(home, 'here')}`);
     expect(existsSync(join(home, 'here/index.html'))).toBe(true);
@@ -1049,13 +1052,13 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     const result = await cli(home, ['repo', 'create', 'pushed site', '--account', "Sara's sites", '--push'], {
       cwd: repo,
     });
-    expect(result.stderr).not.toContain('cloudchef:');
+    expect(result.stderr).not.toContain('ghostbuild:');
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("changes that aren't committed");
     expect(result.stdout).toContain('Created sara/pushed-site.\n');
-    expect(result.stdout).toContain('Added the git remote "cloudchef".');
+    expect(result.stdout).toContain('Added the git remote "ghostbuild".');
     expect(result.stdout).toContain('Pushed your history to main. It is publishing now.');
-    expect(result.stdout).toContain('Follow the publish: cloudchef run watch --project sara/pushed-site\n');
+    expect(result.stdout).toContain('Follow the publish: ghostbuild run watch --project sara/pushed-site\n');
 
     const request = fake.uploads.at(-1)!;
     expect(request.query.get('name')).toBe('pushed site');
@@ -1068,21 +1071,21 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(git(served, 'for-each-ref', '--format=%(refname)').trim()).toBe('refs/heads/main');
     expect(git(served, 'rev-parse', 'main').trim()).toBe(git(repo, 'rev-parse', 'HEAD').trim());
     expect(git(served, 'log', '--format=%s', 'main').trim().split('\n')).toEqual(['Two', 'One']);
-    expect(git(repo, 'remote', 'get-url', 'cloudchef').trim()).toBe(`${fake.host}/sara/pushed-site.git`);
+    expect(git(repo, 'remote', 'get-url', 'ghostbuild').trim()).toBe(`${fake.host}/sara/pushed-site.git`);
     // The local branch now follows the project's main.
-    expect(git(repo, 'rev-parse', '--abbrev-ref', 'work@{upstream}').trim()).toBe('cloudchef/main');
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'work@{upstream}').trim()).toBe('ghostbuild/main');
   });
 
   it('without --push, makes the project empty and says how to push; --remote names the remote', async () => {
     const home = makeHome();
     const repo = repositoryWithHistory(home, 'later');
-    git(repo, 'remote', 'add', 'cloudchef', 'https://example.com/elsewhere.git');
+    git(repo, 'remote', 'add', 'ghostbuild', 'https://example.com/elsewhere.git');
     const before = fake.uploads.length;
 
     const clash = await cli(home, ['repo', 'create', 'later'], { cwd: repo });
     expect(clash.code).toBe(1);
     expect(clash.stderr).toContain(
-      'This repository already has a git remote "cloudchef" (https://example.com/elsewhere.git). Choose another name with --remote NAME.',
+      'This repository already has a git remote "ghostbuild" (https://example.com/elsewhere.git). Choose another name with --remote NAME.',
     );
     expect(fake.uploads).toHaveLength(before);
     expect((await cli(home, ['repo', 'create', 'later', '--remote', 'bad name'], { cwd: repo })).code).toBe(1);
@@ -1093,10 +1096,10 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(result.stdout).toContain('Created sara/later.\n');
     expect(result.stdout).toContain('Added the git remote "chef".');
     expect(result.stdout).toContain(`  git push -u chef HEAD:main (in ${repo})\n`);
-    expect(result.stdout).toContain('Then follow the publish: cloudchef run watch --project sara/later\n');
+    expect(result.stdout).toContain('Then follow the publish: ghostbuild run watch --project sara/later\n');
     expect(fake.uploads.at(-1)!.query.get('empty')).toBe('1');
     expect(git(repo, 'remote', 'get-url', 'chef').trim()).toBe(`${fake.host}/sara/later.git`);
-    expect(git(repo, 'remote', 'get-url', 'cloudchef').trim()).toBe('https://example.com/elsewhere.git');
+    expect(git(repo, 'remote', 'get-url', 'ghostbuild').trim()).toBe('https://example.com/elsewhere.git');
     expect(git(join(workDir, 'served/sara/later.git'), 'for-each-ref').trim()).toBe('');
   });
 
@@ -1115,8 +1118,8 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(result.stderr).toContain('Nothing to push');
     expect(result.stderr).toContain('Uploading the current folder');
     expect(result.stdout).toContain('Created sara/my-site. It is publishing now.');
-    expect(result.stdout).toContain('cloudchef run watch --project sara/my-site');
-    expect(result.stdout).toContain('git fetch cloudchef && git reset cloudchef/main');
+    expect(result.stdout).toContain('ghostbuild run watch --project sara/my-site');
+    expect(result.stdout).toContain('git fetch ghostbuild && git reset ghostbuild/main');
 
     const upload = fake.uploads.at(-1)!;
     expect(upload.contentType).toBe('application/zip');
@@ -1132,7 +1135,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(files).toEqual(['.gitignore', 'index.html', 'src/app.js']);
     const indexEntry = extracted.find((entry) => entry.path === 'index.html')!;
     expect(new TextDecoder().decode(indexEntry.bytes)).toBe('<p>hi</p>\n');
-    expect(git(repo, 'remote', 'get-url', 'cloudchef').trim()).toBe(`${fake.host}/sara/my-site.git`);
+    expect(git(repo, 'remote', 'get-url', 'ghostbuild').trim()).toBe(`${fake.host}/sara/my-site.git`);
     // The folder's own repository is untouched: still no commits, nothing staged.
     expect(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(0);
   });
@@ -1150,7 +1153,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(result.code).toBe(0);
     expect(result.stderr).not.toContain('Uploading the current folder');
     expect(result.stdout).toContain('Created proj-new.');
-    expect(result.stdout).toContain('cloudchef repo clone proj-new');
+    expect(result.stdout).toContain('ghostbuild repo clone proj-new');
     const extracted = await extractZip(fake.uploads.at(-1)!.body, {
       maxFiles: 100,
       maxFileBytes: 1024 * 1024,
@@ -1173,7 +1176,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
     expect(fake.deletes.at(-1)).toBe('proj-beta');
   });
 
-  it('lists and deletes branches via cloudchef branch', async () => {
+  it('lists and deletes branches via ghostbuild branch', async () => {
     const home = makeHome();
     const listed = await cli(home, ['branch', 'list', '-R', 'ferdous/alberta-plan-glossary']);
     expect(listed.code).toBe(0);
@@ -1194,7 +1197,7 @@ describe('cloudchef repo', { timeout: 30_000 }, () => {
   });
 });
 
-describe('cloudchef run', { timeout: 30_000 }, () => {
+describe('ghostbuild run', { timeout: 30_000 }, () => {
   it('lists runs with a header and short commits', async () => {
     const result = await cli(makeHome(), ['run', 'list', 'ferdous/alberta-plan-glossary']);
     expect(result.code).toBe(0);
@@ -1244,10 +1247,10 @@ describe('cloudchef run', { timeout: 30_000 }, () => {
     // gh's -R names the project too.
     const failed = await cli(home, ['run', 'watch', '-R', 'broken', '--interval', '0']);
     expect(failed.code).toBe(1);
-    expect(failed.stdout).toContain('cloudchef run view run-b --project ferdous/broken --log');
+    expect(failed.stdout).toContain('ghostbuild run view run-b --project ferdous/broken --log');
   });
 
-  it('exits 0 immediately when watching a code-only commit with no web app or cloudchef.json', async () => {
+  it('exits 0 immediately when watching a code-only commit with no web app or ghostbuild.json', async () => {
     const home = makeHome();
     expect((await cli(home, ['auth', 'setup-git'])).code).toBe(0);
     expect((await cli(home, ['repo', 'clone', 'ferdous/alberta-plan-glossary'])).code).toBe(0);
@@ -1289,16 +1292,16 @@ describe('cloudchef run', { timeout: 30_000 }, () => {
   });
 });
 
-describe('cloudchef install and skill', () => {
+describe('ghostbuild install and skill', () => {
   it('keeps the bundled skill identical to public/cli/SKILL.md', async () => {
     const home = makeHome();
     const result = await cli(home, ['skill', 'install', '--dir', join(home, 'skills')]);
     expect(result.code).toBe(0);
-    expect(readFileSync(join(home, 'skills/cloudchef/SKILL.md'), 'utf8')).toBe(
+    expect(readFileSync(join(home, 'skills/ghostbuild/SKILL.md'), 'utf8')).toBe(
       readFileSync(join(rootDir, 'public/cli/SKILL.md'), 'utf8'),
     );
-    // Marked as cloudchef's own, so a tool syncing a person's skills leaves it to each computer's cloudchef.
-    expect(readFileSync(join(home, 'skills/cloudchef/.managed-by-cloudchef'), 'utf8')).toBe('');
+    // Marked as ghostbuild's own, so a tool syncing a person's skills leaves it to each computer's ghostbuild.
+    expect(readFileSync(join(home, 'skills/ghostbuild/.managed-by-ghostbuild'), 'utf8')).toBe('');
   });
 
   it('has Agent Skills frontmatter: a lowercase-hyphen name matching its folder, and when to use it', () => {
@@ -1310,7 +1313,7 @@ describe('cloudchef install and skill', () => {
         .map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()]),
     );
     expect(Object.keys(fields).sort()).toEqual(['description', 'name']);
-    expect(fields.name).toBe('cloudchef');
+    expect(fields.name).toBe('ghostbuild');
     expect(fields.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
     expect(fields.description.length).toBeLessThanOrEqual(1024);
     expect(fields.description).toContain('Use when');
@@ -1320,14 +1323,14 @@ describe('cloudchef install and skill', () => {
   it('writes one copy to ~/.agents/skills and links Claude Code to it only when ~/.claude is there', async () => {
     const skill = readFileSync(join(rootDir, 'public/cli/SKILL.md'), 'utf8');
     const installed = (home: string) =>
-      `Installed the cloudchef skill: ${join(home, '.agents/skills/cloudchef/SKILL.md')}\n`;
+      `Installed the ghostbuild skill: ${join(home, '.agents/skills/ghostbuild/SKILL.md')}\n`;
     const linked = (home: string) =>
-      `Linked ${join(home, '.claude/skills/cloudchef')} -> ${join(home, '.agents/skills/cloudchef')}\n`;
+      `Linked ${join(home, '.claude/skills/ghostbuild')} -> ${join(home, '.agents/skills/ghostbuild')}\n`;
 
     const bare = makeHome();
     const generic = await cli(bare, ['skill', 'install']);
     expect(generic).toMatchObject({ code: 0, stdout: installed(bare) });
-    expect(readFileSync(join(bare, '.agents/skills/cloudchef/SKILL.md'), 'utf8')).toBe(skill);
+    expect(readFileSync(join(bare, '.agents/skills/ghostbuild/SKILL.md'), 'utf8')).toBe(skill);
     expect(existsSync(join(bare, '.claude'))).toBe(false);
     expect(existsSync(join(bare, '.codex'))).toBe(false);
 
@@ -1335,9 +1338,9 @@ describe('cloudchef install and skill', () => {
     mkdirSync(join(claude, '.claude'));
     const both = await cli(claude, ['skill', 'install']);
     expect(both).toMatchObject({ code: 0, stdout: installed(claude) + linked(claude) });
-    const link = join(claude, '.claude/skills/cloudchef');
+    const link = join(claude, '.claude/skills/ghostbuild');
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(realpathSync(link)).toBe(realpathSync(join(claude, '.agents/skills/cloudchef')));
+    expect(realpathSync(link)).toBe(realpathSync(join(claude, '.agents/skills/ghostbuild')));
     expect(readFileSync(join(link, 'SKILL.md'), 'utf8')).toBe(skill);
     // Installing again replaces the link.
     expect(await cli(claude, ['skill', 'install'])).toMatchObject({
@@ -1346,20 +1349,20 @@ describe('cloudchef install and skill', () => {
     });
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
 
-    // Antigravity (~/.gemini) gets linked into ~/.gemini/config/skills/cloudchef when ~/.gemini exists.
+    // Antigravity (~/.gemini) gets linked into ~/.gemini/config/skills/ghostbuild when ~/.gemini exists.
     const agy = makeHome();
     mkdirSync(join(agy, '.gemini'));
     const agyInstalled = await cli(agy, ['skill', 'install']);
-    const agyLink = join(agy, '.gemini/config/skills/cloudchef');
+    const agyLink = join(agy, '.gemini/config/skills/ghostbuild');
     expect(agyInstalled.code).toBe(0);
-    expect(agyInstalled.stdout).toContain(`Linked ${agyLink} -> ${join(agy, '.agents/skills/cloudchef')}`);
+    expect(agyInstalled.stdout).toContain(`Linked ${agyLink} -> ${join(agy, '.agents/skills/ghostbuild')}`);
     expect(lstatSync(agyLink).isSymbolicLink()).toBe(true);
-    expect(realpathSync(agyLink)).toBe(realpathSync(join(agy, '.agents/skills/cloudchef')));
+    expect(realpathSync(agyLink)).toBe(realpathSync(join(agy, '.agents/skills/ghostbuild')));
     expect(existsSync(join(bare, '.gemini'))).toBe(false);
 
     // --dir writes only there.
     const only = await cli(claude, ['skill', 'install', '--dir', '~/mine']);
-    expect(only.stdout).toBe(`Installed the cloudchef skill: ${join(claude, 'mine/cloudchef/SKILL.md')}\n`);
+    expect(only.stdout).toBe(`Installed the ghostbuild skill: ${join(claude, 'mine/ghostbuild/SKILL.md')}\n`);
     const chosen = makeHome();
     mkdirSync(join(chosen, '.claude'));
     expect((await cli(chosen, ['skill', 'install', '--dir', '~/mine'])).code).toBe(0);
@@ -1368,59 +1371,61 @@ describe('cloudchef install and skill', () => {
   });
 
   it("replaces an earlier copy of the skill, removes the old Codex copy, and never deletes anyone else's files", async () => {
-    const old = '---\nname: cloudchef\ndescription: An older cloudchef skill.\n---\n';
+    const old = '---\nname: ghostbuild\ndescription: An older ghostbuild skill.\n---\n';
     const home = makeHome();
     for (const folder of ['.claude', '.codex']) {
-      mkdirSync(join(home, folder, 'skills/cloudchef'), { recursive: true });
-      writeFileSync(join(home, folder, 'skills/cloudchef/SKILL.md'), old);
+      mkdirSync(join(home, folder, 'skills/ghostbuild'), { recursive: true });
+      writeFileSync(join(home, folder, 'skills/ghostbuild/SKILL.md'), old);
     }
     // A copy this version wrote carries the marker, and is still only ours.
-    writeFileSync(join(home, '.codex/skills/cloudchef/.managed-by-cloudchef'), '');
+    writeFileSync(join(home, '.codex/skills/ghostbuild/.managed-by-ghostbuild'), '');
     mkdirSync(join(home, '.codex/skills/other'));
     const replaced = await cli(home, ['skill', 'install']);
     expect(replaced.code).toBe(0);
-    expect(replaced.stdout).toContain(`Linked ${join(home, '.claude/skills/cloudchef')} -> `);
-    expect(replaced.stdout).toContain(`Removed the earlier copy ${join(home, '.codex/skills/cloudchef')}`);
-    expect(lstatSync(join(home, '.claude/skills/cloudchef')).isSymbolicLink()).toBe(true);
-    expect(existsSync(join(home, '.codex/skills/cloudchef'))).toBe(false);
+    expect(replaced.stdout).toContain(`Linked ${join(home, '.claude/skills/ghostbuild')} -> `);
+    expect(replaced.stdout).toContain(`Removed the earlier copy ${join(home, '.codex/skills/ghostbuild')}`);
+    expect(lstatSync(join(home, '.claude/skills/ghostbuild')).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(home, '.codex/skills/ghostbuild'))).toBe(false);
     expect(existsSync(join(home, '.codex/skills/other'))).toBe(true);
 
     // A folder holding anything else, or a SKILL.md that isn't ours, stays as it is.
     const foreign = makeHome();
-    mkdirSync(join(foreign, '.claude/skills/cloudchef'), { recursive: true });
-    writeFileSync(join(foreign, '.claude/skills/cloudchef/SKILL.md'), old);
-    writeFileSync(join(foreign, '.claude/skills/cloudchef/notes.txt'), 'mine\n');
-    mkdirSync(join(foreign, '.codex/skills/cloudchef'), { recursive: true });
-    writeFileSync(join(foreign, '.codex/skills/cloudchef/SKILL.md'), '---\nname: something-else\n---\n');
+    mkdirSync(join(foreign, '.claude/skills/ghostbuild'), { recursive: true });
+    writeFileSync(join(foreign, '.claude/skills/ghostbuild/SKILL.md'), old);
+    writeFileSync(join(foreign, '.claude/skills/ghostbuild/notes.txt'), 'mine\n');
+    mkdirSync(join(foreign, '.codex/skills/ghostbuild'), { recursive: true });
+    writeFileSync(join(foreign, '.codex/skills/ghostbuild/SKILL.md'), '---\nname: something-else\n---\n');
     const kept = await cli(foreign, ['skill', 'install']);
     expect(kept.code).toBe(0);
-    expect(kept.stdout).toBe(`Installed the cloudchef skill: ${join(foreign, '.agents/skills/cloudchef/SKILL.md')}\n`);
-    expect(kept.stderr).toContain(`Left ${join(foreign, '.claude/skills/cloudchef')} alone`);
-    expect(lstatSync(join(foreign, '.claude/skills/cloudchef')).isDirectory()).toBe(true);
-    expect(readFileSync(join(foreign, '.claude/skills/cloudchef/notes.txt'), 'utf8')).toBe('mine\n');
-    expect(readFileSync(join(foreign, '.codex/skills/cloudchef/SKILL.md'), 'utf8')).toContain('something-else');
+    expect(kept.stdout).toBe(
+      `Installed the ghostbuild skill: ${join(foreign, '.agents/skills/ghostbuild/SKILL.md')}\n`,
+    );
+    expect(kept.stderr).toContain(`Left ${join(foreign, '.claude/skills/ghostbuild')} alone`);
+    expect(lstatSync(join(foreign, '.claude/skills/ghostbuild')).isDirectory()).toBe(true);
+    expect(readFileSync(join(foreign, '.claude/skills/ghostbuild/notes.txt'), 'utf8')).toBe('mine\n');
+    expect(readFileSync(join(foreign, '.codex/skills/ghostbuild/SKILL.md'), 'utf8')).toContain('something-else');
   });
 
   it('installs the command and always the skill', async () => {
     const home = makeHome(false);
     mkdirSync(join(home, '.claude'));
     const bin = join(home, 'bin');
-    const result = await runBash([INSTALLER], home, { env: { CLOUDCHEF_INSTALL_DIR: bin } });
+    const result = await runBash([INSTALLER], home, { env: { GHOSTBUILD_INSTALL_DIR: bin } });
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(statSync(join(bin, 'cloudchef')).mode & 0o111).not.toBe(0);
-    expect(existsSync(join(home, '.agents/skills/cloudchef/SKILL.md'))).toBe(true);
-    expect(existsSync(join(home, '.claude/skills/cloudchef/SKILL.md'))).toBe(true);
-    expect(lstatSync(join(home, '.claude/skills/cloudchef')).isSymbolicLink()).toBe(true);
+    expect(statSync(join(bin, 'ghostbuild')).mode & 0o111).not.toBe(0);
+    expect(existsSync(join(home, '.agents/skills/ghostbuild/SKILL.md'))).toBe(true);
+    expect(existsSync(join(home, '.claude/skills/ghostbuild/SKILL.md'))).toBe(true);
+    expect(lstatSync(join(home, '.claude/skills/ghostbuild')).isSymbolicLink()).toBe(true);
     expect(existsSync(join(home, '.codex'))).toBe(false);
 
     // Without any agent's folder, the skill still goes to ~/.agents/skills.
     const plain = makeHome(false);
-    const plainResult = await runBash([INSTALLER], plain, { env: { CLOUDCHEF_INSTALL_DIR: join(plain, 'bin') } });
+    const plainResult = await runBash([INSTALLER], plain, { env: { GHOSTBUILD_INSTALL_DIR: join(plain, 'bin') } });
     expect(plainResult.code).toBe(0);
-    expect(existsSync(join(plain, '.agents/skills/cloudchef/SKILL.md'))).toBe(true);
+    expect(existsSync(join(plain, '.agents/skills/ghostbuild/SKILL.md'))).toBe(true);
     expect(result.stdout).toContain(`export PATH="${bin}:$PATH"`);
-    expect(result.stdout.trimEnd().endsWith('Next: cloudchef auth login')).toBe(true);
+    expect(result.stdout.trimEnd().endsWith('Next: ghostbuild auth login')).toBe(true);
   });
 
   // shellcheck takes a few seconds over the whole CLI, more on a busy machine.
@@ -1456,7 +1461,7 @@ describe('cloudchef install and skill', () => {
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Usage:');
     }
-    expect((await cli(home, ['--version'])).stdout).toMatch(/^cloudchef \d+\.\d+\.\d+\n$/);
+    expect((await cli(home, ['--version'])).stdout).toMatch(/^ghostbuild \d+\.\d+\.\d+\n$/);
   });
 
   it('manages secrets, custom domains, runtime logs, threads, and shares from the CLI', async () => {

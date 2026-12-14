@@ -46,8 +46,8 @@ describe('CloneDialog', () => {
     const downloadLink = document.querySelector<HTMLAnchorElement>(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`);
     expect(downloadLink?.textContent).toContain('Download Antigravity');
     expect(document.body.textContent).toContain('Install CLI manually');
-    expect(command('AI prompt')).toContain('cloudchef repo clone sara/booking-site');
-    expect(command('cloudchef command')).toBe('cloudchef repo clone sara/booking-site');
+    expect(command('AI prompt')).toContain('ghostbuild repo clone sara/booking-site');
+    expect(command('ghostbuild command')).toBe('ghostbuild repo clone sara/booking-site');
     expect(command('git command')).toBe(`git clone ${window.location.origin}/sara/booking-site.git`);
     expect(document.body.textContent).not.toContain('artifacts');
 
@@ -55,9 +55,9 @@ describe('CloneDialog', () => {
     await act(async () => copyPrompt?.click());
     expect(writeText).toHaveBeenCalledWith(command('AI prompt'));
 
-    const copy = document.querySelector<HTMLButtonElement>('button[aria-label="Copy the cloudchef command"]');
+    const copy = document.querySelector<HTMLButtonElement>('button[aria-label="Copy the ghostbuild command"]');
     await act(async () => copy?.click());
-    expect(writeText).toHaveBeenCalledWith('cloudchef repo clone sara/booking-site');
+    expect(writeText).toHaveBeenCalledWith('ghostbuild repo clone sara/booking-site');
     expect(document.body.textContent).toContain('Copied');
   });
 
@@ -72,16 +72,16 @@ describe('CloneDialog', () => {
       />,
     );
 
-    expect(command('AI prompt')).toContain('cloudchef repo fork sara/booking-site --clone');
-    expect(command('cloudchef remix command')).toBe('cloudchef repo fork sara/booking-site --clone');
-    expect(command('cloudchef command')).toBe('cloudchef repo clone sara/booking-site');
+    expect(command('AI prompt')).toContain('ghostbuild repo fork sara/booking-site --clone');
+    expect(command('ghostbuild remix command')).toBe('ghostbuild repo fork sara/booking-site --clone');
+    expect(command('ghostbuild command')).toBe('ghostbuild repo clone sara/booking-site');
   });
 
   it('falls back to the project id when it has no username/slug full name yet', async () => {
     await render(<CloneDialog projectId={TEAM_PROJECT} name="Booking site" onClose={() => undefined} />);
 
-    expect(command('AI prompt')).toContain(`cloudchef repo clone ${TEAM_PROJECT}`);
-    expect(command('cloudchef command')).toBe(`cloudchef repo clone ${TEAM_PROJECT}`);
+    expect(command('AI prompt')).toContain(`ghostbuild repo clone ${TEAM_PROJECT}`);
+    expect(command('ghostbuild command')).toBe(`ghostbuild repo clone ${TEAM_PROJECT}`);
     expect(command('git command')).toBe(`git clone ${window.location.origin}/git/${TEAM_PROJECT}.git`);
   });
 });

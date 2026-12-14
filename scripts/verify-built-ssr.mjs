@@ -31,6 +31,8 @@ const routeCases = [
   { path: '/settings', status: 200, content: 'Settings | GhostBuild' },
   { path: '/does-not-exist', status: 404, content: 'This page does not exist' },
   { path: '/explore', status: 200, content: 'Explore | GhostBuild' },
+  { path: '/pricing', status: 200, content: 'Pricing | GhostBuild' },
+  { path: '/oauth/authorize', status: 200, content: 'Connect app | GhostBuild' },
   { path: '/nobody/no-project', status: 404, content: 'This page does not exist' },
 ];
 

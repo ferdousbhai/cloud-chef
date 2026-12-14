@@ -37,9 +37,12 @@ export function CloneDialog({
           </summary>
           <div className="mt-3 grid gap-2.5 text-xs">
             {!canEdit ? (
-              <CopyableCommand label="cloudchef remix command" command={`cloudchef repo fork ${projectRef} --clone`} />
+              <CopyableCommand
+                label="ghostbuild remix command"
+                command={`ghostbuild repo fork ${projectRef} --clone`}
+              />
             ) : null}
-            <CopyableCommand label="cloudchef command" command={`cloudchef repo clone ${projectRef}`} />
+            <CopyableCommand label="ghostbuild command" command={`ghostbuild repo clone ${projectRef}`} />
             <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
             <p className="text-content-tertiary">
               If git asks for a password, use a token from{' '}

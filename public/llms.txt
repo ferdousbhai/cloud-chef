@@ -1,57 +1,68 @@
 # GhostBuild
 
-> GhostBuild (https://ghostbuild.dev, formerly CloudChef at cloudchef.build) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `cloudchef` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `cloudchef.json`) build and go live automatically on GhostBuild's managed infrastructure.
+> GhostBuild (https://ghostbuild.dev) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `ghostbuild` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `ghostbuild.json`) build and go live automatically on GhostBuild's managed infrastructure.
 
 When talking to users, use plain everyday language — say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
 
+## Remote MCP server (Antigravity, Claude Desktop, Codex)
+
+- Endpoint: `https://ghostbuild.dev/mcp` (Streamable HTTP, OAuth 2.1 + PKCE + Dynamic Client Registration, or `Authorization: Bearer <token>`).
+- Discovery: `https://ghostbuild.dev/.well-known/oauth-protected-resource` and `https://ghostbuild.dev/.well-known/oauth-authorization-server`.
+- Minimalist tools: `list_projects`, `create_project`, `list_files`, `read_file`, `push_files`, `get_deploy_status`, `get_runtime_logs`, `manage_project`.
+- Antigravity (`~/.gemini/config/mcp_config.json`): `{ "mcpServers": { "ghostbuild": { "url": "https://ghostbuild.dev/mcp" } } }`.
+- Claude Desktop: Settings → Connectors → Add custom connector → `https://ghostbuild.dev/mcp`.
+- Codex Desktop (`~/.codex/config.toml`): `[mcp_servers.ghostbuild]` with `url = "https://ghostbuild.dev/mcp"`.
+
 ## Command line and agent skill
 
-- [Install script](https://ghostbuild.dev/install.sh): `curl -fsSL https://ghostbuild.dev/install.sh | bash` installs `cloudchef` to `~/.local/bin` (needs bash, curl, and git) and installs the agent skill.
-- [Agent skill (SKILL.md)](https://ghostbuild.dev/cli/SKILL.md): how to store and ship projects with `cloudchef` and git. `cloudchef skill install` installs it to `~/.agents/skills/cloudchef` and links it for Claude Code and Antigravity.
-- [The `cloudchef` command](https://ghostbuild.dev/cli/cloudchef): one zero-dependency bash script. `cloudchef help` lists every command and `cloudchef help COMMAND` explains one.
+- [Install script](https://ghostbuild.dev/install.sh): `curl -fsSL https://ghostbuild.dev/install.sh | bash` installs `ghostbuild` to `~/.local/bin` (needs bash, curl, and git) and installs the agent skill.
+- [Agent skill (SKILL.md)](https://ghostbuild.dev/cli/SKILL.md): how to store and ship projects with `ghostbuild` and git. `ghostbuild skill install` installs it to `~/.agents/skills/ghostbuild` and links it for Claude Code and Antigravity.
+- [The `ghostbuild` command](https://ghostbuild.dev/cli/ghostbuild): one zero-dependency bash script. `ghostbuild help` lists every command and `ghostbuild help COMMAND` explains one.
 
 ## Signing in
 
-- `cloudchef auth login` signs in with Google via a one-time device code, opens [approve this computer](https://ghostbuild.dev/login/device), saves the token in `~/.config/cloudchef/token`, and configures git (`cloudchef auth setup-git`).
-- `cloudchef auth status` shows who is signed in; `cloudchef auth logout` removes the token.
-- Without a browser, create a command-line token in [Settings](https://ghostbuild.dev/settings) and set `CLOUDCHEF_TOKEN`.
-- Never print, log, commit, or paste the token (`cloudchef auth token` prints it only for scripts).
+- `ghostbuild auth login` signs in with Google via a one-time device code, opens [approve this computer](https://ghostbuild.dev/login/device), saves the token in `~/.config/ghostbuild/token`, and configures git (`ghostbuild auth setup-git`).
+- `ghostbuild auth status` shows who is signed in; `ghostbuild auth logout` removes the token.
+- Without a browser, create a command-line token in [Settings](https://ghostbuild.dev/settings) and set `GHOSTBUILD_TOKEN`.
+- Never print, log, commit, or paste the token (`ghostbuild auth token` prints it only for scripts).
 
 ## Storing code projects and shipping live
 
 - A project is named `OWNER/NAME`, its page is `https://ghostbuild.dev/OWNER/NAME`, and its git address is `https://ghostbuild.dev/OWNER/NAME.git`.
-- Any language or code-only project works immediately. Pure static HTML (`index.html`), standard JS/TS web apps (`package.json` with a `build` script), and projects with `cloudchef.json` ship live automatically on push (`main` live, other branches as previews).
-- `cloudchef repo list` lists your projects (`--public` lists public projects; `--json` outputs JSON); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones into `~/Code/OWNER/NAME`.
-- `cloudchef repo create NAME --push` creates a new project from a local repo or folder and pushes it to `main`.
-- `cloudchef repo fork OWNER/NAME` remixes a project with its history into your own space.
-- `cloudchef repo edit OWNER/NAME --visibility public|private` changes visibility. Ask the user before making a project public.
-- `cloudchef repo rename NEW-NAME` renames a project; old links continue redirecting.
-- `cloudchef repo delete [OWNER/NAME]` permanently deletes a project, its code, and its live deployment (owner only). Always ask the user first.
-- `cloudchef repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only).
-- `cloudchef branch` (`list`, `delete`) lists and deletes branches on a project.
+- Any language or code-only project works immediately. Pure static HTML (`index.html`), standard JS/TS web apps (`package.json` with a `build` script), and projects with `ghostbuild.json` ship live automatically on push (`main` live, other branches as previews).
+- `ghostbuild repo list` lists your projects (`--public` lists public projects; `--json` outputs JSON); `ghostbuild repo view OWNER/NAME` shows one; `ghostbuild repo clone OWNER/NAME` clones into `~/Code/OWNER/NAME`.
+- `ghostbuild repo create NAME --push` creates a new project from a local repo or folder and pushes it to `main`.
+- `ghostbuild repo fork OWNER/NAME` remixes a project with its history into your own space.
+- `ghostbuild repo edit OWNER/NAME --visibility public|private` changes visibility. Ask the user before making a project public.
+- `ghostbuild repo rename NEW-NAME` renames a project; old links continue redirecting.
+- `ghostbuild repo delete [OWNER/NAME]` permanently deletes a project, its code, and its live deployment (owner only). Always ask the user first.
+- `ghostbuild repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only).
+- `ghostbuild branch` (`list`, `delete`) lists and deletes branches on a project.
 
 ## Shipping, operations, and collaboration
 
-- `cloudchef run watch` waits for a shipping run (`Live at` or `Preview at`), or exits 0 immediately for code-only projects.
-- `cloudchef run list` lists shipping runs; `cloudchef run view --log` prints a build log; `cloudchef run rerun` retries a failed run.
-- `cloudchef secret` (`list`, `set`, `delete`) manages isolated runtime secrets; values are never stored in CloudChef's control-plane database.
-- `cloudchef domain` (`list`, `add`, `remove`) lists and manages custom domains.
-- `cloudchef logs` reads recent runtime logs (`--since`, `--limit`, `--errors`, `--json`).
-- `cloudchef thread` (`list`, `view`, `create`, `reply`, `close`, `reopen`) manages numbered comment threads on any project.
-- `cloudchef share` (`list`, `add`, `remove`) manages collaborator access and email invitations.
-- `cloudchef browse` opens the live site, branch preview, or project page.
-- `cloudchef api PATH` makes an authenticated API request; `cloudchef config set clone-dir PATH` changes the clone folder.
+- `ghostbuild run watch` waits for a shipping run (`Live at` or `Preview at`), or exits 0 immediately for code-only projects.
+- `ghostbuild run list` lists shipping runs; `ghostbuild run view --log` prints a build log; `ghostbuild run rerun` retries a failed run.
+- `ghostbuild secret` (`list`, `set`, `delete`) manages isolated runtime secrets; values are never stored in GhostBuild's control-plane database.
+- `ghostbuild domain` (`list`, `add`, `remove`) lists and manages custom domains.
+- `ghostbuild logs` reads recent runtime logs (`--since`, `--limit`, `--errors`, `--json`).
+- `ghostbuild thread` (`list`, `view`, `create`, `reply`, `close`, `reopen`) manages numbered comment threads on any project.
+- `ghostbuild share` (`list`, `add`, `remove`) manages collaborator access and email invitations.
+- `ghostbuild browse` opens the live site, branch preview, or project page.
+- `ghostbuild api PATH` makes an authenticated API request; `ghostbuild config set clone-dir PATH` changes the clone folder.
 
 ## In the browser
 
 - [Home](https://ghostbuild.dev/): visual grid of your projects and projects shared with you (or Google sign-in when signed out).
+- [Explore](https://ghostbuild.dev/explore): live gallery of public apps with search and sorting.
+- [Pricing](https://ghostbuild.dev/pricing): Starter ($5/mo), Pro ($20/mo), and invite-only free hosting details.
 - Visual profiles (`/<username>`) and project studio pages (`/<owner>/<slug>`): interactive Live Preview, Code (files, rendered Markdown, branch selector, commit diffs), Shipping, Comments, and Settings.
 - [Settings](https://ghostbuild.dev/settings): profile, username, collaborators, and command-line tokens.
 - [Sign in](https://ghostbuild.dev/sign-in): sign in with Google.
 
 ## Optional
 
-- [Privacy](https://ghostbuild.dev/privacy): what CloudChef stores and where
+- [Privacy](https://ghostbuild.dev/privacy): what GhostBuild stores and where
 - [Terms](https://ghostbuild.dev/terms)
 - [Support](https://ghostbuild.dev/support)
 - [Security](https://ghostbuild.dev/security): reporting a vulnerability

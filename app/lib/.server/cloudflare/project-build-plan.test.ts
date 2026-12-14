@@ -81,7 +81,7 @@ describe("a project's build plan", () => {
     });
   });
 
-  it('auto-detects standard Vite/React/Astro web apps without cloudchef.json', () => {
+  it('auto-detects standard Vite/React/Astro web apps without ghostbuild.json', () => {
     const plan = buildPlan({
       'package.json': JSON.stringify({
         dependencies: { react: '^19.0.0' },
@@ -101,15 +101,15 @@ describe("a project's build plan", () => {
     });
   });
 
-  it('supports provider-agnostic cloudchef.json for static, server, managed add-ons, and opt-out', () => {
-    expect(buildPlan({ 'cloudchef.json': JSON.stringify({ deploy: false }), 'index.html': '<h1>Hi</h1>' })).toEqual({
+  it('supports provider-agnostic ghostbuild.json for static, server, managed add-ons, and opt-out', () => {
+    expect(buildPlan({ 'ghostbuild.json': JSON.stringify({ deploy: false }), 'index.html': '<h1>Hi</h1>' })).toEqual({
       deployable: false,
-      reason: 'This project is set to code-only in cloudchef.json.',
+      reason: 'This project is set to code-only in ghostbuild.json.',
     });
 
     expect(
       buildPlan({
-        'cloudchef.json': JSON.stringify({
+        'ghostbuild.json': JSON.stringify({
           type: 'server',
           entry: 'src/server.ts',
           output: 'dist',
@@ -127,7 +127,7 @@ describe("a project's build plan", () => {
       addons: { database: true, storage: true, kv: true },
     });
 
-    expect(buildPlan({ 'cloudchef.json': JSON.stringify({ type: 'server' }) })).toMatchObject({
+    expect(buildPlan({ 'ghostbuild.json': JSON.stringify({ type: 'server' }) })).toMatchObject({
       deployable: false,
       reason: expect.stringContaining('entry'),
     });
@@ -396,9 +396,10 @@ describe('hasCloudflareConfig & hasDeployableProjectFiles', () => {
     expect(hasCloudflareConfig([])).toBe(false);
   });
 
-  it('detects zero-config static sites, cloudchef.json, package.json, and cloudflare.config.*', () => {
+  it('detects zero-config static sites, ghostbuild.json, package.json, and cloudflare.config.*', () => {
     expect(hasDeployableProjectFiles([{ path: 'index.html' }])).toBe(true);
-    expect(hasDeployableProjectFiles([{ path: 'cloudchef.json' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'ghostbuild.json' }])).toBe(true);
+    expect(hasDeployableProjectFiles([{ path: 'cloudchef.json' }])).toBe(false);
     expect(hasDeployableProjectFiles([{ path: 'package.json' }])).toBe(true);
     expect(hasDeployableProjectFiles([{ path: 'cloudflare.config.ts' }])).toBe(true);
     expect(hasDeployableProjectFiles([{ path: 'README.md' }, { path: 'main.py' }])).toBe(false);

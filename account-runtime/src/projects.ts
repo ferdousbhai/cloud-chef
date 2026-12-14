@@ -30,10 +30,12 @@ import {
   MAIN_BRANCH,
   ProjectRepositories,
   ProjectRepositoryError,
+  type RepositoryFileInput,
 } from '../../app/lib/.server/cloudflare/project-repository';
 import { extractZip, ZipReadError } from '../../app/lib/.server/cloudflare/zip-extract';
-import { scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
+import { isSecretFilePath, scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '../../app/lib/bounded-body';
+import { base64ToBytes } from '../../app/lib/hex-digest';
 import { IMPORT_DIALOG_ACCESS_FIX } from '../../app/lib/github-return-messages';
 import {
   ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES,
@@ -1205,6 +1207,206 @@ export async function accountProjectCommitDiffAction(args: {
     return error instanceof Error
       ? mapErrorResponse(error, 'Changes for that version could not be read.')
       : jsonError('Changes for that version could not be read.', 500);
+  }
+}
+
+const MAX_COMMIT_PAYLOAD_BYTES = 8 * 1024 * 1024;
+
+const commitFileEntrySchema = z.strictObject({
+  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(300)),
+  content: z.string(),
+  encoding: z.optional(z.enum(['utf8', 'base64'])),
+});
+
+const commitFilesBodySchema = z.strictObject({
+  orgProjectId: z.uuid(),
+  branch: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
+  message: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(500))),
+  files: z.optional(z.array(commitFileEntrySchema).check(z.maxLength(200))),
+  deletePaths: z.optional(
+    z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(300))).check(z.maxLength(200)),
+  ),
+  replaceAll: z.optional(z.boolean()),
+});
+
+function isSafeRepoFilePath(path: string): boolean {
+  if (!path || path.startsWith('/') || path.endsWith('/') || path.includes('\\')) {
+    return false;
+  }
+  for (let index = 0; index < path.length; index += 1) {
+    if (path.charCodeAt(index) < 32) {
+      return false;
+    }
+  }
+  const segments = path.split('/');
+  return !segments.some((segment) => segment === '' || segment === '.' || segment === '..' || segment === '.git');
+}
+
+/**
+ * `POST /v1/projects/commit`: commits added/updated/deleted files directly into a project's git repository (used by
+ * GhostBuild's remote MCP server so desktop AI apps like Antigravity, Claude Desktop, and Codex can store code and
+ * ship to production without needing a local CLI or git install).
+ */
+export async function accountProjectCommitAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  let rawBytes: Uint8Array;
+  try {
+    rawBytes = await readBodyBytesWithLimit(args.request, MAX_COMMIT_PAYLOAD_BYTES, 'The commit payload');
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return jsonError('Commit payload exceeds 8 MB. Split large changes into smaller pushes.', 413);
+    }
+    throw error;
+  }
+  let parsed: ReturnType<typeof commitFilesBodySchema.safeParse>;
+  try {
+    parsed = commitFilesBodySchema.safeParse(JSON.parse(new TextDecoder().decode(rawBytes)));
+  } catch {
+    return jsonError('Commit body must be valid JSON.', 400);
+  }
+  if (!parsed.success) {
+    return jsonError('Provide orgProjectId and at least one file or deletePath.', 400);
+  }
+  const { orgProjectId, replaceAll = false } = parsed.data;
+  const branch = parsed.data.branch ?? MAIN_BRANCH;
+  const filesInput = parsed.data.files ?? [];
+  const deletePaths = parsed.data.deletePaths ?? [];
+  const message = parsed.data.message ?? 'Update project via GhostBuild MCP';
+  if (filesInput.length === 0 && deletePaths.length === 0) {
+    return jsonError('Provide at least one file to write or path to delete.', 400);
+  }
+  if (!isSafeRef(branch) || COMMIT_PATTERN.test(branch)) {
+    return jsonError('Use a valid branch name (such as main or feature/nav).', 400);
+  }
+  for (const path of deletePaths) {
+    if (!isSafeRepoFilePath(path)) {
+      return jsonError(`Invalid file path "${path}". Use clean relative paths inside the project.`, 400);
+    }
+  }
+  const decodedFiles: Array<{ path: string; bytes: Uint8Array }> = [];
+  let totalAddedBytes = 0;
+  for (const file of filesInput) {
+    if (!isSafeRepoFilePath(file.path)) {
+      return jsonError(`Invalid file path "${file.path}". Use clean relative paths inside the project.`, 400);
+    }
+    if (isSecretFilePath(file.path)) {
+      return jsonError(secretFileRefusal(file.path), 422);
+    }
+    let bytes: Uint8Array;
+    if (file.encoding === 'base64') {
+      try {
+        bytes = base64ToBytes(file.content);
+      } catch {
+        return jsonError(`File "${file.path}" has invalid base64 content.`, 400);
+      }
+    } else {
+      bytes = new TextEncoder().encode(file.content);
+    }
+    if (bytes.byteLength > ACCOUNT_RUNTIME_MAX_FILE_BYTES) {
+      return jsonError(`File "${file.path}" exceeds the per-file size limit.`, 413);
+    }
+    totalAddedBytes += bytes.byteLength;
+    if (totalAddedBytes > MAX_COMMIT_PAYLOAD_BYTES) {
+      return jsonError('Total written file bytes exceed 8 MB in a single commit.', 413);
+    }
+    decodedFiles.push({ path: file.path, bytes });
+  }
+
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to GhostBuild.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId);
+    if (project.role !== 'edit') {
+      return jsonError('You can view this project but not change it.', 403);
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    const repo = await ensureProjectRepository(args.env, identity, store, {
+      orgProjectId,
+      repo: project.repo,
+    });
+    const refs = await store.refs(repo);
+    const branchHead = refs.get(`refs/heads/${branch}`) ?? null;
+    const mainHead = refs.get(`refs/heads/${MAIN_BRANCH}`) ?? null;
+    const parent = branchHead ?? mainHead ?? null;
+
+    const treeMap = new Map<string, RepositoryFileInput>();
+    if (!replaceAll && parent) {
+      const existing = await store.readTreeAt(repo, parent);
+      for (const file of existing.files) {
+        treeMap.set(file.path, {
+          path: file.path,
+          mode: Number.parseInt(file.mode, 8),
+          oid: file.oid,
+        });
+      }
+    }
+    for (const path of deletePaths) {
+      treeMap.delete(path);
+    }
+    for (const file of decodedFiles) {
+      const previous = treeMap.get(file.path);
+      const mode = previous && previous.mode === 0o100755 ? 0o755 : 0o644;
+      treeMap.set(file.path, { path: file.path, mode, bytes: file.bytes });
+    }
+    if (treeMap.size === 0) {
+      return jsonError('A commit must leave at least one file in the project.', 400);
+    }
+    if (treeMap.size > ACCOUNT_RUNTIME_MAX_FILES) {
+      return jsonError(`Projects can contain up to ${ACCOUNT_RUNTIME_MAX_FILES} files.`, 413);
+    }
+
+    const author = await commitAuthorFor(args.env, identity);
+    const committed = await store.commitFiles({
+      repo,
+      branch,
+      parent,
+      replaces: branchHead,
+      files: [...treeMap.values()],
+      message,
+      author,
+    });
+    if ('conflict' in committed) {
+      return jsonError('Another change landed on that branch at the same time. Try again.', 409);
+    }
+    if (committed.unchanged) {
+      return Response.json(
+        { commit: committed.commit, branch, unchanged: true, deployable: false },
+        { status: 200, headers: NO_STORE },
+      );
+    }
+    if (branch === MAIN_BRANCH) {
+      await reportMainPushed(args.env, identity, {
+        orgProjectId,
+        oldCommit: branchHead,
+        newCommit: committed.commit,
+      }).catch((error: Error) =>
+        console.warn({ event: 'mcp_commit_push_not_recorded', orgProjectId, message: error.message }),
+      );
+    }
+    const deployable = await isCommitDeployable(store, repo, committed.commit);
+    if (deployable) {
+      await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId))
+        .enqueue({
+          orgProjectId,
+          userId: args.userId,
+          branch,
+          commit: committed.commit,
+        })
+        .catch((error: Error) => console.warn({ event: 'mcp_commit_deploy_not_started', message: error.message }));
+    }
+    return Response.json(
+      { commit: committed.commit, branch, unchanged: false, deployable },
+      { status: 201, headers: NO_STORE },
+    );
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Files could not be committed. Try again.')
+      : jsonError('Files could not be committed. Try again.', 500);
   }
 }
 

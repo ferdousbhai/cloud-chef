@@ -3,6 +3,7 @@ import { Button } from '@ui/Button';
 import { TextInput } from '@ui/TextInput';
 import {
   addOperatorInvite,
+  confirmBillingCheckout,
   loadBillingStatus,
   loadOperatorInvites,
   openBillingPortal,
@@ -10,7 +11,7 @@ import {
   startHostingCheckout,
   type BillingStatus,
   type OperatorInvite,
-} from '~/lib/billing.client';
+} from '~/lib/billing-api';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -18,9 +19,57 @@ import { lazyToast } from '~/lib/lazy-toast';
 /** Settings card showing the user's hosting plan, live quotas, Stripe upgrade options, and operator friend invites. */
 export function HostingPlanCard() {
   const [status, setStatus] = useState<BillingStatus | null>(null);
+  const [banner, setBanner] = useState<{ tone: 'success' | 'info'; text: string } | null>(() => {
+    if (!('window' in globalThis)) {
+      return null;
+    }
+    return new URLSearchParams(window.location.search).get('billing') === 'canceled'
+      ? { tone: 'info', text: 'Checkout canceled — your plan was not changed.' }
+      : null;
+  });
 
   useEffect(() => {
     const controller = new AbortController();
+    const params = 'window' in globalThis ? new URLSearchParams(window.location.search) : null;
+    const billingParam = params?.get('billing');
+    const sessionId = params?.get('session_id');
+
+    const clearQuery = () => {
+      if (!('window' in globalThis)) {
+        return;
+      }
+      const next = new URL(window.location.href);
+      next.searchParams.delete('billing');
+      next.searchParams.delete('session_id');
+      window.history.replaceState(window.history.state, '', `${next.pathname}${next.search}${next.hash}`);
+    };
+
+    if (billingParam === 'success' && sessionId && /^cs_[A-Za-z0-9_]{8,128}$/.test(sessionId)) {
+      confirmBillingCheckout(sessionId)
+        .then((confirmed) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setStatus(confirmed);
+          setBanner({
+            tone: 'success',
+            text: `Your ${confirmed.limits.label} hosting plan is active — your personal space is ready.`,
+          });
+          clearQuery();
+        })
+        .catch(() => {
+          loadBillingStatus(controller.signal)
+            .then(setStatus)
+            .catch(() => undefined);
+          clearQuery();
+        });
+      return () => controller.abort();
+    }
+
+    if (billingParam === 'canceled') {
+      clearQuery();
+    }
+
     loadBillingStatus(controller.signal)
       .then(setStatus)
       .catch(() => undefined);
@@ -33,6 +82,18 @@ export function HostingPlanCard() {
 
   return (
     <div id="billing" className="grid gap-3">
+      {banner ? (
+        <div
+          role="status"
+          className={`showcase-card px-4 py-3 text-xs ${
+            banner.tone === 'success'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+              : 'text-content-secondary'
+          }`}
+        >
+          {banner.text}
+        </div>
+      ) : null}
       <HostingPlanPanel status={status} />
       {status.isOperator ? <OperatorInvitesCard /> : null}
     </div>
@@ -64,10 +125,26 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
     }
   };
 
+  const hasActivePaidSub = status.subscription?.status === 'active' || status.subscription?.status === 'trialing';
   const showPlanOptions = status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited';
 
   return (
     <section className="showcase-card grid gap-4 p-5 text-sm">
+      {status.subscription?.status === 'past_due' ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
+        >
+          Your last payment didn’t go through. Update your payment method in <strong>Manage billing</strong> to resume
+          publishing.
+        </div>
+      ) : status.subscription?.cancelAtPeriodEnd && status.subscription.currentPeriodEnd ? (
+        <div className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3.5 py-2.5 text-xs text-content-secondary">
+          Your {status.limits.label} plan is set to cancel on{' '}
+          {new Date(status.subscription.currentPeriodEnd).toLocaleDateString()}. Renew anytime in{' '}
+          <strong>Manage billing</strong>.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -136,9 +213,9 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
               <Button
                 size="xs"
                 variant={status.tier === 'starter' ? 'primary' : 'neutral'}
-                loading={busyPlan === 'pro'}
+                loading={busyPlan === 'pro' || busyPlan === 'portal'}
                 disabled={busyPlan !== null}
-                onClick={() => void checkout('pro')}
+                onClick={() => void (hasActivePaidSub ? openPortal() : checkout('pro'))}
               >
                 Upgrade to Pro
               </Button>

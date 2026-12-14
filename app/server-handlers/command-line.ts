@@ -90,7 +90,7 @@ function gitUrl(origin: string, project: { id: string; fullName: string | null }
 function gitUnauthorized(message: string): Response {
   return new Response(`${message}\n`, {
     status: 401,
-    headers: { 'WWW-Authenticate': 'Basic realm="CloudChef", charset="UTF-8"', 'Cache-Control': 'no-store' },
+    headers: { 'WWW-Authenticate': 'Basic realm="GhostBuild", charset="UTF-8"', 'Cache-Control': 'no-store' },
   });
 }
 
@@ -143,7 +143,7 @@ export async function commandLineGitAction({ request, env }: { request: Request;
   const userId = await tokenUser(request, env);
   if (!userId) {
     return gitUnauthorized(
-      'Run cloudchef auth login, or use a command-line token from CloudChef Settings as the password.',
+      'Run ghostbuild auth login, or use a command-line token from GhostBuild Settings as the password.',
     );
   }
   const found = await gitTarget(env.DB, new URL(request.url).pathname, userId);
@@ -384,7 +384,7 @@ export async function commandLineLoginPollAction({ request, env }: { request: Re
     return Response.json({ error: 'authorization_pending' }, { status: 428, headers: { 'Cache-Control': 'no-store' } });
   }
   if (polled === 'expired') {
-    return Response.json({ error: 'This sign-in expired. Run cloudchef auth login again.' }, { status: 410 });
+    return Response.json({ error: 'This sign-in expired. Run ghostbuild auth login again.' }, { status: 410 });
   }
   const [user, summary] = await Promise.all([
     env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(polled.userId).first<{ email: string }>(),
@@ -403,7 +403,7 @@ export function commandLineLoginDescribeAction({ request, env }: { request: Requ
     return pending
       ? Response.json(pending)
       : Response.json(
-          { error: 'That code has expired or was already used. Run cloudchef auth login again.' },
+          { error: 'That code has expired or was already used. Run ghostbuild auth login again.' },
           { status: 404 },
         );
   });
@@ -419,7 +419,7 @@ export function commandLineLoginApproveAction({ request, env }: { request: Reque
     const approved = await approveCommandLineLogin(env.DB, body.data.userCode, session.user.id);
     if (!approved) {
       return Response.json(
-        { error: 'That code has expired or was already used. Run cloudchef auth login again.' },
+        { error: 'That code has expired or was already used. Run ghostbuild auth login again.' },
         { status: 404 },
       );
     }
@@ -432,7 +432,7 @@ export function commandLineLoginApproveAction({ request, env }: { request: Reque
 export async function commandLineUserAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const [user, summary] = await Promise.all([
     env.DB.prepare('SELECT id, name, email FROM "user" WHERE id = ?')
@@ -449,7 +449,7 @@ export async function commandLineUserAction({ request, env }: { request: Request
 export async function commandLineRunsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const url = new URL(request.url);
   const projectId = url.searchParams.get('project') ?? '';
@@ -493,7 +493,7 @@ const rerunSchema = z.strictObject({ project: z.uuid(), deployment: z.uuid() });
 export async function commandLineRerunAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(request, rerunSchema, 'Name the project and the publish.');
   if ('response' in body) {
@@ -558,7 +558,7 @@ export async function commandLineCreateProjectAction({
 }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const url = new URL(request.url);
   const name = (url.searchParams.get('name') ?? '').trim().slice(0, 80);
@@ -856,7 +856,7 @@ export async function commandLineCopyProjectAction({
 }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(request, commandLineCopySchema, 'Name the project to copy.');
   if ('response' in body) {
@@ -1072,7 +1072,7 @@ export async function commandLineVisibilityAction({
 }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(request, commandLineVisibilitySchema, 'Choose public or private.');
   if ('response' in body) {
@@ -1129,7 +1129,7 @@ const commandLineRenameSchema = z.strictObject({
 export async function commandLineRenameAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(request, commandLineRenameSchema, 'Choose a new name.');
   if ('response' in body) {
@@ -1145,7 +1145,7 @@ export async function commandLineRenameAction({ request, env }: { request: Reque
 export async function commandLineMovedAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const [owner, slug, ...rest] = (new URL(request.url).searchParams.get('project') ?? '').toLowerCase().split('/');
   const project = owner && slug && rest.length === 0 ? await findReadable(env.DB, { owner, slug }, userId) : null;
@@ -1168,7 +1168,7 @@ export async function commandLineDeleteProjectAction({
 }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(request, commandLineDeleteSchema, 'Name a project to delete.');
   if ('response' in body) {

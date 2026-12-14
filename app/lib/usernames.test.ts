@@ -12,8 +12,21 @@ describe('usernames', () => {
     for (const name of ['', 'Ada', '-ada', 'ada-', 'ada--lovelace', 'ada_l', 'ada.l', 'a'.repeat(40)]) {
       expect(usernameProblem(name), name).toMatch(/lowercase letters/);
     }
-    for (const name of ['git', 'api', 'settings', 'login', 'chat', 'move', 'shopify', 'wordpress']) {
-      expect(usernameProblem(name), name).toMatch(/kept for CloudChef/);
+    for (const name of [
+      'git',
+      'api',
+      'settings',
+      'login',
+      'chat',
+      'move',
+      'pricing',
+      'mcp',
+      'oauth',
+      'ghostbuild',
+      'shopify',
+      'wordpress',
+    ]) {
+      expect(usernameProblem(name), name).toMatch(/kept for GhostBuild/);
     }
   });
 

@@ -3,6 +3,7 @@ import { CheckIcon, CopyIcon, ExternalLinkIcon } from '~/components/ui/inline-ic
 import { Button } from '@ui/Button';
 import { ANTIGRAVITY_DOWNLOAD_URL, buildPersonalProjectPrompt, saveProjectPrompt } from '~/lib/ai-prompts';
 import { classNames } from '~/utils/classNames';
+import { McpSetupCard } from './McpSetupCard';
 
 /**
  * One-click prompt handoff for Antigravity, Claude Code, Codex, or any other AI coding agent, with an optional
@@ -24,12 +25,12 @@ export function AntigravityWalkthrough({
   promptActions?: ReactNode;
 }) {
   const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
-  const [showTerminal, setShowTerminal] = useState(false);
+  const [setupPanel, setSetupPanel] = useState<'none' | 'mcp' | 'cli'>('none');
   const [copiedInstall, setCopiedInstall] = useState(false);
   const [failed, setFailed] = useState(false);
   const copied = copiedPrompt === prompt;
   const origin = 'window' in globalThis ? window.location.origin : 'https://ghostbuild.dev';
-  const installCmd = `curl -fsSL ${origin}/install.sh | bash && cloudchef auth login`;
+  const installCmd = `curl -fsSL ${origin}/install.sh | bash && ghostbuild auth login`;
 
   const copyPrompt = async () => {
     try {
@@ -84,6 +85,24 @@ export function AntigravityWalkthrough({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-tertiary">
+        <button
+          type="button"
+          className="font-medium text-content-primary hover:underline"
+          aria-expanded={setupPanel === 'mcp'}
+          onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
+        >
+          {setupPanel === 'mcp' ? 'Hide desktop app setup' : 'Connect desktop app (MCP)'}
+        </button>
+        <span aria-hidden>·</span>
+        <button
+          type="button"
+          className="text-content-secondary hover:text-content-primary hover:underline"
+          aria-expanded={setupPanel === 'cli'}
+          onClick={() => setSetupPanel((current) => (current === 'cli' ? 'none' : 'cli'))}
+        >
+          {setupPanel === 'cli' ? 'Hide terminal install' : 'Install CLI manually'}
+        </button>
+        <span aria-hidden>·</span>
         <a
           href={ANTIGRAVITY_DOWNLOAD_URL}
           target="_blank"
@@ -93,18 +112,11 @@ export function AntigravityWalkthrough({
           Download Antigravity
           <ExternalLinkIcon className="size-3" aria-hidden />
         </a>
-        <span aria-hidden>·</span>
-        <button
-          type="button"
-          className="text-content-secondary hover:text-content-primary hover:underline"
-          aria-expanded={showTerminal}
-          onClick={() => setShowTerminal((open) => !open)}
-        >
-          {showTerminal ? 'Hide terminal install' : 'Install CLI manually'}
-        </button>
       </div>
 
-      {showTerminal ? (
+      {setupPanel === 'mcp' ? <McpSetupCard origin={origin} /> : null}
+
+      {setupPanel === 'cli' ? (
         <div className="flex min-w-0 items-center gap-2">
           <code
             aria-label="CLI install command"

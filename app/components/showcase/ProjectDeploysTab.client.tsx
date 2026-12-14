@@ -175,7 +175,7 @@ export function ProjectDeploysTab({
             <p>
               GhostBuild stores any project’s code automatically. Push an{' '}
               <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
-              <code className="font-mono text-xs">cloudchef.json</code> to{' '}
+              <code className="font-mono text-xs">ghostbuild.json</code> to{' '}
               <code className="font-mono text-xs">main</code> and GhostBuild ships it live automatically.
             </p>
           </div>

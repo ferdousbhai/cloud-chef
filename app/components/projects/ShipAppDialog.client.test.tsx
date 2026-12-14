@@ -60,12 +60,30 @@ describe('ShipAppDialog', () => {
     await act(async () => copyButton?.click());
     expect(writeText).toHaveBeenCalledWith(promptText());
 
+    const mcpToggle = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Connect desktop app (MCP)',
+    );
+    await act(async () => mcpToggle?.click());
+    expect(document.querySelector('[aria-label="Antigravity MCP config"]')?.textContent).toContain('/mcp');
+    const claudeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
+      (button) => button.textContent === 'Claude Desktop',
+    );
+    await act(async () => claudeTab?.click());
+    expect(document.querySelector('[aria-label="Claude Desktop MCP server URL"]')?.textContent).toContain('/mcp');
+    const codexTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
+      (button) => button.textContent === 'Codex Desktop',
+    );
+    await act(async () => codexTab?.click());
+    expect(document.querySelector('[aria-label="Codex MCP config"]')?.textContent).toContain(
+      '[mcp_servers.ghostbuild]',
+    );
+
     const installToggle = [...document.querySelectorAll('button')].find(
       (button) => button.textContent === 'Install CLI manually',
     );
     await act(async () => installToggle?.click());
     expect(document.querySelector('[aria-label="CLI install command"]')?.textContent).toContain(
-      '/install.sh | bash && cloudchef auth login',
+      '/install.sh | bash && ghostbuild auth login',
     );
   });
 

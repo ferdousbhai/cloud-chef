@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# cloudchef: work on GhostBuild (ghostbuild.dev) projects from your own computer, the way gh works with GitHub.
+# ghostbuild: work on GhostBuild (ghostbuild.dev) projects from your own computer, the way gh works with GitHub.
 # Needs only bash (3.2 or later), curl and git. Install: curl -fsSL https://ghostbuild.dev/install.sh | bash
 set -o pipefail
 
-CLOUDCHEF_VERSION="0.1.0"
-HOST="${CLOUDCHEF_HOST:-https://ghostbuild.dev}"
+GHOSTBUILD_VERSION="0.1.0"
+HOST="${GHOSTBUILD_HOST:-https://ghostbuild.dev}"
 HOST="${HOST%/}"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/cloudchef"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ghostbuild"
 TOKEN_FILE="$CONFIG_DIR/token"
 CONFIG_FILE="$CONFIG_DIR/config"
 # shellcheck disable=SC2088 # kept literal: it is shown to people and expanded where it is used
@@ -18,7 +18,7 @@ NL='
 # ---------- output ----------
 
 die() {
-  printf 'cloudchef: %s\n' "$*" >&2
+  printf 'ghostbuild: %s\n' "$*" >&2
   exit 1
 }
 
@@ -99,7 +99,7 @@ expand_home() {
 }
 
 open_url() {
-  local url="$1" opener="${CLOUDCHEF_BROWSER:-}"
+  local url="$1" opener="${GHOSTBUILD_BROWSER:-}"
   if [ -z "$opener" ]; then
     if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
       opener=open
@@ -141,7 +141,7 @@ config_set() {
 }
 
 clone_base() {
-  local base="${CLOUDCHEF_CLONE_DIR:-}"
+  local base="${GHOSTBUILD_CLONE_DIR:-}"
   [ -n "$base" ] || base="$(config_get clone-dir)"
   [ -n "$base" ] || base="$DEFAULT_CLONE_DIR"
   expand_home "$base"
@@ -150,8 +150,8 @@ clone_base() {
 # ---------- token ----------
 
 read_token() {
-  if [ -n "${CLOUDCHEF_TOKEN:-}" ]; then
-    printf '%s' "$CLOUDCHEF_TOKEN"
+  if [ -n "${GHOSTBUILD_TOKEN:-}" ]; then
+    printf '%s' "$GHOSTBUILD_TOKEN"
   elif [ -f "$TOKEN_FILE" ]; then
     tr -d ' \n\r' <"$TOKEN_FILE"
   fi
@@ -159,7 +159,7 @@ read_token() {
 
 require_token() {
   TOKEN="$(read_token)"
-  [ -n "$TOKEN" ] || die "Not logged in. Run: cloudchef auth login"
+  [ -n "$TOKEN" ] || die "Not logged in. Run: ghostbuild auth login"
 }
 
 # ---------- HTTP ----------
@@ -170,7 +170,7 @@ http() {
   local method="$1" path="$2" out
   shift 2
   out="$( ([ -z "${TOKEN:-}" ] || printf 'header = "Authorization: Bearer %s"\n' "$TOKEN") |
-    curl -sS -K - -X "$method" -H "User-Agent: cloudchef-cli/$CLOUDCHEF_VERSION" -w "${NL}%{http_code}" "$@" "$HOST$path")" ||
+    curl -sS -K - -X "$method" -H "User-Agent: ghostbuild-cli/$GHOSTBUILD_VERSION" -w "${NL}%{http_code}" "$@" "$HOST$path")" ||
     die "Could not reach $HOST."
   HTTP_STATUS="${out##*"$NL"}"
   HTTP_BODY="${out%"$NL"*}"
@@ -183,7 +183,7 @@ http_ok() {
   local message
   message="$(json_field error "$HTTP_BODY")"
   if [ "$HTTP_STATUS" = "401" ]; then
-    die "${message:-Not logged in.} Run: cloudchef auth login"
+    die "${message:-Not logged in.} Run: ghostbuild auth login"
   fi
   [ -n "$message" ] || message="$(printf '%s' "$HTTP_BODY" | head -c 300)"
   die "${message:-The server answered HTTP $HTTP_STATUS.} (HTTP $HTTP_STATUS)"
@@ -209,7 +209,7 @@ projects_tsv() {
   PROJECTS_TSV="$HTTP_BODY"
 }
 
-# The current directory's CloudChef project, from its git remote: "full:<owner>/<slug>" for {host}/<owner>/<slug>.git,
+# The current directory's GhostBuild project, from its git remote: "full:<owner>/<slug>" for {host}/<owner>/<slug>.git,
 # "id:<id>" for {host}/git/<id>.git, or nothing.
 remote_project_ref() {
   local url path
@@ -335,7 +335,7 @@ resolve_project() {
   local want="$1" ref
   if [ -z "$want" ]; then
     ref="$(remote_project_ref)"
-    [ -n "$ref" ] || die "Name a project, or run this inside a clone of one. See: cloudchef repo list"
+    [ -n "$ref" ] || die "Name a project, or run this inside a clone of one. See: ghostbuild repo list"
     projects_tsv
     case "$ref" in
       id:*) match_projects id "${ref#id:}" ;;
@@ -345,7 +345,7 @@ resolve_project() {
     case "$ref" in
       full:*) [ "$M_COUNT" -ge 1 ] || match_renamed "${ref#full:}" ;;
     esac
-    [ "$M_COUNT" -ge 1 ] || die "This folder's CloudChef project (${ref#*:}) isn't one you can use any more."
+    [ "$M_COUNT" -ge 1 ] || die "This folder's GhostBuild project (${ref#*:}) isn't one you can use any more."
     use_match
     return 0
   fi
@@ -364,7 +364,7 @@ resolve_project() {
       ;;
   esac
   if [ "$M_COUNT" -eq 0 ]; then
-    die "No project \"$want\". See: cloudchef repo list, or cloudchef repo list --public"
+    die "No project \"$want\". See: ghostbuild repo list, or ghostbuild repo list --public"
   elif [ "$M_COUNT" -gt 1 ]; then
     die "Several projects are called \"$want\". Name one of them:$NL${M_CHOICES%"$NL"}"
   fi
@@ -473,16 +473,16 @@ usage() {
   case "$1" in
     "")
       cat <<EOF
-Work on CloudChef projects from your own computer.
+Work on GhostBuild projects from your own computer.
 
-Usage: cloudchef <command> <subcommand> [flags]
+Usage: ghostbuild <command> <subcommand> [flags]
 
 Auth
   auth login           Sign in from the browser and set up git
   auth status          Show who you're signed in as
   auth logout          Remove the token from this computer
   auth token           Print the token
-  auth setup-git       Let git sign in to CloudChef through cloudchef
+  auth setup-git       Let git sign in to GhostBuild through ghostbuild
 
 Projects
   repo list            List the projects you can use (--public: everyone's public projects)
@@ -511,9 +511,9 @@ Collaboration
 
 More
   browse [PROJECT]     Open a project's site, or the current branch's preview
-  api PATH             Make an authenticated request to the CloudChef API
+  api PATH             Make an authenticated request to the GhostBuild API
   config               Read and change settings (clone-dir)
-  skill install        Install the cloudchef skill for coding agents
+  skill install        Install the ghostbuild skill for coding agents
   help [COMMAND]       Show help for a command
   --version            Show the version
 
@@ -521,31 +521,31 @@ PROJECT is OWNER/NAME (like ferdous/palette-studio), or just NAME when only one 
 ACCOUNT/NAME and a project id work too, and OWNER/NAME also finds public projects. Inside a clone, PROJECT
 defaults to that project.
 
-Example: cloudchef repo clone ferdous/palette-studio
-Environment: CLOUDCHEF_HOST (default https://ghostbuild.dev), CLOUDCHEF_TOKEN, CLOUDCHEF_CLONE_DIR.
+Example: ghostbuild repo clone ferdous/palette-studio
+Environment: GHOSTBUILD_HOST (default https://ghostbuild.dev), GHOSTBUILD_TOKEN, GHOSTBUILD_CLONE_DIR.
 EOF
       ;;
     auth)
       cat <<EOF
-Usage: cloudchef auth <login|status|logout|token|setup-git|git-credential>
+Usage: ghostbuild auth <login|status|logout|token|setup-git|git-credential>
 
   login           Sign in from the browser; saves a token and sets up git
   status          Show who you're signed in as
   logout          Remove the token from this computer
   token           Print the token (never paste it anywhere public)
-  setup-git       Let git sign in to $(host_display) through cloudchef
+  setup-git       Let git sign in to $(host_display) through ghostbuild
   git-credential  The git credential helper (git runs it; you don't need to)
 EOF
       ;;
-    "auth login") echo "Usage: cloudchef auth login${NL}${NL}Shows a code, opens $HOST in the browser to approve this computer, saves the token to $TOKEN_FILE, and sets up git." ;;
-    "auth status") echo "Usage: cloudchef auth status${NL}${NL}Shows who the token belongs to." ;;
-    "auth logout") echo "Usage: cloudchef auth logout${NL}${NL}Deletes $TOKEN_FILE. Revoke the token in CloudChef too: Settings → Command line." ;;
-    "auth token") echo "Usage: cloudchef auth token${NL}${NL}Prints the token. Keep it secret." ;;
-    "auth setup-git") echo "Usage: cloudchef auth setup-git${NL}${NL}Sets cloudchef as git's credential helper for $HOST in your global git config." ;;
-    "auth git-credential") echo "Usage: cloudchef auth git-credential <get|store|erase>${NL}${NL}The git credential helper protocol. Answers only for $HOST." ;;
+    "auth login") echo "Usage: ghostbuild auth login${NL}${NL}Shows a code, opens $HOST in the browser to approve this computer, saves the token to $TOKEN_FILE, and sets up git." ;;
+    "auth status") echo "Usage: ghostbuild auth status${NL}${NL}Shows who the token belongs to." ;;
+    "auth logout") echo "Usage: ghostbuild auth logout${NL}${NL}Deletes $TOKEN_FILE. Revoke the token in GhostBuild too: Settings → Command line." ;;
+    "auth token") echo "Usage: ghostbuild auth token${NL}${NL}Prints the token. Keep it secret." ;;
+    "auth setup-git") echo "Usage: ghostbuild auth setup-git${NL}${NL}Sets ghostbuild as git's credential helper for $HOST in your global git config." ;;
+    "auth git-credential") echo "Usage: ghostbuild auth git-credential <get|store|erase>${NL}${NL}The git credential helper protocol. Answers only for $HOST." ;;
     repo)
       cat <<EOF
-Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|delete|rewrite-main>
+Usage: ghostbuild repo <list|view|clone|create|edit|rename|fork|delete|rewrite-main>
 
   list [--public] [--json]                         Your projects, or with --public everyone's public ones
   view [PROJECT] [--json] [--web]                  Show a project
@@ -557,23 +557,23 @@ Usage: cloudchef repo <list|view|clone|create|edit|rename|fork|delete|rewrite-ma
   delete [PROJECT] [-y]                            Delete a project, its code, and its live deployment
   rewrite-main BRANCH [--project PROJECT]          Replace main's history with a branch's (owner only)
 
-PROJECT is OWNER/NAME, as in: cloudchef repo clone ferdous/palette-studio
+PROJECT is OWNER/NAME, as in: ghostbuild repo clone ferdous/palette-studio
 EOF
       ;;
     "repo list")
       cat <<EOF
-Usage: cloudchef repo list [--public] [--json]
+Usage: ghostbuild repo list [--public] [--json]
 
 Lists the projects you can view or edit, in every account you use, by OWNER/NAME, with whether each is
 public or private. --json includes each project's id and git address.
 
 --public lists everyone's public projects instead (Explore). Anyone signed in can clone and copy those:
-  cloudchef repo clone OWNER/NAME, cloudchef repo fork OWNER/NAME
+  ghostbuild repo clone OWNER/NAME, ghostbuild repo fork OWNER/NAME
 EOF
       ;;
     "repo rename")
       cat <<EOF
-Usage: cloudchef repo rename [NEW-NAME] [-R PROJECT] [-y]
+Usage: ghostbuild repo rename [NEW-NAME] [-R PROJECT] [-y]
 
 Renames this folder's project, or PROJECT with -R, to OWNER/NEW-NAME, and points this folder's git remotes at the new
 address. Its old address keeps working for clones and links, and its site stays where it is.
@@ -583,7 +583,7 @@ EOF
       ;;
     "repo edit")
       cat <<EOF
-Usage: cloudchef repo edit [PROJECT] --visibility public|private [--accept-visibility-change-consequences]
+Usage: ghostbuild repo edit [PROJECT] --visibility public|private [--accept-visibility-change-consequences]
 
 Makes a project public or private. $PUBLIC_NOTE
 Making one public asks first; --accept-visibility-change-consequences answers yes (needed when not run
@@ -592,7 +592,7 @@ EOF
       ;;
     "repo rewrite-main")
       cat <<EOF
-Usage: cloudchef repo rewrite-main BRANCH [--project PROJECT] [--accept-history-rewrite]
+Usage: ghostbuild repo rewrite-main BRANCH [--project PROJECT] [--accept-history-rewrite]
 
 A push to main only ever adds to its history. This replaces main with BRANCH's history on purpose,
 for example to drop large files from old commits: rewrite the history on your computer, push it to a
@@ -607,12 +607,12 @@ nothing changes. A secret file (.env, .dev.vars) never reaches main this way eit
 It asks you to type the project's name; --accept-history-rewrite answers for you (needed when not run
 in a terminal). Inside a clone, PROJECT defaults to that project.
 
-Example: cloudchef repo rewrite-main slim --project ferdous/palette-studio
+Example: ghostbuild repo rewrite-main slim --project ferdous/palette-studio
 EOF
       ;;
     "repo delete")
       cat <<EOF
-Usage: cloudchef repo delete [PROJECT] [--yes]
+Usage: ghostbuild repo delete [PROJECT] [--yes]
 
 Permanently deletes PROJECT, its code, and its live deployment and isolated project data
 belonging only to it. Asks you to type the project's name to confirm; --yes skips the prompt (needed when not
@@ -621,7 +621,7 @@ EOF
       ;;
     branch)
       cat <<EOF
-Usage: cloudchef branch <list|delete> [-R PROJECT]
+Usage: ghostbuild branch <list|delete> [-R PROJECT]
 
   list [--json]          List branches on the project
   delete BRANCH          Delete a branch other than main
@@ -629,7 +629,7 @@ EOF
       ;;
     "repo fork")
       cat <<EOF
-Usage: cloudchef repo fork [PROJECT] [--name NAME] [--account ACCOUNT] [--clone]
+Usage: ghostbuild repo fork [PROJECT] [--name NAME] [--account ACCOUNT] [--clone]
 
 Copies a project (yours, or anyone's public one) into a new project of your own, with its history, and
 prints the new project's OWNER/NAME. Copying can take a minute.
@@ -638,42 +638,42 @@ prints the new project's OWNER/NAME. Copying can take a minute.
   --clone            Clone the copy into <clone-dir>/<owner>/<name>, with the original as the remote "upstream"
 EOF
       ;;
-    "repo view") echo "Usage: cloudchef repo view [PROJECT] [--json] [--web]${NL}${NL}Shows a project's full name, account, your role, git address, site and last publish.${NL}Example: cloudchef repo view ferdous/palette-studio${NL}--web opens the projects page." ;;
+    "repo view") echo "Usage: ghostbuild repo view [PROJECT] [--json] [--web]${NL}${NL}Shows a project's full name, account, your role, git address, site and last publish.${NL}Example: ghostbuild repo view ferdous/palette-studio${NL}--web opens the projects page." ;;
     "repo clone")
       cat <<EOF
-Usage: cloudchef repo clone PROJECT [DIR] [-- GIT_FLAGS]
+Usage: ghostbuild repo clone PROJECT [DIR] [-- GIT_FLAGS]
 
 Clones a project. Without DIR it goes to <clone-dir>/<owner>/<name>, where clone-dir is
-\$CLOUDCHEF_CLONE_DIR, else \`cloudchef config get clone-dir\`, else ~/Code.
+\$GHOSTBUILD_CLONE_DIR, else \`ghostbuild config get clone-dir\`, else ~/Code.
 Now: $(clone_base)
 
-Example: cloudchef repo clone ferdous/palette-studio
+Example: ghostbuild repo clone ferdous/palette-studio
   clones into $(clone_base)/ferdous/palette-studio
 EOF
       ;;
     "repo create")
       cat <<EOF
-Usage: cloudchef repo create NAME [--account ACCOUNT] [--source DIR] [--push] [--remote NAME]
+Usage: ghostbuild repo create NAME [--account ACCOUNT] [--source DIR] [--push] [--remote NAME]
 
 Makes a new project from DIR (default: the current folder).
 
 When DIR is a git repository with commits, the project keeps its history: it is made empty, DIR gets
-the git remote "cloudchef" for it, and --push pushes HEAD to its main, which publishes it. Without
---push, push when you're ready: git push -u cloudchef HEAD:main
+the git remote "ghostbuild" for it, and --push pushes HEAD to its main, which publishes it. Without
+--push, push when you're ready: git push -u ghostbuild HEAD:main
 
 Otherwise every file of DIR that .gitignore doesn't exclude is uploaded, and the project publishes.
 
   --account ACCOUNT  The account to make it in (default: your own)
   --source DIR       The folder to make it from
   --push             Push the repository's history to main
-  --remote NAME      Name the git remote NAME instead of "cloudchef"
+  --remote NAME      Name the git remote NAME instead of "ghostbuild"
 
-Example: cloudchef repo create my-site --push
+Example: ghostbuild repo create my-site --push
 EOF
       ;;
     run)
       cat <<EOF
-Usage: cloudchef run <list|view|watch|rerun>
+Usage: ghostbuild run <list|view|watch|rerun>
 
   list [PROJECT] [--json]                       A project's publishes and previews, newest first
   view [RUN_ID] [--project PROJECT] [--log]     Show a publish, or print its log
@@ -681,13 +681,13 @@ Usage: cloudchef run <list|view|watch|rerun>
   rerun [RUN_ID] [--project PROJECT]            Publish the same commit again
 EOF
       ;;
-    "run list") echo "Usage: cloudchef run list [PROJECT] [--json]" ;;
-    "run view") echo "Usage: cloudchef run view [RUN_ID] [--project PROJECT] [--log]${NL}${NL}Without RUN_ID, the newest publish. url: is where to see it: the preview's address for a branch,${NL}the site for main." ;;
-    "run watch") echo "Usage: cloudchef run watch [RUN_ID] [--project PROJECT] [--interval SECONDS]${NL}${NL}Waits for a publish to finish (inside a clone: the publish of its current commit) and${NL}exits 0 if it succeeded, 1 if not. On success it prints where to see it: Live at the site for main,${NL}Preview at the preview's address for another branch." ;;
-    "run rerun") echo "Usage: cloudchef run rerun [RUN_ID] [--project PROJECT]${NL}${NL}Without RUN_ID, the newest publish." ;;
+    "run list") echo "Usage: ghostbuild run list [PROJECT] [--json]" ;;
+    "run view") echo "Usage: ghostbuild run view [RUN_ID] [--project PROJECT] [--log]${NL}${NL}Without RUN_ID, the newest publish. url: is where to see it: the preview's address for a branch,${NL}the site for main." ;;
+    "run watch") echo "Usage: ghostbuild run watch [RUN_ID] [--project PROJECT] [--interval SECONDS]${NL}${NL}Waits for a publish to finish (inside a clone: the publish of its current commit) and${NL}exits 0 if it succeeded, 1 if not. On success it prints where to see it: Live at the site for main,${NL}Preview at the preview's address for another branch." ;;
+    "run rerun") echo "Usage: ghostbuild run rerun [RUN_ID] [--project PROJECT]${NL}${NL}Without RUN_ID, the newest publish." ;;
     secret)
       cat <<EOF
-Usage: cloudchef secret <list|set|delete> [-R PROJECT]
+Usage: ghostbuild secret <list|set|delete> [-R PROJECT]
 
   list [--json]                List secret names on the project's live deployment (values are never returned)
   set NAME [VALUE]             Set or update a Worker secret (reads stdin or prompts if VALUE is omitted)
@@ -696,7 +696,7 @@ EOF
       ;;
     domain)
       cat <<EOF
-Usage: cloudchef domain <list|add|remove> [-R PROJECT]
+Usage: ghostbuild domain <list|add|remove> [-R PROJECT]
 
   list [--json]                List custom domains attached to the project
   add HOSTNAME                 Attach a custom domain to the project's live deployment
@@ -705,14 +705,14 @@ EOF
       ;;
     logs)
       cat <<EOF
-Usage: cloudchef logs [-R PROJECT] [--since 1h] [--limit 50] [--errors] [--json]
+Usage: ghostbuild logs [-R PROJECT] [--since 1h] [--limit 50] [--errors] [--json]
 
 Reads recent runtime logs from the project's live deployment.
 EOF
       ;;
     thread)
       cat <<EOF
-Usage: cloudchef thread <list|view|create|reply|close|reopen> [-R PROJECT]
+Usage: ghostbuild thread <list|view|create|reply|close|reopen> [-R PROJECT]
 
   list [--json]                            List comment threads on the project
   view NUMBER [--json]                     Show a thread and all of its replies
@@ -724,34 +724,34 @@ EOF
       ;;
     share)
       cat <<EOF
-Usage: cloudchef share <list|add|remove> [-R PROJECT]
+Usage: ghostbuild share <list|add|remove> [-R PROJECT]
 
   list [--json]                            List members and pending invitations
   add USER_OR_EMAIL [--role edit|view]     Share by username or send an email invitation (default role: edit)
   remove USER_OR_EMAIL                     Remove a collaborator or cancel an invitation
 EOF
       ;;
-    browse) echo "Usage: cloudchef browse [PROJECT] [--no-browser]${NL}${NL}Opens the project's site (or the projects page when it has none); inside a clone on a branch other${NL}than main, that branch's preview. --no-browser prints the address." ;;
-    api) echo "Usage: cloudchef api PATH [-X METHOD] [-d DATA]${NL}${NL}Requests $HOST/PATH with your token and prints the answer. -d sends JSON and defaults the method to POST." ;;
+    browse) echo "Usage: ghostbuild browse [PROJECT] [--no-browser]${NL}${NL}Opens the project's site (or the projects page when it has none); inside a clone on a branch other${NL}than main, that branch's preview. --no-browser prints the address." ;;
+    api) echo "Usage: ghostbuild api PATH [-X METHOD] [-d DATA]${NL}${NL}Requests $HOST/PATH with your token and prints the answer. -d sends JSON and defaults the method to POST." ;;
     config)
       cat <<EOF
-Usage: cloudchef config <get|set|list>
+Usage: ghostbuild config <get|set|list>
 
   get KEY        Print a setting
   set KEY VALUE  Change a setting
   list           Print every setting
 
 Settings (kept in $CONFIG_FILE):
-  clone-dir  Where repo clone puts projects (default ~/Code); CLOUDCHEF_CLONE_DIR overrides it
+  clone-dir  Where repo clone puts projects (default ~/Code); GHOSTBUILD_CLONE_DIR overrides it
 EOF
       ;;
     skill | "skill install")
       cat <<EOF
-Usage: cloudchef skill install [--dir DIR]
+Usage: ghostbuild skill install [--dir DIR]
 
-Writes the cloudchef agent skill (an Agent Skills folder, cloudchef/SKILL.md) to ~/.agents/skills, which
-Antigravity, Codex, OpenCode and other agents read. Links it into ~/.claude/skills/cloudchef when ~/.claude
-exists and ~/.gemini/config/skills/cloudchef when ~/.gemini exists. --dir DIR writes only DIR/cloudchef/SKILL.md.
+Writes the ghostbuild agent skill (an Agent Skills folder, ghostbuild/SKILL.md) to ~/.agents/skills, which
+Antigravity, Codex, OpenCode and other agents read. Links it into ~/.claude/skills/ghostbuild when ~/.claude
+exists and ~/.gemini/config/skills/ghostbuild when ~/.gemini exists. --dir DIR writes only DIR/ghostbuild/SKILL.md.
 EOF
       ;;
     *) return 1 ;;
@@ -777,7 +777,7 @@ need_value() {
 
 cmd_auth_login() {
   local label body device user_code verify interval expires token email
-  label="$(hostname 2>/dev/null || uname -n) (cloudchef CLI)"
+  label="$(hostname 2>/dev/null || uname -n) (ghostbuild CLI)"
   TOKEN=""
   http POST /api/command-line/login -H "Content-Type: application/json" --data-binary "{\"label\":\"$(json_escape "$label")\"}"
   http_ok
@@ -805,7 +805,7 @@ cmd_auth_login() {
     case "$HTTP_STATUS" in
       200) break ;;
       428)
-        [ "$SECONDS" -lt "$deadline" ] || die "The code expired. Run cloudchef auth login again."
+        [ "$SECONDS" -lt "$deadline" ] || die "The code expired. Run ghostbuild auth login again."
         ;;
       *)
         local message
@@ -822,21 +822,21 @@ cmd_auth_login() {
     mkdir -p "$CONFIG_DIR" && printf '%s\n' "$token" >"$TOKEN_FILE" && chmod 600 "$TOKEN_FILE"
   ) || die "Could not save the token to $TOKEN_FILE."
   cmd_auth_setup_git >/dev/null
-  printf 'Logged in as %s\n' "${email:-your CloudChef account}"
+  printf 'Logged in as %s\n' "${email:-your GhostBuild account}"
 }
 
 cmd_auth_status() {
   local token source email
   token="$(read_token)"
   if [ -z "$token" ]; then
-    printf 'Not logged in to %s. Run: cloudchef auth login\n' "$(host_display)"
+    printf 'Not logged in to %s. Run: ghostbuild auth login\n' "$(host_display)"
     return 1
   fi
-  if [ -n "${CLOUDCHEF_TOKEN:-}" ]; then source="CLOUDCHEF_TOKEN"; else source="$TOKEN_FILE"; fi
+  if [ -n "${GHOSTBUILD_TOKEN:-}" ]; then source="GHOSTBUILD_TOKEN"; else source="$TOKEN_FILE"; fi
   TOKEN="$token"
   http GET /api/command-line/user
   if [ "$HTTP_STATUS" = "401" ]; then
-    printf 'Not logged in to %s: the token in %s was revoked or has expired. Run: cloudchef auth login\n' "$(host_display)" "$source"
+    printf 'Not logged in to %s: the token in %s was revoked or has expired. Run: ghostbuild auth login\n' "$(host_display)" "$source"
     return 1
   fi
   http_ok
@@ -852,8 +852,8 @@ cmd_auth_logout() {
   else
     printf 'No token saved on this computer.\n'
   fi
-  [ -z "${CLOUDCHEF_TOKEN:-}" ] || printf 'CLOUDCHEF_TOKEN is still set in this shell.\n'
-  printf 'Revoke the token in CloudChef too: Settings → Command line.\n'
+  [ -z "${GHOSTBUILD_TOKEN:-}" ] || printf 'GHOSTBUILD_TOKEN is still set in this shell.\n'
+  printf 'Revoke the token in GhostBuild too: Settings → Command line.\n'
 }
 
 cmd_auth_token() {
@@ -861,13 +861,13 @@ cmd_auth_token() {
   printf '%s\n' "$TOKEN"
 }
 
-# The command git runs: plain `cloudchef` when that is this script on PATH, else this script's own path.
+# The command git runs: plain `ghostbuild` when that is this script on PATH, else this script's own path.
 self_command() {
   local self dir
   dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
   self="$dir/$(basename "$0")"
-  if [ "$(command -v cloudchef 2>/dev/null)" = "$self" ]; then
-    printf 'cloudchef'
+  if [ "$(command -v ghostbuild 2>/dev/null)" = "$self" ]; then
+    printf 'ghostbuild'
   else
     printf "'%s'" "$self"
   fi
@@ -876,11 +876,11 @@ self_command() {
 cmd_auth_setup_git() {
   local key="credential.$HOST"
   # shellcheck disable=SC2015 # either step failing is the same failure
-  git config --global "$key.helper" "" &&
+  git config --global --replace-all "$key.helper" "" &&
     git config --global --add "$key.helper" "!$(self_command) auth git-credential" &&
-    git config --global "$key.username" cloudchef ||
+    git config --global "$key.username" ghostbuild ||
     die "Could not update your global git config."
-  printf 'git now signs in to %s through cloudchef.\n' "$(host_display)"
+  printf 'git now signs in to %s through ghostbuild.\n' "$(host_display)"
 }
 
 cmd_auth_git_credential() {
@@ -895,13 +895,10 @@ cmd_auth_git_credential() {
   [ "$op" = "get" ] || return 0
   want_protocol="${HOST%%://*}"
   want_host="$(host_display)"
-  [ "$protocol" = "$want_protocol" ] || return 0
-  if [ "$host" != "$want_host" ]; then
-    [ "$want_host" = "ghostbuild.dev" ] && [ "$host" = "cloudchef.build" ] || return 0
-  fi
+  [ "$protocol" = "$want_protocol" ] && [ "$host" = "$want_host" ] || return 0
   token="$(read_token)"
   [ -n "$token" ] || return 0
-  printf 'protocol=%s\nhost=%s\nusername=cloudchef\npassword=%s\n' "$protocol" "$host" "$token"
+  printf 'protocol=%s\nhost=%s\nusername=ghostbuild\npassword=%s\n' "$protocol" "$host" "$token"
 }
 
 cmd_auth() {
@@ -916,7 +913,7 @@ cmd_auth() {
     token) cmd_auth_token ;;
     setup-git) cmd_auth_setup_git ;;
     git-credential) cmd_auth_git_credential "$@" ;;
-    *) die "Unknown command: auth $sub. See: cloudchef help auth" ;;
+    *) die "Unknown command: auth $sub. See: ghostbuild help auth" ;;
   esac
 }
 
@@ -928,7 +925,7 @@ cmd_repo_list() {
     case "$1" in
       --json) json=1 ;;
       --public) public=1 ;;
-      *) die "Unknown argument: $1. See: cloudchef repo list --help" ;;
+      *) die "Unknown argument: $1. See: ghostbuild repo list --help" ;;
     esac
     shift
   done
@@ -989,7 +986,7 @@ cmd_repo_view() {
     case "$1" in
       --json) json=1 ;;
       --web | -w) web=1 ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo view --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo view --help" ;;
       *) [ -z "$project" ] || die "Too many arguments."; project="$1" ;;
     esac
     shift
@@ -1035,7 +1032,7 @@ cmd_repo_clone() {
     esac
     shift
   done
-  [ -n "$project" ] || die "Name the project to clone. See: cloudchef repo list"
+  [ -n "$project" ] || die "Name the project to clone. See: ghostbuild repo list"
   resolve_project "$project"
   if [ -n "$dir" ]; then
     dir="$(expand_home "$dir")"
@@ -1063,7 +1060,7 @@ read_created_project() {
 # A git repository with commits becomes an empty project that its history is pushed to (like
 # gh repo create --source . --push); any other folder is uploaded as a ZIP of its files, which then publishes.
 cmd_repo_create() {
-  local name="" account="" source="" source_given="" push="" remote="cloudchef" remote_given=""
+  local name="" account="" source="" source_given="" push="" remote="ghostbuild" remote_given=""
   local is_repo="" has_history="" tmp zip query top abs existing push_command track="" where=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1074,12 +1071,12 @@ cmd_repo_create() {
       --remote | -r) need_value "$1" $#; remote="$2"; remote_given=1; shift ;;
       --remote=*) remote="${1#--remote=}"; remote_given=1 ;;
       --push) push=1 ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo create --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo create --help" ;;
       *) [ -z "$name" ] || die "Too many arguments."; name="$1" ;;
     esac
     shift
   done
-  [ -n "$name" ] || die "Name the new project: cloudchef repo create NAME"
+  [ -n "$name" ] || die "Name the new project: ghostbuild repo create NAME"
   [ -n "$source" ] || source="."
   source="$(expand_home "$source")"
   [ -d "$source" ] || die "No folder $source."
@@ -1119,20 +1116,20 @@ cmd_repo_create() {
     push_command="git push ${track:+-u }$remote HEAD:main"
     if [ -z "$push" ]; then
       printf 'It is empty until you push your history; pushing to main publishes it:\n  %s%s\n' "$push_command" "$where"
-      printf 'Then follow the publish: cloudchef run watch --project %s\n' "$P_REF"
+      printf 'Then follow the publish: ghostbuild run watch --project %s\n' "$P_REF"
       return 0
     fi
     note "Pushing to main..."
     git -C "$abs" push ${track:+-u} "$remote" HEAD:main ||
       die "The push didn't go through. The project is there, empty; push again with: $push_command$where"
     printf 'Pushed your history to main. It is publishing now.\n'
-    printf 'Follow the publish: cloudchef run watch --project %s\n' "$P_REF"
+    printf 'Follow the publish: ghostbuild run watch --project %s\n' "$P_REF"
     return 0
   fi
 
   [ -z "$push" ] || note "Nothing to push: $abs has no commits, so its files are uploaded instead, and they publish by themselves."
   [ -n "$source_given" ] || note "Uploading the current folder ($abs). Use --source DIR to upload another."
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/cloudchef.XXXXXX")" || die "Could not make a temporary folder."
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/ghostbuild.XXXXXX")" || die "Could not make a temporary folder."
   trap 'rm -rf "$tmp"' EXIT
   zip="$tmp/upload.zip"
   # Every file .gitignore doesn't exclude, gathered through a throwaway index so the folder itself is untouched.
@@ -1140,7 +1137,7 @@ cmd_repo_create() {
     export GIT_DIR="$tmp/index.git"
     git init -q &&
       git --work-tree="$abs" add -A &&
-      git -c user.name=cloudchef -c user.email=cli@cloudchef.build -c commit.gpgsign=false \
+      git -c user.name=ghostbuild -c user.email=cli@ghostbuild.dev -c commit.gpgsign=false \
         --work-tree="$abs" commit -q --no-verify -m "Upload" >/dev/null &&
       git archive --format=zip -o "$zip" HEAD
   ) || die "Could not make the upload (is $abs empty?)."
@@ -1163,15 +1160,15 @@ cmd_repo_create() {
       resolve_project "$P_ID"
     fi
     if [ "$P_FULL" != "-" ] || [ -n "$P_ACCOUNT" ]; then
-      printf 'To work on it with git: cloudchef repo clone %s  (clones into %s)\n' "$P_REF" "$(default_clone_path)"
+      printf 'To work on it with git: ghostbuild repo clone %s  (clones into %s)\n' "$P_REF" "$(default_clone_path)"
     else
-      printf 'To work on it with git: cloudchef repo clone %s\n' "$P_REF"
+      printf 'To work on it with git: ghostbuild repo clone %s\n' "$P_REF"
     fi
   fi
-  printf 'Follow the publish: cloudchef run watch --project %s\n' "$P_REF"
+  printf 'Follow the publish: ghostbuild run watch --project %s\n' "$P_REF"
 }
 
-PUBLIC_NOTE="Anyone signed in to CloudChef can find, read and copy a public project."
+PUBLIC_NOTE="Anyone signed in to GhostBuild can find, read and copy a public project."
 
 cmd_repo_edit() {
   local project="" visibility="" accepted="" answer
@@ -1180,7 +1177,7 @@ cmd_repo_edit() {
       --visibility) need_value "$1" $#; visibility="$2"; shift ;;
       --visibility=*) visibility="${1#--visibility=}" ;;
       --accept-visibility-change-consequences) accepted=1 ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo edit --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo edit --help" ;;
       *) [ -z "$project" ] || die "Too many arguments."; project="$1" ;;
     esac
     shift
@@ -1219,7 +1216,7 @@ cmd_repo_rename() {
       -R | --repo) need_value "$1" $#; project="$2"; shift ;;
       --repo=*) project="${1#--repo=}" ;;
       -y | --yes) yes=1 ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo rename --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo rename --help" ;;
       *) [ -z "$name" ] || die "Too many arguments."; name="$1" ;;
     esac
     shift
@@ -1227,7 +1224,7 @@ cmd_repo_rename() {
   resolve_project "$project"
   [ "$P_FULL" != "-" ] || die "$P_REF has no address to rename."
   if [ -z "$name" ]; then
-    [ -t 0 ] || die "Name the new name: cloudchef repo rename NEW-NAME"
+    [ -t 0 ] || die "Name the new name: ghostbuild repo rename NEW-NAME"
     printf 'New name for %s: ' "$P_REF" >&2
     read -r name || name=""
     [ -n "$name" ] || die "Left $P_REF as it was."
@@ -1246,7 +1243,7 @@ cmd_repo_rename() {
   api_post_json /api/command-line/projects/rename \
     "{\"project\":\"$(json_escape "$P_ID")\",\"name\":\"$(json_escape "$name")\"}"
   new="$(json_field fullName "$HTTP_BODY")"
-  [ -n "$new" ] || die "Couldn't read the new name of $old. See: cloudchef repo list"
+  [ -n "$new" ] || die "Couldn't read the new name of $old. See: ghostbuild repo list"
   printf '%s is now %s.\n' "$old" "$new"
   [ "$new" != "$old" ] || return 0
   git rev-parse --git-dir >/dev/null 2>&1 || return 0
@@ -1271,7 +1268,7 @@ cmd_repo_fork() {
       --clone) clone=1 ;;
       --clone=true) clone=1 ;;
       --clone=false) clone="" ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo fork --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo fork --help" ;;
       *) [ -z "$project" ] || die "Too many arguments."; project="$1" ;;
     esac
     shift
@@ -1302,15 +1299,15 @@ cmd_repo_fork() {
 }
 
 REWRITE_NOTE="main's history becomes the branch's: the commits only main has now are dropped from it.
-Every other copy of the project (other clones, other people's computers, workspaces in CloudChef)
+Every other copy of the project (other clones, other people's computers, workspaces in GhostBuild)
 still has the old history and must be cloned again, or reset to the new main, before it can push.
 The site then publishes the new main."
 
-# remote_heads URL: the branches of the git repository at URL, as git ls-remote prints them, read with the cloudchef
-# token whether or not git was set up to sign in through cloudchef.
+# remote_heads URL: the branches of the git repository at URL, as git ls-remote prints them, read with the ghostbuild
+# token whether or not git was set up to sign in through ghostbuild.
 remote_heads() {
   git -c "credential.$HOST.helper=" -c "credential.$HOST.helper=!$(self_command) auth git-credential" \
-    -c "credential.$HOST.username=cloudchef" ls-remote --heads "$1"
+    -c "credential.$HOST.username=ghostbuild" ls-remote --heads "$1"
 }
 
 # A push only ever adds to main; this replaces main's history with a branch's on purpose (to drop large files from old
@@ -1322,12 +1319,12 @@ cmd_repo_rewrite_main() {
       --project) need_value "$1" $#; project="$2"; shift ;;
       --project=*) project="${1#--project=}" ;;
       --accept-history-rewrite) accepted=1 ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo rewrite-main --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo rewrite-main --help" ;;
       *) [ -z "$branch" ] || die "Too many arguments."; branch="$1" ;;
     esac
     shift
   done
-  [ -n "$branch" ] || die "Name the branch whose history main should become: cloudchef repo rewrite-main BRANCH"
+  [ -n "$branch" ] || die "Name the branch whose history main should become: ghostbuild repo rewrite-main BRANCH"
   branch="${branch#refs/heads/}"
   [ "$branch" != "main" ] || die "Name the branch that holds the new history, not main itself."
   git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "\"$branch\" can't be the name of a branch."
@@ -1356,12 +1353,12 @@ cmd_repo_rewrite_main() {
   if [ "$(json_field rewritten "$HTTP_BODY")" = "false" ]; then
     # The branch only added to main: main moved as a push of it would have, so no copy has to be reset.
     printf '%s only added to main, so nothing was rewritten: this was an ordinary publish.\n' "$branch"
-    [ "$(json_field recorded "$HTTP_BODY")" != "false" ] || note "CloudChef couldn't keep its record of who published this."
-    printf 'Follow the publish: cloudchef run watch --project %s\n' "$P_REF"
+    [ "$(json_field recorded "$HTTP_BODY")" != "false" ] || note "GhostBuild couldn't keep its record of who published this."
+    printf 'Follow the publish: ghostbuild run watch --project %s\n' "$P_REF"
     return 0
   fi
-  [ "$(json_field recorded "$HTTP_BODY")" != "false" ] || note "CloudChef couldn't keep its record of this rewrite."
-  printf 'Follow the publish: cloudchef run watch --project %s\n' "$P_REF"
+  [ "$(json_field recorded "$HTTP_BODY")" != "false" ] || note "GhostBuild couldn't keep its record of this rewrite."
+  printf 'Follow the publish: ghostbuild run watch --project %s\n' "$P_REF"
   printf 'Every copy, this one included, still has the old main. In each: git fetch, then on its main branch\n'
   printf 'git reset --hard REMOTE/main (commits there that were never pushed are dropped), or clone it again.\n'
 }
@@ -1373,7 +1370,7 @@ cmd_repo_delete() {
       -y | --yes) yes=1 ;;
       -R | --repo | --project) need_value "$1" $#; project="$2"; shift ;;
       --repo=* | --project=*) project="${1#*=}" ;;
-      -*) die "Unknown flag: $1. See: cloudchef repo delete --help" ;;
+      -*) die "Unknown flag: $1. See: ghostbuild repo delete --help" ;;
       *) [ -z "$project" ] || die "Too many arguments."; project="$1" ;;
     esac
     shift
@@ -1408,7 +1405,7 @@ cmd_repo() {
     fork) cmd_repo_fork "$@" ;;
     delete | rm) cmd_repo_delete "$@" ;;
     rewrite-main) cmd_repo_rewrite_main "$@" ;;
-    *) die "Unknown command: repo $sub. See: cloudchef help repo" ;;
+    *) die "Unknown command: repo $sub. See: ghostbuild help repo" ;;
   esac
 }
 
@@ -1441,13 +1438,13 @@ cmd_branch() {
       fi
       ;;
     delete | rm)
-      [ -n "$branch" ] || die "Usage: cloudchef branch delete BRANCH [-R PROJECT]"
+      [ -n "$branch" ] || die "Usage: ghostbuild branch delete BRANCH [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"branch\":\"$(json_escape "$branch")\"}"
       api_post_json "/api/command-line/branches/delete" "$body"
       printf 'Deleted branch %s from %s.\n' "$branch" "$P_REF"
       ;;
-    *) die "Unknown command: branch $sub. See: cloudchef help branch" ;;
+    *) die "Unknown command: branch $sub. See: ghostbuild help branch" ;;
   esac
 }
 
@@ -1496,7 +1493,7 @@ cmd_run_list() {
 need_run() {
   runs_tsv "$P_ID"
   if ! find_run "$1"; then
-    [ -n "$1" ] && die "No publish $1 of $P_REF. See: cloudchef run list $P_REF"
+    [ -n "$1" ] && die "No publish $1 of $P_REF. See: ghostbuild run list $P_REF"
     die "No publishes of $P_REF yet."
   fi
 }
@@ -1522,15 +1519,15 @@ cmd_run_view() {
   url="$(run_address)"
   [ -z "$url" ] || printf 'url:      %s\n' "$url"
   if [ "$R_STATE" = "failed" ]; then
-    printf '\nRead its log: cloudchef run view %s --project %s --log\n' "$R_ID" "$P_REF"
+    printf '\nRead its log: ghostbuild run view %s --project %s --log\n' "$R_ID" "$P_REF"
   fi
 }
 
 has_local_deployable_config() {
   local top
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
-  if [ -f "$top/cloudchef.json" ]; then
-    grep -Eq '"deploy"[[:space:]]*:[[:space:]]*false' "$top/cloudchef.json" && return 1
+  if [ -f "$top/ghostbuild.json" ]; then
+    grep -Eq '"deploy"[[:space:]]*:[[:space:]]*false' "$top/ghostbuild.json" && return 1
     return 0
   fi
   [ -f "$top/cloudflare.config.ts" ] ||
@@ -1561,7 +1558,7 @@ cmd_run_watch() {
       if find_run_for_commit "$head"; then
         found=1
       elif [ -n "$local_code_only" ]; then
-        printf 'Saved %s as code (no web app or cloudchef.json detected, so nothing to ship).\n' "${head:0:7}"
+        printf 'Saved %s as code (no web app or ghostbuild.json detected, so nothing to ship).\n' "${head:0:7}"
         return 0
       elif [ "$waited" -ge 120 ]; then
         note "No publish of ${head:0:7} has started after ${waited}s; watching the newest publish instead."
@@ -1590,7 +1587,7 @@ cmd_run_watch() {
           fi
           return 0
         fi
-        printf 'Read its log: cloudchef run view %s --project %s --log\n' "$R_ID" "$P_REF"
+        printf 'Read its log: ghostbuild run view %s --project %s --log\n' "$R_ID" "$P_REF"
         return 1
       fi
     fi
@@ -1608,7 +1605,7 @@ cmd_run_rerun() {
   api_post_json /api/command-line/runs/rerun \
     "{\"project\":\"$(json_escape "$P_ID")\",\"deployment\":\"$(json_escape "$R_ID")\"}"
   id="$(json_field id "$HTTP_BODY")"
-  printf 'Started publish %s of %s (%s). Follow it: cloudchef run watch %s --project %s\n' \
+  printf 'Started publish %s of %s (%s). Follow it: ghostbuild run watch %s --project %s\n' \
     "$id" "$P_REF" "${R_COMMIT:0:7}" "$id" "$P_REF"
 }
 
@@ -1622,7 +1619,7 @@ cmd_run() {
     view) cmd_run_view "$@" ;;
     watch) cmd_run_watch "$@" ;;
     rerun) cmd_run_rerun "$@" ;;
-    *) die "Unknown command: run $sub. See: cloudchef help run" ;;
+    *) die "Unknown command: run $sub. See: ghostbuild help run" ;;
   esac
 }
 
@@ -1674,7 +1671,7 @@ cmd_api() {
     esac
     shift
   done
-  [ -n "$path" ] || die "Name a path, like: cloudchef api /api/command-line/projects"
+  [ -n "$path" ] || die "Name a path, like: ghostbuild api /api/command-line/projects"
   case "$path" in /*) ;; *) path="/$path" ;; esac
   [ -n "$method" ] || { [ -n "$have_data" ] && method=POST || method=GET; }
   require_token
@@ -1687,7 +1684,7 @@ cmd_api() {
   case "$HTTP_BODY" in *"$NL") ;; "") ;; *) printf '\n' ;; esac
   case "$HTTP_STATUS" in
     2??) return 0 ;;
-    401) die "HTTP 401. Run: cloudchef auth login" ;;
+    401) die "HTTP 401. Run: ghostbuild auth login" ;;
     *) die "HTTP $HTTP_STATUS" ;;
   esac
 }
@@ -1696,7 +1693,7 @@ config_key_ok() {
   case "$1" in
     clone-dir) return 0 ;;
   esac
-  die "Unknown setting: $1. See: cloudchef config --help"
+  die "Unknown setting: $1. See: ghostbuild config --help"
 }
 
 cmd_config() {
@@ -1705,13 +1702,13 @@ cmd_config() {
   if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage config; return 0; fi
   case "$sub" in
     get)
-      [ $# -eq 1 ] || die "Usage: cloudchef config get KEY"
+      [ $# -eq 1 ] || die "Usage: ghostbuild config get KEY"
       config_key_ok "$1"
       value="$(config_get "$1")"
       printf '%s\n' "${value:-$DEFAULT_CLONE_DIR}"
       ;;
     set)
-      [ $# -eq 2 ] || die "Usage: cloudchef config set KEY VALUE"
+      [ $# -eq 2 ] || die "Usage: ghostbuild config set KEY VALUE"
       config_key_ok "$1"
       case "$2" in *"$NL"*) die "A setting is one line." ;; esac
       config_set "$1" "$2"
@@ -1720,7 +1717,7 @@ cmd_config() {
       value="$(config_get clone-dir)"
       printf 'clone-dir=%s\n' "${value:-$DEFAULT_CLONE_DIR}"
       ;;
-    *) die "Unknown command: config $sub. See: cloudchef help config" ;;
+    *) die "Unknown command: config $sub. See: ghostbuild help config" ;;
   esac
 }
 
@@ -1758,7 +1755,7 @@ cmd_secret() {
       fi
       ;;
     set)
-      [ -n "$name" ] || die "Usage: cloudchef secret set NAME [VALUE] [-R PROJECT]"
+      [ -n "$name" ] || die "Usage: ghostbuild secret set NAME [VALUE] [-R PROJECT]"
       if [ -z "$value" ]; then
         if [ -t 0 ]; then
           printf 'Secret value for %s: ' "$name" >&2
@@ -1775,13 +1772,13 @@ cmd_secret() {
       printf 'Saved secret %s on %s.\n' "$name" "$P_REF"
       ;;
     delete | rm)
-      [ -n "$name" ] || die "Usage: cloudchef secret delete NAME [-R PROJECT]"
+      [ -n "$name" ] || die "Usage: ghostbuild secret delete NAME [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"name\":\"$(json_escape "$name")\"}"
       api_post_json "/api/command-line/secrets/delete" "$body"
       printf 'Deleted secret %s from %s.\n' "$name" "$P_REF"
       ;;
-    *) die "Unknown command: secret $sub. See: cloudchef help secret" ;;
+    *) die "Unknown command: secret $sub. See: ghostbuild help secret" ;;
   esac
 }
 
@@ -1814,20 +1811,20 @@ cmd_domain() {
       fi
       ;;
     add)
-      [ -n "$hostname" ] || die "Usage: cloudchef domain add HOSTNAME [-R PROJECT]"
+      [ -n "$hostname" ] || die "Usage: ghostbuild domain add HOSTNAME [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"hostname\":\"$(json_escape "$hostname")\"}"
       api_post_json "/api/command-line/domains/add" "$body"
       printf 'Attached %s to %s.\n' "$hostname" "$P_REF"
       ;;
     remove | delete | rm)
-      [ -n "$hostname" ] || die "Usage: cloudchef domain remove HOSTNAME [-R PROJECT]"
+      [ -n "$hostname" ] || die "Usage: ghostbuild domain remove HOSTNAME [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"hostname\":\"$(json_escape "$hostname")\"}"
       api_post_json "/api/command-line/domains/delete" "$body"
       printf 'Removed %s from %s.\n' "$hostname" "$P_REF"
       ;;
-    *) die "Unknown command: domain $sub. See: cloudchef help domain" ;;
+    *) die "Unknown command: domain $sub. See: ghostbuild help domain" ;;
   esac
 }
 
@@ -1909,7 +1906,7 @@ cmd_thread() {
       fi
       ;;
     view)
-      [ -n "$number" ] || die "Usage: cloudchef thread view NUMBER [-R PROJECT]"
+      [ -n "$number" ] || die "Usage: ghostbuild thread view NUMBER [-R PROJECT]"
       resolve_project "$project"
       if [ "$json" -eq 1 ]; then
         api_get "/api/command-line/threads?project=$(urlencode "$P_ID")&number=$(urlencode "$number")"
@@ -1920,14 +1917,14 @@ cmd_thread() {
       fi
       ;;
     create)
-      [ -n "$text" ] || die "Usage: cloudchef thread create BODY [-R PROJECT]"
+      [ -n "$text" ] || die "Usage: ghostbuild thread create BODY [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"body\":\"$(json_escape "$text")\"}"
       api_post_json "/api/command-line/threads/create" "$body"
       printf 'Opened thread #%s on %s.\n' "$(json_field number "$HTTP_BODY")" "$P_REF"
       ;;
     reply)
-      [ -n "$number" ] && [ -n "$text" ] || die "Usage: cloudchef thread reply NUMBER BODY [-R PROJECT]"
+      [ -n "$number" ] && [ -n "$text" ] || die "Usage: ghostbuild thread reply NUMBER BODY [-R PROJECT]"
       case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"body\":\"$(json_escape "$text")\"}"
@@ -1935,7 +1932,7 @@ cmd_thread() {
       printf 'Replied to thread #%s on %s.\n' "$number" "$P_REF"
       ;;
     close)
-      [ -n "$number" ] || die "Usage: cloudchef thread close NUMBER [--reason done|not_planned|duplicate] [-R PROJECT]"
+      [ -n "$number" ] || die "Usage: ghostbuild thread close NUMBER [--reason done|not_planned|duplicate] [-R PROJECT]"
       case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
       resolve_project "$project"
       if [ -n "$same_as" ]; then
@@ -1948,14 +1945,14 @@ cmd_thread() {
       printf 'Closed thread #%s on %s.\n' "$number" "$P_REF"
       ;;
     reopen)
-      [ -n "$number" ] || die "Usage: cloudchef thread reopen NUMBER [-R PROJECT]"
+      [ -n "$number" ] || die "Usage: ghostbuild thread reopen NUMBER [-R PROJECT]"
       case "$number" in *[!0-9]*) die "Thread number must be a positive integer." ;; esac
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"number\":$number,\"action\":\"reopen\"}"
       api_post_json "/api/command-line/threads/state" "$body"
       printf 'Reopened thread #%s on %s.\n' "$number" "$P_REF"
       ;;
-    *) die "Unknown command: thread $sub. See: cloudchef help thread" ;;
+    *) die "Unknown command: thread $sub. See: ghostbuild help thread" ;;
   esac
 }
 
@@ -1990,7 +1987,7 @@ cmd_share() {
       fi
       ;;
     add)
-      [ -n "$target" ] || die "Usage: cloudchef share add USER_OR_EMAIL [--role edit|view] [-R PROJECT]"
+      [ -n "$target" ] || die "Usage: ghostbuild share add USER_OR_EMAIL [--role edit|view] [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"to\":\"$(json_escape "$target")\",\"role\":\"$(json_escape "$role")\"}"
       api_post_json "/api/command-line/shares/add" "$body"
@@ -2003,44 +2000,44 @@ cmd_share() {
       fi
       ;;
     remove | rm)
-      [ -n "$target" ] || die "Usage: cloudchef share remove USER_OR_EMAIL [-R PROJECT]"
+      [ -n "$target" ] || die "Usage: ghostbuild share remove USER_OR_EMAIL [-R PROJECT]"
       resolve_project "$project"
       body="{\"project\":\"$(json_escape "$P_ID")\",\"target\":\"$(json_escape "$target")\"}"
       api_post_json "/api/command-line/shares/remove" "$body"
       printf 'Removed %s from %s.\n' "$target" "$P_REF"
       ;;
-    *) die "Unknown command: share $sub. See: cloudchef help share" ;;
+    *) die "Unknown command: share $sub. See: ghostbuild help share" ;;
   esac
 }
 
 skill_text() {
-  cat <<'CLOUDCHEF_SKILL_END'
+  cat <<'GHOSTBUILD_SKILL_END'
 ---
-name: cloudchef
-description: Work on GhostBuild (ghostbuild.dev, formerly CloudChef / cloudchef.build) projects from Antigravity or any other local AI coding agent via the `cloudchef` CLI — build personalized projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `cloudchef.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild, ghostbuild.dev, CloudChef, or cloudchef.build, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev or cloudchef.build.
+name: ghostbuild
+description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other local AI coding agent via the `ghostbuild` CLI — build personalized projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
 ---
 
-# GhostBuild (cloudchef CLI)
+# GhostBuild (`ghostbuild` CLI)
 
 GhostBuild (`ghostbuild.dev`) is a friendly, visual home for building personalized projects, storing code, and shipping live apps on
 managed hosting—no cloud account setup required. Users sign in with Google, build locally with their AI
 coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps
-(Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `cloudchef.json` build and go live
-automatically on every push (`main` live, other branches as previews). Run `cloudchef help` for every command, and pass
+(Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and go live
+automatically on every push (`main` live, other branches as previews). Run `ghostbuild help` for every command, and pass
 `--json` on list/view commands when you want machine-readable JSON.
 
 ## How to talk to the user
 
 - Use plain, everyday words instead of git, GitHub, or cloud-infrastructure jargon unless the user asks for technical details:
   - Say **project** (not repository/repo), **remix** (not fork), **ship / put live** (not deploy), **comments** (not issues).
-- Never mention internal hosting providers to the user—CloudChef handles hosting automatically.
-- Handle git commands, branches, and `cloudchef` CLI calls yourself; report outcomes clearly (e.g., project link, live URL, or preview URL).
+- Never mention internal hosting providers to the user—GhostBuild handles hosting automatically.
+- Handle git commands, branches, and `ghostbuild` CLI calls yourself; report outcomes clearly (e.g., project link, live URL, or preview URL).
 
 ## Setup (handle automatically)
 
-- If `cloudchef` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
-- If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
+- If `ghostbuild` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
+- If not signed in (`ghostbuild auth status` fails), run `ghostbuild auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
+- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings or `/pricing`). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 
@@ -2050,104 +2047,104 @@ automatically on every push (`main` live, other branches as previews). Run `clou
 - **Zero-config web apps**:
   - Pure static sites (`index.html` at the project root) ship live immediately with zero config or build step.
   - Standard web frameworks (`package.json` with a `build` script + Vite/React/Astro/Vue/Svelte/etc. producing `dist`, `build`, `out`, `public`, or `_site`) build and go live automatically on push.
-- **Optional `cloudchef.json`** (for custom build/output, server entrypoints, or managed add-ons):
+- **Optional `ghostbuild.json`** (for custom build/output, server entrypoints, or managed add-ons):
   - `{ "output": "dist", "build": "pnpm run build", "spa": true }` for custom static sites.
   - `{ "entry": "src/index.ts", "output": "dist", "database": true, "storage": true, "kv": true }` for JS/TS server apps with isolated project-scoped database (`DB`), storage (`STORAGE`), or KV (`KV`) bindings (SQL files in `migrations/*.sql` apply automatically).
   - `{ "deploy": false }` to explicitly keep a web repo code-only.
 - **Code-only projects**: any folder or codebase (Python, Go, Rust, docs, scripts, libraries) saves cleanly with zero builds.
 - Pushing to `main` ships the live site; pushing any other branch creates a preview URL without touching the live site.
-- `cloudchef repo list [--json]` lists projects you can use (`--public` lists everyone's public projects).
-- `cloudchef repo view [OWNER/NAME] [--json]` inspects one project.
-- `cloudchef repo clone OWNER/NAME [DIR]` clones into `~/Code/OWNER/NAME` by default (change with `cloudchef config set clone-dir PATH`).
-- `cloudchef repo create NAME --push` inside a git repo creates a new CloudChef project with its full history, adds the
-  `cloudchef` remote, and pushes to `main`. Without `--push` it creates an empty project. On a folder without git
+- `ghostbuild repo list [--json]` lists projects you can use (`--public` lists everyone's public projects).
+- `ghostbuild repo view [OWNER/NAME] [--json]` inspects one project.
+- `ghostbuild repo clone OWNER/NAME [DIR]` clones into `~/Code/OWNER/NAME` by default (change with `ghostbuild config set clone-dir PATH`).
+- `ghostbuild repo create NAME --push` inside a git repo creates a new GhostBuild project with its full history, adds the
+  `ghostbuild` remote, and pushes to `main`. Without `--push` it creates an empty project. On a folder without git
   commits, it uploads the files as the first save. Flags: `--remote NAME`, `--account ACCOUNT`, `--source DIR`.
-- `cloudchef repo edit OWNER/NAME --visibility public|private` changes visibility. Making a project public requires
+- `ghostbuild repo edit OWNER/NAME --visibility public|private` changes visibility. Making a project public requires
   `--accept-visibility-change-consequences` when non-interactive — ask the user first, since anyone on the web can then
   view, try, and remix the project.
-- `cloudchef repo rename NEW-NAME [-R OWNER/NAME]` renames the project and updates local git remotes (old links keep
+- `ghostbuild repo rename NEW-NAME [-R OWNER/NAME]` renames the project and updates local git remotes (old links keep
   redirecting). Needs `--yes` when non-interactive — ask the user first.
-- `cloudchef repo delete [OWNER/NAME] [--yes]` permanently deletes the project, its code, and its live deployment
+- `ghostbuild repo delete [OWNER/NAME] [--yes]` permanently deletes the project, its code, and its live deployment
   (owner only). Needs `--yes` when non-interactive — ALWAYS ask the user before deleting.
-- `cloudchef branch list [-R PROJECT] [--json]` lists branches; `cloudchef branch delete BRANCH [-R PROJECT]` deletes a
+- `ghostbuild branch list [-R PROJECT] [--json]` lists branches; `ghostbuild branch delete BRANCH [-R PROJECT]` deletes a
   non-`main` branch.
-- `cloudchef repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only; normal pushes to
+- `ghostbuild repo rewrite-main BRANCH` replaces `main`'s history with a branch's (owner only; normal pushes to
   `main` never rewrite history). Needs `--accept-history-rewrite` when non-interactive — ask the user first.
 
 ## Public projects and remixes
 
-- `cloudchef repo list --public [--json]` lists public projects. `cloudchef repo view` and `cloudchef repo clone` work
+- `ghostbuild repo list --public [--json]` lists public projects. `ghostbuild repo view` and `ghostbuild repo clone` work
   read-only on any public project.
-- `cloudchef repo fork OWNER/NAME [--name NAME] [--account ACCOUNT] [--clone]` remixes a project with its history into
+- `ghostbuild repo fork OWNER/NAME [--name NAME] [--account ACCOUNT] [--clone]` remixes a project with its history into
   your own space (`--clone` clones it locally with `upstream` pointing to the original). Make changes on the remix.
 
 ## After a push
 
-1. `cloudchef run watch` waits for the shipping run of what you pushed and exits 0 on success (`Live at <url>` for
+1. `ghostbuild run watch` waits for the shipping run of what you pushed and exits 0 on success (`Live at <url>` for
    `main`, `Preview at <url>` for other branches) or 1 on failure. For code-only repos, it exits 0 immediately
    confirming the code was saved.
-2. On failure, `cloudchef run view --log` prints the build log. Fix the issue, commit, push, and watch again.
-3. `cloudchef run list [--json]` lists recent shipping runs; `cloudchef run rerun` retries a transient failure.
-4. `cloudchef logs [--since 1h] [--errors] [--limit 50] [--json]` reads recent live runtime logs.
-5. `cloudchef browse` opens the live site, branch preview, or project page.
+2. On failure, `ghostbuild run view --log` prints the build log. Fix the issue, commit, push, and watch again.
+3. `ghostbuild run list [--json]` lists recent shipping runs; `ghostbuild run rerun` retries a transient failure.
+4. `ghostbuild logs [--since 1h] [--errors] [--limit 50] [--json]` reads recent live runtime logs.
+5. `ghostbuild browse` opens the live site, branch preview, or project page.
 
 Run these inside a clone, or pass `-R OWNER/NAME` / `--project OWNER/NAME` from anywhere.
 
 ## Secrets, domains, comments, and sharing
 
-- **Secrets** (owner only; stored directly in isolated app runtime secrets, never in CloudChef's database):
-  - `cloudchef secret list [--json]`
-  - `cloudchef secret set NAME [VALUE]` (reads stdin or prompts if `VALUE` is omitted)
-  - `cloudchef secret delete NAME`
+- **Secrets** (owner only; stored directly in isolated app runtime secrets, never in GhostBuild's database):
+  - `ghostbuild secret list [--json]`
+  - `ghostbuild secret set NAME [VALUE]` (reads stdin or prompts if `VALUE` is omitted)
+  - `ghostbuild secret delete NAME`
 - **Custom domains**:
-  - `cloudchef domain list [--json]`
-  - `cloudchef domain add app.example.com`
-  - `cloudchef domain remove app.example.com`
+  - `ghostbuild domain list [--json]`
+  - `ghostbuild domain add app.example.com`
+  - `ghostbuild domain remove app.example.com`
 - **Comments** (works on every project, code-only or live, public or private):
-  - `cloudchef thread list [--json]` / `cloudchef thread view NUMBER [--json]`
-  - `cloudchef thread create "Title and details"` / `cloudchef thread reply NUMBER "Reply"`
-  - `cloudchef thread close NUMBER [--reason done|not_planned|duplicate]` / `cloudchef thread reopen NUMBER`
+  - `ghostbuild thread list [--json]` / `ghostbuild thread view NUMBER [--json]`
+  - `ghostbuild thread create "Title and details"` / `ghostbuild thread reply NUMBER "Reply"`
+  - `ghostbuild thread close NUMBER [--reason done|not_planned|duplicate]` / `ghostbuild thread reopen NUMBER`
 - **Sharing** (owner only):
-  - `cloudchef share list [--json]`
-  - `cloudchef share add USERNAME_OR_EMAIL [--role edit|view]`
-  - `cloudchef share remove USERNAME_OR_EMAIL`
+  - `ghostbuild share list [--json]`
+  - `ghostbuild share add USERNAME_OR_EMAIL [--role edit|view]`
+  - `ghostbuild share remove USERNAME_OR_EMAIL`
 
 ## Security
 
-- API keys and other secrets belong in CloudChef secrets (`cloudchef secret set`), never in files in the project.
+- API keys and other secrets belong in GhostBuild secrets (`ghostbuild secret set`), never in files in the project.
 - `.env` and `.dev.vars` files are refused on push; keep them in `.gitignore`.
-- Never print, log, commit, or paste the CloudChef token (`cloudchef auth token`, `~/.config/cloudchef/token`, or
-  `CLOUDCHEF_TOKEN`). Git authenticates through `cloudchef` automatically.
-CLOUDCHEF_SKILL_END
+- Never print, log, commit, or paste the GhostBuild token (`ghostbuild auth token`, `~/.config/ghostbuild/token`, or
+  `GHOSTBUILD_TOKEN`). Git authenticates through `ghostbuild` automatically.
+GHOSTBUILD_SKILL_END
 }
 
-# The skill's folder says whose it is (.managed-by-cloudchef), as other tools' skills do: what syncs a person's own
-# skills between their computers (Omacloud) leaves a marked folder to the cloudchef installed on each.
+# The skill's folder says whose it is (.managed-by-ghostbuild), as other tools' skills do: what syncs a person's own
+# skills between their computers (Omacloud) leaves a marked folder to the ghostbuild installed on each.
 write_skill() {
   # shellcheck disable=SC2015 # either step failing is the same failure
-  mkdir -p "$1/cloudchef" && skill_text >"$1/cloudchef/SKILL.md" && : >"$1/cloudchef/.managed-by-cloudchef" ||
-    die "Could not write $1/cloudchef/SKILL.md."
-  printf 'Installed the cloudchef skill: %s\n' "$1/cloudchef/SKILL.md"
+  mkdir -p "$1/ghostbuild" && skill_text >"$1/ghostbuild/SKILL.md" && : >"$1/ghostbuild/.managed-by-ghostbuild" ||
+    die "Could not write $1/ghostbuild/SKILL.md."
+  printf 'Installed the ghostbuild skill: %s\n' "$1/ghostbuild/SKILL.md"
 }
 
-# Whether DIR is a real folder (not a link) holding nothing but a cloudchef SKILL.md and its marker, so removing it
+# Whether DIR is a real folder (not a link) holding nothing but a ghostbuild SKILL.md and its marker, so removing it
 # loses nothing.
 holds_only_our_skill() {
   local dir="$1" entry
   [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
   for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
-    [ "$entry" = "$dir/SKILL.md" ] || [ "$entry" = "$dir/.managed-by-cloudchef" ] || return 1
+    [ "$entry" = "$dir/SKILL.md" ] || [ "$entry" = "$dir/.managed-by-ghostbuild" ] || return 1
   done
-  [ -f "$dir/SKILL.md" ] && [ ! -L "$dir/SKILL.md" ] && grep -qx 'name: cloudchef' "$dir/SKILL.md"
+  [ -f "$dir/SKILL.md" ] && [ ! -L "$dir/SKILL.md" ] && grep -qx 'name: ghostbuild' "$dir/SKILL.md"
 }
 
 remove_our_skill() {
-  rm -f "$1/SKILL.md" "$1/.managed-by-cloudchef" && rmdir "$1"
+  rm -f "$1/SKILL.md" "$1/.managed-by-ghostbuild" && rmdir "$1"
 }
 
 link_skill_into() {
-  local skills_dir="$1" label="$2" real="$HOME/.agents/skills/cloudchef" link="$1/cloudchef"
+  local skills_dir="$1" label="$2" real="$HOME/.agents/skills/ghostbuild" link="$1/ghostbuild"
   if [ -L "$link" ]; then
     rm -f "$link" || die "Could not replace the link $link."
   elif [ -e "$link" ]; then
@@ -2155,7 +2152,7 @@ link_skill_into() {
       return 0
     fi
     if ! holds_only_our_skill "$link"; then
-      note "Left $link alone: it holds more than the cloudchef skill. Remove it and run cloudchef skill install again to link $label to $real."
+      note "Left $link alone: it holds more than the ghostbuild skill. Remove it and run ghostbuild skill install again to link $label to $real."
       return 0
     fi
     remove_our_skill "$link" || die "Could not replace the earlier copy $link."
@@ -2165,14 +2162,14 @@ link_skill_into() {
   printf 'Linked %s -> %s\n' "$link" "$real"
 }
 
-# The skill is one Agent Skills folder (cloudchef/SKILL.md) in ~/.agents/skills, which Antigravity, Codex, OpenCode and
+# The skill is one Agent Skills folder (ghostbuild/SKILL.md) in ~/.agents/skills, which Antigravity, Codex, OpenCode and
 # other agents read, linked into Claude Code (~/.claude/skills) and Antigravity global config (~/.gemini/config/skills)
 # when those directories exist.
 cmd_skill() {
   local sub="$1" dir=""
   [ $# -gt 0 ] && shift
   if [ -z "$sub" ] || wants_help "$sub" "$@"; then usage skill; return 0; fi
-  [ "$sub" = "install" ] || die "Unknown command: skill $sub. See: cloudchef help skill"
+  [ "$sub" = "install" ] || die "Unknown command: skill $sub. See: ghostbuild help skill"
   while [ $# -gt 0 ]; do
     case "$1" in
       --dir) need_value "$1" $#; dir="$(expand_home "$2")"; shift ;;
@@ -2189,9 +2186,9 @@ cmd_skill() {
   [ ! -d "$HOME/.claude" ] || link_skill_into "$HOME/.claude/skills" "Claude Code"
   [ ! -d "$HOME/.gemini" ] || link_skill_into "$HOME/.gemini/config/skills" "Antigravity"
   # Earlier versions also copied it to ~/.codex/skills, which Codex doesn't read.
-  if holds_only_our_skill "$HOME/.codex/skills/cloudchef"; then
-    remove_our_skill "$HOME/.codex/skills/cloudchef" &&
-      printf 'Removed the earlier copy %s (Codex reads ~/.agents/skills)\n' "$HOME/.codex/skills/cloudchef"
+  if holds_only_our_skill "$HOME/.codex/skills/ghostbuild"; then
+    remove_our_skill "$HOME/.codex/skills/ghostbuild" &&
+      printf 'Removed the earlier copy %s (Codex reads ~/.agents/skills)\n' "$HOME/.codex/skills/ghostbuild"
   fi
 }
 
@@ -2205,7 +2202,7 @@ main() {
     help)
       if [ $# -eq 0 ]; then usage ""; else usage "$*" || usage "$1" || die "No help for: $*"; fi
       ;;
-    --version | version) printf 'cloudchef %s\n' "$CLOUDCHEF_VERSION" ;;
+    --version | version) printf 'ghostbuild %s\n' "$GHOSTBUILD_VERSION" ;;
     auth) cmd_auth "$@" ;;
     repo) cmd_repo "$@" ;;
     branch) cmd_branch "$@" ;;
@@ -2219,7 +2216,7 @@ main() {
     api) cmd_api "$@" ;;
     config) cmd_config "$@" ;;
     skill) cmd_skill "$@" ;;
-    *) die "Unknown command: $cmd. See: cloudchef help" ;;
+    *) die "Unknown command: $cmd. See: ghostbuild help" ;;
   esac
 }
 

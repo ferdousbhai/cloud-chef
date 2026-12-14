@@ -66,6 +66,50 @@ const sessionUrlSchema = z.looseObject({ url: z.url() });
 const stripeErrorSchema = z.looseObject({
   error: z.optional(z.looseObject({ message: z.optional(z.string()) })),
 });
+const expandedSubscriptionSchema = z.looseObject({
+  id: z.string().check(z.minLength(1)),
+  status: z.nullish(z.string()),
+  current_period_end: z.nullish(z.number()),
+  cancel_at_period_end: z.nullish(z.boolean()),
+  items: z.nullish(
+    z.looseObject({
+      data: z.optional(
+        z.array(
+          z.looseObject({
+            price: z.nullish(z.looseObject({ id: z.nullish(z.string()) })),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+const retrievedCheckoutSessionSchema = z.looseObject({
+  id: z.string().check(z.minLength(1)),
+  status: z.nullish(z.string()),
+  payment_status: z.nullish(z.string()),
+  client_reference_id: z.nullish(z.string()),
+  customer: z.nullish(z.union([z.string(), z.looseObject({ id: z.string().check(z.minLength(1)) })])),
+  subscription: z.nullish(z.union([z.string(), expandedSubscriptionSchema])),
+  metadata: z.nullish(
+    z.looseObject({
+      userId: z.nullish(z.string()),
+      plan: z.nullish(z.string()),
+    }),
+  ),
+});
+
+export type RetrievedStripeCheckoutSession = {
+  id: string;
+  complete: boolean;
+  userId: string | null;
+  customerId: string | null;
+  subscriptionId: string | null;
+  subscriptionStatus: string | null;
+  priceId: string | null;
+  metadataPlan: string | null;
+  currentPeriodEndMs: number | null;
+  cancelAtPeriodEnd: boolean;
+};
 
 async function postStripeSessionUrl(secretKey: string, path: string, params: URLSearchParams): Promise<string> {
   const response = await fetch(`${STRIPE_API_BASE}${path}`, {
@@ -134,6 +178,59 @@ export async function createStripePortalSession(args: {
   params.set('customer', args.customerId);
   params.set('return_url', args.returnUrl);
   return postStripeSessionUrl(args.config.secretKey, '/billing_portal/sessions', params);
+}
+
+/** Retrieves a completed Stripe Checkout Session directly so post-checkout redirects activate immediately without waiting for webhooks. */
+export async function retrieveStripeCheckoutSession(args: {
+  config: StripeConfig;
+  sessionId: string;
+}): Promise<RetrievedStripeCheckoutSession> {
+  if (!args.config.secretKey) {
+    throw new Error('Stripe billing is not configured yet.');
+  }
+  const response = await fetch(
+    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(args.sessionId)}?expand[]=subscription`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${args.config.secretKey}` },
+      signal: AbortSignal.timeout(STRIPE_REQUEST_TIMEOUT_MS),
+    },
+  );
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const parsedError = stripeErrorSchema.safeParse(payload);
+    throw new Error(
+      parsedError.success
+        ? parsedError.data.error?.message || 'Could not verify checkout.'
+        : 'Could not verify checkout.',
+    );
+  }
+  const session = retrievedCheckoutSessionSchema.parse(payload);
+  const customerIdParsed = z.string().safeParse(session.customer);
+  const customerObjParsed = z.looseObject({ id: z.string().check(z.minLength(1)) }).safeParse(session.customer);
+  const customerId = customerIdParsed.success
+    ? customerIdParsed.data
+    : customerObjParsed.success
+      ? customerObjParsed.data.id
+      : null;
+  const subObjParsed = expandedSubscriptionSchema.safeParse(session.subscription);
+  const subIdParsed = z.string().safeParse(session.subscription);
+  const sub = subObjParsed.success ? subObjParsed.data : null;
+  const subscriptionId = sub?.id ?? (subIdParsed.success ? subIdParsed.data : null);
+  return {
+    id: session.id,
+    complete:
+      session.status === 'complete' &&
+      (session.payment_status === 'paid' || session.payment_status === 'no_payment_required'),
+    userId: session.metadata?.userId ?? session.client_reference_id ?? null,
+    customerId,
+    subscriptionId,
+    subscriptionStatus: sub?.status ?? null,
+    priceId: sub?.items?.data?.[0]?.price?.id ?? null,
+    metadataPlan: session.metadata?.plan ?? null,
+    currentPeriodEndMs: sub?.current_period_end ? sub.current_period_end * 1000 : null,
+    cancelAtPeriodEnd: sub?.cancel_at_period_end === true,
+  };
 }
 
 /** Verifies Stripe's `Stripe-Signature` header (`t=<sec>,v1=<hmac-sha256-hex>`) using constant-time comparison. */

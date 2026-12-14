@@ -33,7 +33,7 @@ function TermsPage() {
         </p>
         <p>
           Do not commit secrets, API keys, or `.env` files to repositories; store runtime secrets via GhostBuild
-          Settings or <code>cloudchef secret set</code>.
+          Settings or <code>ghostbuild secret set</code>.
         </p>
       </TrustSection>
 

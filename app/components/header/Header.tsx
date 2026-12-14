@@ -39,6 +39,15 @@ export function Header() {
           >
             Explore
           </Link>
+          <Link
+            to="/pricing"
+            activeProps={{
+              className: 'bg-bolt-elements-background-depth-3 text-content-primary',
+            }}
+            className="rounded-full px-3 py-1 text-xs font-medium text-content-secondary no-underline transition-colors hover:bg-bolt-elements-background-depth-3/70 hover:text-content-primary"
+          >
+            Pricing
+          </Link>
         </nav>
       </div>
       <div className="flex-1" />

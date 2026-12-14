@@ -50,7 +50,7 @@ export async function commandLineRewriteMainAction({
 }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Run cloudchef auth login.' }, { status: 401 });
+    return Response.json({ error: 'Run ghostbuild auth login.' }, { status: 401 });
   }
   const body = await readJsonRequest(
     request,

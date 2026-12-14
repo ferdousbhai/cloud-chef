@@ -765,7 +765,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       const cfRead = await this.command(cfBuiltCommand(), SHORT_TIMEOUT_MS).catch((error: Error) => {
         if (mode === 'cloudflare') {
           this.appendLog(job, failedCommandLog(error));
-          throw new StepFailure('config', 'CloudChef couldn’t read the built output for this project.');
+          throw new StepFailure('config', 'GhostBuild couldn’t read the built output for this project.');
         }
         return null;
       });
@@ -811,10 +811,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       });
       const sealed = await this.command(server.command, BUILD_TIMEOUT_MS).catch((error: Error) => {
         this.appendLog(job, failedCommandLog(error));
-        throw new StepFailure('build', `CloudChef couldn’t bundle ${plan.entry}.`);
+        throw new StepFailure('build', `GhostBuild couldn’t bundle ${plan.entry}.`);
       });
       if (sealed.stdout.trim() === 'missing-entry') {
-        throw new StepFailure('config', `Entry file "${plan.entry}" from cloudchef.json was not found.`);
+        throw new StepFailure('config', `Entry file "${plan.entry}" from ghostbuild.json was not found.`);
       }
       const hasMigrations = sealed.stdout.includes('migrations=yes');
       const settled: DeployablePlan = {
@@ -841,14 +841,14 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       SHORT_TIMEOUT_MS,
     ).catch((error: Error) => {
       this.appendLog(job, failedCommandLog(error));
-      throw new StepFailure('build', 'CloudChef couldn’t prepare the static files for publishing.');
+      throw new StepFailure('build', 'GhostBuild couldn’t prepare the static files for publishing.');
     });
     if (staticResult.stdout.trim() === 'no-output') {
       throw new StepFailure(
         'config',
         plan.outputDir
-          ? `Build output folder "${plan.outputDir}" was not found. Check "output" in cloudchef.json.`
-          : 'No built web output folder (dist, build, out, public, or _site) was found. Add cloudchef.json with "output" set to your build folder.',
+          ? `Build output folder "${plan.outputDir}" was not found. Check "output" in ghostbuild.json.`
+          : 'No built web output folder (dist, build, out, public, or _site) was found. Add ghostbuild.json with "output" set to your build folder.',
       );
     }
     this.appendLog(job, `[sealed static site: ${staticResult.stdout.trim()}]\n`);
@@ -1483,7 +1483,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         if (job.managedIsolation && !isProjectScopedResourceName(resourceName, gate.orgProjectId)) {
           return this.refuseCollaborator(
             job,
-            'Managed hosting isolation refused creating an unscoped resource. Declare resources through cloudchef.json or project-scoped names.',
+            'Managed hosting isolation refused creating an unscoped resource. Declare resources through ghostbuild.json or project-scoped names.',
           );
         }
         if (job.restricted) {

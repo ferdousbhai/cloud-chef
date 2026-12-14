@@ -15,10 +15,10 @@ const ChooseUsernamePrompt = lazy(() =>
 );
 
 /**
- * Where `cloudchef auth login` sends the person: approve the code and their local AI agent or CLI is ready immediately.
+ * Where `ghostbuild auth login` sends the person: approve the code and their local AI agent or CLI is ready immediately.
  */
 export const Route = createFileRoute('/login/device')({
-  head: () => createPrivatePageHead('Connect coding agent | GhostBuild', 'Authorize the cloudchef CLI.'),
+  head: () => createPrivatePageHead('Connect coding agent | GhostBuild', 'Authorize the ghostbuild CLI.'),
   component: DeviceLogin,
 });
 
