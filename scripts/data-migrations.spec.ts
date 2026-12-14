@@ -17,6 +17,7 @@ const controlPlaneTables = [
   'google_sign_in_states',
   'hosting_invites',
   'hosting_subscriptions',
+  'hosting_usage_snapshots',
   'mcp_oauth_clients',
   'mcp_oauth_codes',
   'move_requests',

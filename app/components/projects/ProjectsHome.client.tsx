@@ -112,10 +112,13 @@ export function ProjectsHome() {
         if (canceled) {
           return;
         }
-        if (confirmed.tier === 'starter' || confirmed.tier === 'pro') {
+        if (
+          (confirmed.tier === 'starter' || confirmed.tier === 'pro' || confirmed.tier === 'scale') &&
+          confirmed.limits.priceMonthlyUsd
+        ) {
           trackGoogleAdsPurchase({
             transactionId: sessionId,
-            value: confirmed.tier === 'pro' ? 20 : 5,
+            value: confirmed.limits.priceMonthlyUsd,
           });
         }
         await refreshSession();

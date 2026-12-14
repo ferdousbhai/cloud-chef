@@ -13,7 +13,7 @@ import {
   type BillingStatus,
   type OperatorInvite,
 } from '~/lib/billing-api';
-import type { PaidHostingPlan } from '~/lib/hosting-plans';
+import { formatUsageRequests, formatUsageStorage, type PaidHostingPlan } from '~/lib/hosting-plans';
 import { trackGoogleAdsPurchase } from '~/lib/google-ads';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -53,10 +53,13 @@ export function HostingPlanCard() {
             return;
           }
           setStatus(confirmed);
-          if (confirmed.tier === 'starter' || confirmed.tier === 'pro') {
+          if (
+            (confirmed.tier === 'starter' || confirmed.tier === 'pro' || confirmed.tier === 'scale') &&
+            confirmed.limits.priceMonthlyUsd
+          ) {
             trackGoogleAdsPurchase({
               transactionId: sessionId,
-              value: confirmed.tier === 'pro' ? 20 : 5,
+              value: confirmed.limits.priceMonthlyUsd,
             });
           }
           setBanner({
@@ -139,7 +142,12 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
   };
 
   const hasActivePaidSub = status.subscription?.status === 'active' || status.subscription?.status === 'trialing';
-  const showPlanOptions = status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited';
+  const showPlanOptions =
+    status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited' || status.tier === 'pro';
+  const measuredUsageSummary =
+    status.limits.canHost && status.usage.usageMeasuredAt
+      ? ` · ${formatUsageRequests(status.usage.requests30d ?? 0)} / ${formatUsageRequests(status.limits.includedRequestsPerMonth ?? 0)} reqs (30d) · ${formatUsageStorage(status.usage.storageBytes ?? 0)} / ${status.limits.includedStorageGb ?? 0} GB`
+      : '';
 
   return (
     <section className="showcase-card grid gap-4 p-5 text-sm">
@@ -174,7 +182,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
           </div>
           <p className="text-xs text-content-secondary">
             {status.limits.canHost
-              ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
+              ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${measuredUsageSummary}${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
               : status.stripeEnabled
                 ? 'Pick a plan to host your own projects. Browsing, commenting, and editing shared projects are free.'
                 : 'Personal hosting is currently invite-only. Browsing, commenting, and editing shared projects are free.'}
@@ -188,16 +196,16 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
       </div>
 
       {showPlanOptions ? (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-2.5 rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-4">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-sm font-semibold text-content-primary">Starter</span>
               <span className="font-mono text-xs text-content-secondary">$5/mo</span>
             </div>
             <ul className="grid gap-1 text-xs text-content-secondary">
-              <li>Up to 3 hosted projects</li>
-              <li>10 live publishes per day</li>
-              <li>Static &amp; lightweight apps on ghostbuild.dev</li>
+              <li>3 projects · 1M reqs/mo · 1 GB</li>
+              <li>10 deploys/day · 1 collaborator</li>
+              <li>Static &amp; lightweight HTTPS apps</li>
             </ul>
             {status.tier === 'none' ? (
               status.stripeEnabled ? (
@@ -224,11 +232,13 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
               <span className="font-mono text-xs text-content-secondary">$20/mo</span>
             </div>
             <ul className="grid gap-1 text-xs text-content-secondary">
-              <li>Up to 20 hosted projects</li>
-              <li>60 live publishes per day</li>
-              <li>Databases, file storage &amp; KV add-ons</li>
+              <li>20 projects · 10M reqs/mo · 5 GB</li>
+              <li>60 deploys/day · 5 collaborators</li>
+              <li>Databases, storage &amp; KV add-ons</li>
             </ul>
-            {status.stripeEnabled ? (
+            {status.tier === 'pro' ? (
+              <span className="text-xs font-medium text-content-success">Current plan</span>
+            ) : status.stripeEnabled ? (
               <Button
                 size="xs"
                 variant={status.tier === 'starter' ? 'primary' : 'neutral'}
@@ -236,7 +246,32 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
                 disabled={busyPlan !== null}
                 onClick={() => void (hasActivePaidSub ? openPortal() : checkout('pro'))}
               >
-                Upgrade to Pro
+                {status.tier === 'none' ? 'Choose Pro' : 'Upgrade to Pro'}
+              </Button>
+            ) : (
+              <span className="text-[11px] text-content-tertiary">Invite-only beta; checkout opening soon</span>
+            )}
+          </div>
+
+          <div className="grid gap-2.5 rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold text-content-primary">Scale</span>
+              <span className="font-mono text-xs text-content-secondary">$50/mo</span>
+            </div>
+            <ul className="grid gap-1 text-xs text-content-secondary">
+              <li>50 projects · 50M reqs/mo · 25 GB</li>
+              <li>150 deploys/day · 15 collaborators</li>
+              <li>DB, storage &amp; KV for high traffic</li>
+            </ul>
+            {status.stripeEnabled ? (
+              <Button
+                size="xs"
+                variant={status.tier === 'pro' ? 'primary' : 'neutral'}
+                loading={busyPlan === 'scale' || busyPlan === 'portal'}
+                disabled={busyPlan !== null}
+                onClick={() => void (hasActivePaidSub ? openPortal() : checkout('scale'))}
+              >
+                {status.tier === 'none' ? 'Choose Scale' : 'Upgrade to Scale'}
               </Button>
             ) : (
               <span className="text-[11px] text-content-tertiary">Invite-only beta; checkout opening soon</span>

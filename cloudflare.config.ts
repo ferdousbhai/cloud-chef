@@ -59,8 +59,10 @@ export default defineConfig({
       // runtime's Worker reaches CloudChef from the same Cloudflare egress address, so an IP key would be one
       // shared bucket. app/server.ts.
       RUNTIME_RATE_LIMITER: bindings.rateLimit({ namespace: '1005', simple: { limit: 600, period: 60 } }),
-      // Emailed sign-in links (app/server-handlers/email-auth.ts), sent through Cloudflare Email Service.
-      SIGN_IN_EMAIL: bindings.sendEmail({ allowedSenderAddresses: ['noreply@cloudchef.build'] }),
+      // Emailed notifications and invites, sent through Cloudflare Email Service.
+      SIGN_IN_EMAIL: bindings.sendEmail({
+        allowedSenderAddresses: ['noreply@ghostbuild.dev', 'noreply@cloudchef.build'],
+      }),
       // Visual project cover screenshots & custom cover images served from /media/covers/<projectId>/<file>.
       SHOWCASE_MEDIA: bindings.r2({ name: 'cloudchef-showcase-media' }),
       // Headless browser rendering for automatic 1280x800 WebP live-app cover screenshots on publish.

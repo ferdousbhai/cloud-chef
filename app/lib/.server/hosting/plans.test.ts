@@ -20,21 +20,24 @@ function seedUsers() {
       ('friend', 'Friend', 'Friend@Example.com', 'friend', 1, 1, 1),
       ('starter', 'Starter', 'starter@example.com', 'starter', 1, 1, 1),
       ('pro', 'Pro', 'pro@example.com', 'pro', 1, 1, 1),
+      ('scale', 'Scale', 'scale@example.com', 'scale', 1, 1, 1),
       ('stranger', 'Stranger', 'stranger@example.com', 'stranger', 1, 1, 1);
     INSERT INTO organizations (id, name, personal_user_id, created_at, updated_at) VALUES
       ('org-friend', 'Friend', 'friend', 1, 1),
       ('org-starter', 'Starter', 'starter', 1, 1),
-      ('org-pro', 'Pro', 'pro', 1, 1);
+      ('org-pro', 'Pro', 'pro', 1, 1),
+      ('org-scale', 'Scale', 'scale', 1, 1);
     INSERT INTO cloudflare_connections (id, org_id, account_id, account_name, status, connected_at, created_at, updated_at, connection_generation) VALUES
       ('conn-friend', 'org-friend', 'acct', 'Managed', 'active', 1, 1, 1, 1),
       ('conn-starter', 'org-starter', 'acct', 'Managed', 'active', 1, 1, 1, 1),
-      ('conn-pro', 'org-pro', 'acct', 'Managed', 'active', 1, 1, 1, 1);
+      ('conn-pro', 'org-pro', 'acct', 'Managed', 'active', 1, 1, 1, 1),
+      ('conn-scale', 'org-scale', 'acct', 'Managed', 'active', 1, 1, 1, 1);
   `);
   return { database, db };
 }
 
 describe('hosting plans, invite allowlist, and quotas', () => {
-  it('resolves tier priority as operator > pro > invited > starter > none', async () => {
+  it('resolves tier priority as operator > scale > pro > invited > starter > none', async () => {
     const { db } = seedUsers();
     const env = { OPERATOR_USER_IDS: 'op' };
 
@@ -57,8 +60,29 @@ describe('hosting plans, invite allowlist, and quotas', () => {
       currentPeriodEnd: null,
       cancelAtPeriodEnd: false,
     });
+    await upsertHostingSubscription(db, {
+      userId: 'scale',
+      stripeCustomerId: 'cus_scale',
+      stripeSubscriptionId: 'sub_scale',
+      plan: 'scale',
+      status: 'active',
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+    });
 
     expect((await resolveUserHostingPlan(db, env, 'op')).tier).toBe('operator');
+    const scalePlan = await resolveUserHostingPlan(db, env, 'scale');
+    expect(scalePlan.tier).toBe('scale');
+    expect(scalePlan.limits).toMatchObject({
+      priceMonthlyUsd: 50,
+      maxProjects: 50,
+      maxDeploysPerDay: 150,
+      maxDeploysPerMonth: 1500,
+      maxCollaboratorsPerProject: 15,
+      includedRequestsPerMonth: 50_000_000,
+      includedStorageGb: 25,
+      allowAddons: true,
+    });
     expect((await resolveUserHostingPlan(db, env, 'pro')).tier).toBe('pro');
     expect((await resolveUserHostingPlan(db, env, 'friend')).tier).toBe('invited');
     expect((await resolveUserHostingPlan(db, env, 'starter')).tier).toBe('starter');

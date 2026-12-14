@@ -109,6 +109,7 @@ const migrationPolicies = [
       '0089_visual_showcase.sql': '3ebf2e1b682c20b1f2d842930780499192a5451294a7f4f4f413c91cd7c926c0',
       '0090_hosting_plans_and_billing.sql': 'a4536940cd0ae83d3d88087c230913b9c946f6276f7ebbd52253f8effe901370',
       '0091_mcp_oauth.sql': 'f4226a8b5763829e458159e9724e61c69129f05c640c1e9fc9e82ebfef8005f3',
+      '0092_scale_tier_and_usage_monitor.sql': 'e3024e5ff5524fbf72b6b2490fd354f713902c10153631463e7c348aa7e4d309',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this
@@ -199,6 +200,9 @@ const migrationPolicies = [
       '0086_drop_legacy_workspace_tables.sql',
       // Social showcase tables retired in the pivot to code-first projects (likes, follows, screenshot media).
       '0087_code_first_projects.sql',
+      // Widens hosting_subscriptions.plan CHECK to include 'scale' ($50/mo): SQLite cannot alter a CHECK in place, so
+      // the table is rebuilt with every row copied in order; nothing references it.
+      '0092_scale_tier_and_usage_monitor.sql',
     ],
   },
 ];

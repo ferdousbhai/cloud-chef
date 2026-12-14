@@ -12,6 +12,7 @@ export type StripeConfig = {
   webhookSecret: string | null;
   starterPriceId: string | null;
   proPriceId: string | null;
+  scalePriceId: string | null;
 };
 
 const stripeEnvSchema = z.looseObject({
@@ -19,6 +20,7 @@ const stripeEnvSchema = z.looseObject({
   STRIPE_WEBHOOK_SECRET: z.catch(z.optional(z.string()), undefined),
   STRIPE_STARTER_PRICE_ID: z.catch(z.optional(z.string()), undefined),
   STRIPE_PRO_PRICE_ID: z.catch(z.optional(z.string()), undefined),
+  STRIPE_SCALE_PRICE_ID: z.catch(z.optional(z.string()), undefined),
 });
 
 function trimOrNull(value: string | undefined): string | null {
@@ -30,28 +32,43 @@ function trimOrNull(value: string | undefined): string | null {
 export function readStripeConfig(env: Partial<Env>): StripeConfig {
   const parsed = stripeEnvSchema.safeParse(env);
   if (!parsed.success) {
-    return { configured: false, secretKey: null, webhookSecret: null, starterPriceId: null, proPriceId: null };
+    return {
+      configured: false,
+      secretKey: null,
+      webhookSecret: null,
+      starterPriceId: null,
+      proPriceId: null,
+      scalePriceId: null,
+    };
   }
   const secretKey = trimOrNull(parsed.data.STRIPE_SECRET_KEY);
   const webhookSecret = trimOrNull(parsed.data.STRIPE_WEBHOOK_SECRET);
   const starterPriceId = trimOrNull(parsed.data.STRIPE_STARTER_PRICE_ID);
   const proPriceId = trimOrNull(parsed.data.STRIPE_PRO_PRICE_ID);
+  const scalePriceId = trimOrNull(parsed.data.STRIPE_SCALE_PRICE_ID);
   return {
     configured: Boolean(secretKey && starterPriceId && proPriceId),
     secretKey,
     webhookSecret,
     starterPriceId,
     proPriceId,
+    scalePriceId,
   };
 }
 
 function priceIdForPlan(config: StripeConfig, plan: PaidHostingPlan): string | null {
+  if (plan === 'scale') {
+    return config.scalePriceId;
+  }
   return plan === 'pro' ? config.proPriceId : config.starterPriceId;
 }
 
 export function planForStripePriceId(config: StripeConfig, priceId: string | null | undefined): PaidHostingPlan | null {
   if (!priceId) {
     return null;
+  }
+  if (config.scalePriceId && priceId === config.scalePriceId) {
+    return 'scale';
   }
   if (config.proPriceId && priceId === config.proPriceId) {
     return 'pro';
@@ -131,7 +148,7 @@ async function postStripeSessionUrl(secretKey: string, path: string, params: URL
   return sessionUrlSchema.parse(payload).url;
 }
 
-/** Creates a Stripe Checkout subscription session for Starter ($5/mo) or Pro ($20/mo). */
+/** Creates a Stripe Checkout subscription session for Starter ($5/mo), Pro ($20/mo), or Scale ($50/mo). */
 export async function createStripeCheckoutSession(args: {
   config: StripeConfig;
   userId: string;
@@ -142,12 +159,24 @@ export async function createStripeCheckoutSession(args: {
   cancelUrl: string;
 }): Promise<string> {
   const priceId = priceIdForPlan(args.config, args.plan);
-  if (!args.config.secretKey || !priceId) {
+  if (!args.config.secretKey || (!priceId && args.plan !== 'scale')) {
     throw new Error('Stripe billing is not configured yet.');
   }
   const params = new URLSearchParams();
   params.set('mode', 'subscription');
-  params.set('line_items[0][price]', priceId);
+  if (priceId) {
+    params.set('line_items[0][price]', priceId);
+  } else {
+    // Inline recurring $50/mo price works immediately even before STRIPE_SCALE_PRICE_ID is configured.
+    params.set('line_items[0][price_data][currency]', 'usd');
+    params.set('line_items[0][price_data][unit_amount]', '5000');
+    params.set('line_items[0][price_data][recurring][interval]', 'month');
+    params.set('line_items[0][price_data][product_data][name]', 'GhostBuild Scale');
+    params.set(
+      'line_items[0][price_data][product_data][description]',
+      '50 projects, 50M requests/mo, 25 GB storage, 15 collaborators per project',
+    );
+  }
   params.set('line_items[0][quantity]', '1');
   params.set('client_reference_id', args.userId);
   params.set('success_url', args.successUrl);

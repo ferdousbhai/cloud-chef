@@ -3,28 +3,36 @@ import { getJson, postJson } from '~/lib/json-request';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
 
 const limitsSchema = z.object({
-  tier: z.enum(['none', 'invited', 'starter', 'pro', 'operator']),
+  tier: z.enum(['none', 'invited', 'starter', 'pro', 'scale', 'operator']),
   label: z.string(),
   priceMonthlyUsd: z.nullable(z.number()),
   maxProjects: z.number(),
   maxDeploysPerDay: z.number(),
+  maxDeploysPerMonth: z.optional(z.number()),
+  maxCollaboratorsPerProject: z.optional(z.number()),
+  includedRequestsPerMonth: z.optional(z.number()),
+  includedStorageGb: z.optional(z.number()),
   allowAddons: z.boolean(),
   canHost: z.boolean(),
 });
 
 const billingStatusSchema = z.object({
-  tier: z.enum(['none', 'invited', 'starter', 'pro', 'operator']),
+  tier: z.enum(['none', 'invited', 'starter', 'pro', 'scale', 'operator']),
   limits: limitsSchema,
   usage: z.object({
     projectCount: z.number(),
     deploysToday: z.number(),
+    deploysThisMonth: z.optional(z.number()),
+    requests30d: z.optional(z.number()),
+    storageBytes: z.optional(z.number()),
+    usageMeasuredAt: z.optional(z.nullable(z.number())),
   }),
   invited: z.boolean(),
   isOperator: z.boolean(),
   stripeEnabled: z.boolean(),
   subscription: z.nullable(
     z.object({
-      plan: z.enum(['starter', 'pro']),
+      plan: z.enum(['starter', 'pro', 'scale']),
       status: z.enum(['active', 'trialing', 'past_due', 'canceled', 'incomplete']),
       currentPeriodEnd: z.nullable(z.number()),
       cancelAtPeriodEnd: z.boolean(),

@@ -385,4 +385,66 @@ describe('billing & operator invites server handlers', () => {
     expect(invitesSchema.parse(await removeRes.json()).invites).toEqual([]);
     expect((await resolveUserHostingPlan(db, env, alice.id)).tier).toBe('none');
   });
+
+  it('supports Scale ($50/mo) checkout via inline price_data when STRIPE_SCALE_PRICE_ID is unset and confirms to scale', async () => {
+    const { db, env, alice, aliceCookie } = await setupWorld();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const stripeBodies: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === 'https://api.stripe.com/v1/checkout/sessions' && init?.method === 'POST') {
+          stripeBodies.push(String(init.body ?? ''));
+          return Response.json({ id: 'cs_scale_123', url: 'https://checkout.stripe.com/c/pay/cs_scale_123' });
+        }
+        if (url.startsWith('https://api.stripe.com/v1/checkout/sessions/cs_scale_123')) {
+          return Response.json({
+            id: 'cs_scale_123',
+            status: 'complete',
+            payment_status: 'paid',
+            customer: 'cus_alice_scale',
+            client_reference_id: alice.id,
+            metadata: { userId: alice.id, plan: 'scale' },
+            subscription: {
+              id: 'sub_alice_scale',
+              status: 'active',
+              cancel_at_period_end: false,
+              current_period_end: nowSec + 2_592_000,
+              items: { data: [{ price: { id: 'price_inline_generated' } }] },
+            },
+          });
+        }
+        return Response.json({ error: { message: 'unexpected stripe url' } }, { status: 404 });
+      }),
+    );
+
+    const checkoutRes = await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'scale' }),
+      }),
+    });
+    expect(checkoutRes.status).toBe(200);
+    expect(stripeBodies[0]).toContain('unit_amount%5D=5000');
+    expect(stripeBodies[0]).toContain('metadata%5Bplan%5D=scale');
+
+    const confirmRes = await billingConfirmAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ sessionId: 'cs_scale_123' }),
+      }),
+    });
+    expect(confirmRes.status).toBe(200);
+    const resolved = await resolveUserHostingPlan(db, env, alice.id);
+    expect(resolved.tier).toBe('scale');
+    expect(resolved.limits.includedRequestsPerMonth).toBe(50_000_000);
+    expect(resolved.limits.includedStorageGb).toBe(25);
+    expect(resolved.limits.maxCollaboratorsPerProject).toBe(15);
+  });
 });

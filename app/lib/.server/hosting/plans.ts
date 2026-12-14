@@ -16,6 +16,9 @@ type UserHostingUsage = {
   projectCount: number;
   deploysToday: number;
   deploysThisMonth: number;
+  requests30d: number;
+  storageBytes: number;
+  usageMeasuredAt: number | null;
 };
 
 type UserHostingSubscription = {
@@ -71,10 +74,11 @@ type SubscriptionRow = {
   cancel_at_period_end: number;
 };
 type CountRow = { count: number };
+type UsageSnapshotRow = { requests_30d: number; storage_bytes: number; measured_at: number };
 
 /**
  * Resolves a signed-in user's effective hosting tier, quota limits, live usage, and Stripe subscription state.
- * Priority: `operator` > active `pro` > `invited` (free friend) > active `starter` > `none`.
+ * Priority: `operator` > active `scale` > active `pro` > `invited` (free friend) > active `starter` > `none`.
  */
 export async function resolveUserHostingPlan(
   db: D1Database,
@@ -88,7 +92,7 @@ export async function resolveUserHostingPlan(
   const sinceDay = now - DAY_MS;
   const sinceMonth = now - MONTH_MS;
 
-  const [inviteRow, subRow, projectsRow, deploysDayRow, deploysMonthRow] = await Promise.all([
+  const [inviteRow, subRow, projectsRow, deploysDayRow, deploysMonthRow, usageRow] = await Promise.all([
     normalizedEmail
       ? db
           .prepare('SELECT 1 AS hit FROM hosting_invites WHERE email = ?1')
@@ -129,6 +133,11 @@ export async function resolveUserHostingPlan(
       .bind(userId, sinceMonth)
       .first<CountRow>()
       .catch(() => ({ count: 0 })),
+    db
+      .prepare('SELECT requests_30d, storage_bytes, measured_at FROM hosting_usage_snapshots WHERE user_id = ?1')
+      .bind(userId)
+      .first<UsageSnapshotRow>()
+      .catch(() => null),
   ]);
 
   const invited = inviteRow !== null;
@@ -148,6 +157,8 @@ export async function resolveUserHostingPlan(
   let tier: HostingPlanTier = 'none';
   if (operator) {
     tier = 'operator';
+  } else if (activePaidPlan === 'scale') {
+    tier = 'scale';
   } else if (activePaidPlan === 'pro') {
     tier = 'pro';
   } else if (invited) {
@@ -163,6 +174,9 @@ export async function resolveUserHostingPlan(
       projectCount: projectsRow?.count ?? 0,
       deploysToday: deploysDayRow?.count ?? 0,
       deploysThisMonth: deploysMonthRow?.count ?? 0,
+      requests30d: usageRow?.requests_30d ?? 0,
+      storageBytes: usageRow?.storage_bytes ?? 0,
+      usageMeasuredAt: usageRow?.measured_at ?? null,
     },
     invited,
     isOperator: operator,

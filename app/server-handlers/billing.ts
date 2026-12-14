@@ -53,9 +53,9 @@ export function billingStatusAction({ request, env }: { request: Request; env: E
   });
 }
 
-const checkoutSchema = z.strictObject({ plan: z.enum(['starter', 'pro']) });
+const checkoutSchema = z.strictObject({ plan: z.enum(['starter', 'pro', 'scale']) });
 
-/** `POST /api/billing/checkout`: starts a Stripe Checkout subscription for Starter ($5/mo) or Pro ($20/mo), or opens Billing Portal if already subscribed. */
+/** `POST /api/billing/checkout`: starts a Stripe Checkout subscription for Starter ($5/mo), Pro ($20/mo), or Scale ($50/mo), or opens Billing Portal if already subscribed. */
 export function billingCheckoutAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   return signedIn(request, env, async ({ session }) => {
     if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
@@ -64,7 +64,7 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
         { status: 429, headers: NO_STORE },
       );
     }
-    const body = await readJsonRequest(request, checkoutSchema, 'Choose Starter or Pro.');
+    const body = await readJsonRequest(request, checkoutSchema, 'Choose Starter, Pro, or Scale.');
     if ('response' in body) {
       return body.response;
     }
@@ -247,7 +247,7 @@ function normalizeStripeStatus(raw: string | null | undefined): SubscriptionStat
 }
 
 function parsePaidPlan(raw: string | null | undefined): PaidHostingPlan | null {
-  return raw === 'pro' ? 'pro' : raw === 'starter' ? 'starter' : null;
+  return raw === 'scale' ? 'scale' : raw === 'pro' ? 'pro' : raw === 'starter' ? 'starter' : null;
 }
 
 /** `POST /api/billing/webhook`: receives Stripe subscription events signed with `STRIPE_WEBHOOK_SECRET`. */

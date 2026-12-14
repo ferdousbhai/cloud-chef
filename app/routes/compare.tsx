@@ -12,7 +12,7 @@ const ROWS = [
   {
     topic: 'Pricing',
     bundled: 'Typically $20-$200+/mo covering AI credits + hosting',
-    ghostbuild: '$5/mo Starter or $20/mo Pro for hosting only; no AI markup',
+    ghostbuild: '$5/mo Starter, $20/mo Pro, or $50/mo Scale for hosting only; no AI markup',
   },
   {
     topic: 'Code & editor',

@@ -18,10 +18,11 @@ const PLANS = [
     tagline: 'For personal sites, tools, and static or lightweight apps.',
     specs: [
       { label: 'Projects', value: '3' },
+      { label: 'Requests / mo', value: '1M' },
+      { label: 'Storage', value: '1 GB' },
       { label: 'Deploys / day', value: '10' },
-      { label: 'Apps', value: 'HTML, Vite, React, Astro, Vue, Svelte' },
-      { label: 'Hosting', value: 'HTTPS on *.ghostbuild.dev + auto covers' },
-      { label: 'Git', value: 'Branches, previews, 1-click remix' },
+      { label: 'Collaborators', value: '1 / project' },
+      { label: 'Apps', value: 'Static & lightweight HTTPS' },
     ],
   },
   {
@@ -33,18 +34,38 @@ const PLANS = [
     tagline: 'For full-stack apps with databases, storage, and KV.',
     specs: [
       { label: 'Projects', value: '20' },
+      { label: 'Requests / mo', value: '10M' },
+      { label: 'Storage', value: '5 GB' },
       { label: 'Deploys / day', value: '60' },
-      { label: 'Add-ons', value: 'Per-project database, storage, and KV' },
-      { label: 'Server', value: 'JS/TS via ghostbuild.json + SQL migrations' },
-      { label: 'Runtime', value: 'Isolated secrets + live error logs' },
+      { label: 'Collaborators', value: '5 / project' },
+      { label: 'Add-ons', value: 'DB, storage, KV, ghostbuild.json' },
+    ],
+  },
+  {
+    id: 'scale' as const,
+    name: 'Scale',
+    price: '$50',
+    cadence: '/ month',
+    tagline: 'For high-traffic apps and larger teams.',
+    specs: [
+      { label: 'Projects', value: '50' },
+      { label: 'Requests / mo', value: '50M' },
+      { label: 'Storage', value: '25 GB' },
+      { label: 'Deploys / day', value: '150' },
+      { label: 'Collaborators', value: '15 / project' },
+      { label: 'Add-ons', value: 'DB, storage, KV, higher limits' },
     ],
   },
 ] as const;
 
 const FAQ = [
   {
-    q: 'Why is it $5-$20/mo with no AI credits?',
+    q: 'Why is it $5-$50/mo with no AI credits?',
     a: 'GhostBuild has no built-in AI and no token markup. You use the Claude, Codex, or Gemini subscription you already pay for; GhostBuild stores your code and hosts it live.',
+  },
+  {
+    q: 'What happens if my app gets a traffic spike?',
+    a: 'We check usage daily and email you at 80% of your plan allowance so you can upgrade to Pro or Scale. There are no surprise overage bills; if you outgrow Scale, email support@ghostbuild.dev for custom hosting.',
   },
   {
     q: 'Do I keep my code if I cancel?',
@@ -69,7 +90,7 @@ function requestedCheckoutPlan(): PaidHostingPlan | null {
     return null;
   }
   const param = new URLSearchParams(window.location.search).get('checkout');
-  return param === 'starter' || param === 'pro' ? param : null;
+  return param === 'starter' || param === 'pro' || param === 'scale' ? param : null;
 }
 
 function checkoutCanceledOnLoad(): boolean {
@@ -155,7 +176,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
 
   return (
     <ShowcaseShell>
-      <main className="mx-auto grid w-full max-w-4xl gap-12 px-4 py-10 sm:px-6 sm:py-16">
+      <main className="mx-auto grid w-full max-w-5xl gap-12 px-4 py-10 sm:px-6 sm:py-16">
         <header className="grid max-w-2xl gap-3">
           <h1 className="font-display text-3xl font-medium tracking-[-0.035em] text-content-primary sm:text-5xl">
             Simple hosting, no AI markup.
@@ -182,11 +203,9 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
               </button>
             </div>
           ) : null}
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid gap-5 md:grid-cols-3">
             {PLANS.map((plan) => {
-              const isCurrent =
-                (plan.id === 'starter' && billing?.tier === 'starter') ||
-                (plan.id === 'pro' && billing?.tier === 'pro');
+              const isCurrent = billing?.tier === plan.id;
               const highlighted = 'highlighted' in plan && plan.highlighted;
 
               return (
@@ -255,7 +274,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                         disabled={busyPlan !== null}
                         onClick={() => void startSignIn(plan.id, `/pricing?checkout=${plan.id}`)}
                       >
-                        {plan.id === 'pro' ? 'Get Pro' : 'Get Starter'}
+                        {`Get ${plan.name}`}
                       </Button>
                     ) : (
                       <Button
@@ -267,12 +286,10 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                         onClick={() => void startPaid(plan.id)}
                       >
                         {hasActivePaidSub
-                          ? plan.id === 'pro'
-                            ? 'Upgrade to Pro'
-                            : 'Switch plan'
-                          : plan.id === 'pro'
-                            ? 'Choose Pro'
-                            : 'Choose Starter'}
+                          ? plan.id === 'starter'
+                            ? 'Switch plan'
+                            : `Upgrade to ${plan.name}`
+                          : `Choose ${plan.name}`}
                       </Button>
                     )}
                   </div>

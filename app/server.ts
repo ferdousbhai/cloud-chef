@@ -181,6 +181,7 @@ import * as showcase from './server-handlers/showcase';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
 import { sweepAccountRuntimesBestEffort } from './lib/.server/cloudflare/account-runtime-sweep';
+import { sweepManagedHostingUsageBestEffort } from './lib/.server/hosting/usage-monitor';
 import {
   backfillMissingCoversBestEffort,
   isCoverMediaPath,
@@ -482,6 +483,7 @@ export default {
       Promise.all([
         pruneCloudflareAuthDataBestEffort(env.DB),
         sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
+        sweepManagedHostingUsageBestEffort(env, controller.scheduledTime),
         retireEmptySpacesBestEffort(env),
         backfillMissingCoversBestEffort(env),
       ]),
