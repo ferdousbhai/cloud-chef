@@ -1,11 +1,11 @@
 {
   "name": "GhostBuild",
   "short_name": "GhostBuild",
-  "description": "Your space for code & live apps.",
+  "description": "Use your own AI. Ship live.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1a1b26",
-  "theme_color": "#1a1b26",
+  "background_color": "#090a0d",
+  "theme_color": "#090a0d",
   "icons": [
     {
       "src": "/ghostbuild-logo.svg?v=1",

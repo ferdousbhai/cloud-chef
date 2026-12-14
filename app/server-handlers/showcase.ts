@@ -403,7 +403,7 @@ export const reportAction: Handler = ({ request, env }) =>
       body.data.postId ??
       (body.data.projectId ? await ensureProjectThreadAnchor(env.DB, body.data.projectId, session?.user.id) : null);
     if (!postId) {
-      return json({ error: 'That project isn’t on CloudChef any more.' }, 404);
+      return json({ error: 'That project isn’t on GhostBuild any more.' }, 404);
     }
     await fileReport(env.DB, {
       postId,
@@ -483,7 +483,7 @@ export const makeWaitingCopyAction: Handler = ({ request, env }) =>
       return body.response;
     }
     if (!session.context) {
-      return json({ error: 'CloudChef hosting is warming up. Try again in a moment.' }, 503);
+      return json({ error: 'GhostBuild hosting is warming up. Try again in a moment.' }, 503);
     }
     const waiting = (await listPendingCopies(env.DB, session.user.id)).find(
       (copy) => copy.projectId === body.data.projectId,
@@ -540,7 +540,7 @@ function operatorOnly(
     }
     const session = await getAuthSession(env, request);
     if (!session || !isOperator(env, session.user.id)) {
-      return json({ error: 'This page is for CloudChef’s operators.' }, 403);
+      return json({ error: 'This page is for GhostBuild’s operators.' }, 403);
     }
     return handler(session);
   });
@@ -565,13 +565,13 @@ export const decideReportAction: Handler = ({ request, env }) =>
     if (removedPostAuthor && env.SIGN_IN_EMAIL) {
       const support = new URL('/support', publicOrigin(request)).toString();
       const text =
-        `Hi ${removedPostAuthor.name},\n\n${removedPostAuthor.title} was taken off your public CloudChef profile because it was ` +
+        `Hi ${removedPostAuthor.name},\n\n${removedPostAuthor.title} was taken off your public GhostBuild profile because it was ` +
         `reported as ${removedPostAuthor.reason}. The project itself is unchanged.\n\n` +
-        `If you think that's wrong, tell us at ${support}.\n\nCloudChef`;
+        `If you think that's wrong, tell us at ${support}.\n\nGhostBuild`;
       await env.SIGN_IN_EMAIL.send({
         from: SENDER,
         to: removedPostAuthor.email,
-        subject: `${removedPostAuthor.title} was taken off your CloudChef profile`,
+        subject: `${removedPostAuthor.title} was taken off your GhostBuild profile`,
         text,
         html: text
           .split('\n\n')

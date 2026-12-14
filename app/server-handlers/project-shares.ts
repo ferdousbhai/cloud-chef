@@ -327,10 +327,10 @@ export async function sendSharedEmail(
   const project = nameForEmail(details.project.name, 'a project');
   const can =
     details.role === 'edit'
-      ? 'You can edit it with Gemini and publish your changes live.'
+      ? 'You can edit it with your AI agent and ship changes live.'
       : 'You can inspect it, see its history, and download it.';
   const text = [
-    `${sharer} shared ${project} with you on CloudChef.`,
+    `${sharer} shared ${project} with you on GhostBuild.`,
     can,
     '',
     `Open it: ${details.link.toString()}`,

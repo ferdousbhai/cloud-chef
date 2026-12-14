@@ -124,7 +124,7 @@ function formatError(error: Error | null, fallback: string): Response {
   }
   if (error instanceof CloudflareAuthorizationEndedError) {
     return Response.json(
-      { error: 'CloudChef hosting credentials need to be refreshed. Try again shortly.' },
+      { error: 'GhostBuild hosting credentials need to be refreshed. Try again shortly.' },
       { status: 503, headers: NO_STORE },
     );
   }
@@ -468,7 +468,7 @@ async function addDomainFor(
       return Response.json(
         {
           error:
-            'Custom domain verification for managed projects is coming soon. Your project already has its own live CloudChef URL.',
+            'Custom domain verification for managed projects is coming soon. Your project already has its own live GhostBuild URL.',
         },
         { status: 403, headers: NO_STORE },
       );

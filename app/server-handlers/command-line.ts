@@ -180,7 +180,7 @@ export async function commandLineGitAction({ request, env }: { request: Request;
 export async function commandLineProjectsAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Use a command-line token from CloudChef Settings.' }, { status: 401 });
+    return Response.json({ error: 'Use a command-line token from GhostBuild Settings.' }, { status: 401 });
   }
   const origin = publicOrigin(request);
   const contexts = await listWorkspaceContexts(env.DB, userId);
@@ -241,7 +241,7 @@ export async function commandLineProjectsAction({ request, env }: { request: Req
 export async function commandLineLogAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const userId = await tokenUser(request, env);
   if (!userId) {
-    return Response.json({ error: 'Use a command-line token from CloudChef Settings.' }, { status: 401 });
+    return Response.json({ error: 'Use a command-line token from GhostBuild Settings.' }, { status: 401 });
   }
   const url = new URL(request.url);
   const projectId = url.searchParams.get('project') ?? '';

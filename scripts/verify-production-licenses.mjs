@@ -10,7 +10,7 @@ const policyPath = resolve(rootDir, 'scripts/production-license-policy.json');
 const lockfilePath = resolve(rootDir, 'pnpm-lock.yaml');
 const noticeArtifactPath = resolve(rootDir, 'public/THIRD_PARTY_LICENSES.txt');
 const nodeModulesPath = resolve(rootDir, 'node_modules');
-const NOTICE_ARTIFACT_TITLE = 'CloudChef Third-Party Production Dependency Licenses';
+const NOTICE_ARTIFACT_TITLE = 'GhostBuild Third-Party Production Dependency Licenses';
 
 function sha256(value) {
   return createHash('sha256').update(value).digest('hex');

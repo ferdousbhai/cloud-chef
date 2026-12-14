@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a focused improvement to CloudChef
+description: Propose a focused improvement to GhostBuild
 title: '[Feature]: '
 labels:
   - enhancement
@@ -15,7 +15,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Describe the desired behavior and why it fits the Cloudflare and TanStack architecture.
+      description: Describe the desired behavior.
     validations:
       required: true
   - type: textarea
@@ -29,6 +29,4 @@ body:
       label: Checks
       options:
         - label: I searched existing issues for this request.
-          required: true
-        - label: This request stays within CloudChef's Cloudflare and TanStack product scope.
           required: true

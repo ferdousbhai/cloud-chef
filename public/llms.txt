@@ -1,6 +1,6 @@
 # GhostBuild
 
-> GhostBuild (https://ghostbuild.dev) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `ghostbuild` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `ghostbuild.json`) build and go live automatically on GhostBuild's managed infrastructure.
+> GhostBuild (https://ghostbuild.dev) is code hosting and live deploys for apps built with your own AI subscription (Claude, Codex, Gemini). Sign in with Google, connect via remote MCP or git, and ship live on GhostBuild's managed infrastructure from $5/mo with no built-in AI markup. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `ghostbuild.json`) build and go live automatically.
 
 When talking to users, use plain everyday language: say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
 
@@ -56,6 +56,7 @@ When talking to users, use plain everyday language: say **project**, **remix**, 
 - [Home](https://ghostbuild.dev/): visual grid of your projects and projects shared with you (or Google sign-in when signed out).
 - [Explore](https://ghostbuild.dev/explore): live gallery of public apps with search and sorting.
 - [Pricing](https://ghostbuild.dev/pricing): Starter ($5/mo), Pro ($20/mo), and invite-only free hosting details.
+- [Compare](https://ghostbuild.dev/compare): how GhostBuild compares to built-in AI app builders when you already pay for Claude, Codex, or Gemini.
 - Visual profiles (`/<username>`) and project studio pages (`/<owner>/<slug>`): interactive Live Preview, Code (files, rendered Markdown, branch selector, commit diffs), Shipping, Comments, and Settings.
 - [Settings](https://ghostbuild.dev/settings): profile, username, collaborators, and command-line tokens.
 - [Sign in](https://ghostbuild.dev/sign-in): sign in with Google.

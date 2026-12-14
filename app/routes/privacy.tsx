@@ -16,7 +16,7 @@ function PrivacyPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.privacy}
-      summary="GhostBuild is operated by SummonGhost, Inc. You sign in with Google, build locally with your AI coding agents, and store and host your projects on GhostBuild’s managed infrastructure."
+      summary="GhostBuild is operated by SummonGhost, Inc. Sign in with Google, build with your own AI coding agent, and store and host your projects on GhostBuild’s managed infrastructure."
     >
       <TrustSection title="Operator">
         <TrustPairs

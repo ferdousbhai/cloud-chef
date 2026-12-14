@@ -33,7 +33,7 @@ type DeletionPhase = 'idle' | 'confirming' | 'deleting' | 'reauthenticate' | 'de
 type ExportPhase = 'idle' | 'downloading' | 'reauthenticate' | 'downloaded';
 
 /** The file the account export is saved as. */
-const ACCOUNT_EXPORT_FILENAME = 'cloudchef-account-export.json';
+const ACCOUNT_EXPORT_FILENAME = 'ghostbuild-account-export.json';
 
 export function AccountDataCard() {
   const { data: session } = authClient.useSession();

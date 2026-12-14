@@ -72,12 +72,28 @@ function requestedCheckoutPlan(): PaidHostingPlan | null {
   return param === 'starter' || param === 'pro' ? param : null;
 }
 
+function checkoutCanceledOnLoad(): boolean {
+  return 'window' in globalThis && new URLSearchParams(window.location.search).get('billing') === 'canceled';
+}
+
 export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: boolean }) {
   const { data: session } = authClient.useSession();
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [busyPlan, setBusyPlan] = useState<PaidHostingPlan | 'portal' | 'sign-in' | null>(null);
   const [pendingCheckout, setPendingCheckout] = useState<PaidHostingPlan | null>(requestedCheckoutPlan);
+  const [checkoutCanceled, setCheckoutCanceled] = useState(checkoutCanceledOnLoad);
   const autoCheckoutStarted = useRef(false);
+
+  useEffect(() => {
+    if (!checkoutCanceled) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('billing')) {
+      url.searchParams.delete('billing');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [checkoutCanceled]);
 
   useEffect(() => {
     if (!session) {
@@ -151,6 +167,21 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
         </header>
 
         <section aria-label="Hosting plans" className="grid gap-5">
+          {checkoutCanceled ? (
+            <div
+              role="status"
+              className="showcase-card flex items-center justify-between gap-3 px-4 py-3 text-xs text-content-secondary"
+            >
+              <span>Checkout canceled. Your plan did not change.</span>
+              <button
+                type="button"
+                className="font-medium text-content-primary hover:underline"
+                onClick={() => setCheckoutCanceled(false)}
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
           <div className="grid gap-5 md:grid-cols-2">
             {PLANS.map((plan) => {
               const isCurrent =

@@ -87,7 +87,7 @@ export async function requireProjectScope(
     ? await findCloudflareConnectionForOrganization(db, orgId)
     : await findCloudflareConnectionForPerson(db, userId);
   if (connection?.status !== 'active') {
-    throw new OrganizationError('CloudChef hosting is warming up for this space. Try again in a moment.', 409);
+    throw new OrganizationError('GhostBuild hosting is warming up for this space. Try again in a moment.', 409);
   }
   if (!orgId) {
     await requireAdmin(db, connection.orgId, userId);

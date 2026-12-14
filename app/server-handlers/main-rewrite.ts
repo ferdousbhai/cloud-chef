@@ -144,7 +144,7 @@ export async function runtimeMainRewriteAction(args: { request: Request; env: En
   }
   const { project } = managed;
   if (!project.repo) {
-    return json({ error: 'This project has no code in CloudChef yet.' }, 409);
+    return json({ error: 'This project has no code in GhostBuild yet.' }, 409);
   }
   return json({ repo: project.repo }, 200);
 }

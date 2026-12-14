@@ -77,7 +77,7 @@ function accountUnreadable(error: CloudflareAccountApiError): Response {
 
 function backendCredentialsUnavailable(): Response {
   return Response.json(
-    { error: 'CloudChef hosting credentials need to be refreshed. Try again shortly.' },
+    { error: 'GhostBuild hosting credentials need to be refreshed. Try again shortly.' },
     { status: 503, headers: NO_STORE },
   );
 }

@@ -19,8 +19,10 @@ import {
 import { Button, buttonClassNames } from '@ui/Button';
 import { ConfirmationDialog } from '@ui/ConfirmationDialog';
 import { Menu, MenuItem } from '@ui/Menu';
-import { authClient } from '~/lib/auth-client';
+import { authClient, refreshSession } from '~/lib/auth-client';
 import { switchAccount } from '~/lib/account-actions.client';
+import { confirmBillingCheckout, loadBillingStatus, type BillingStatus } from '~/lib/billing-api';
+import { trackGoogleAdsPurchase } from '~/lib/google-ads';
 import {
   deleteProject,
   loadDeletionPreview,
@@ -48,7 +50,6 @@ import { ImportFromGitHubDialog } from './ImportFromGitHubDialog.client';
 import { deployInProgress, ProjectCard, ProjectCardSkeletons, type CardDeploy } from './ProjectCard';
 import { archiveName, ProjectHistoryDialog } from './ProjectHistoryDialog.client';
 import { HostingPlanPanel } from '~/components/settings/HostingPlanCard.client';
-import { loadBillingStatus, type BillingStatus } from '~/lib/billing-api';
 import { loadSharedWithMe, type SharedWithMe } from '~/lib/cloudflare/project-sharing.client';
 import { ShareProjectDialog } from './ShareProjectDialog.client';
 import { ShipAppDialog } from './ShipAppDialog.client';
@@ -66,6 +67,17 @@ type OpenDialog =
   | { kind: 'delete'; project: TeamProject; connection: ConnectionProjects }
   | { kind: 'deploy-log'; orgProjectId: string; deploymentId: string; name: string; live?: boolean };
 
+function readPendingCheckoutSession(): string | null {
+  if (!('window' in globalThis)) {
+    return null;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const sessionId = params.get('session_id');
+  return params.get('billing') === 'success' && sessionId && /^cs_[A-Za-z0-9_]{8,128}$/.test(sessionId)
+    ? sessionId
+    : null;
+}
+
 /**
  * Signed-in Home: visual grid of the user's own projects plus any projects shared with them.
  */
@@ -79,6 +91,53 @@ export function ProjectsHome() {
       void switchAccount(own.connectionId);
     }
   }, [elsewhere, own]);
+  const [confirmingCheckout, setConfirmingCheckout] = useState(() => readPendingCheckoutSession() !== null);
+  const [billingBanner, setBillingBanner] = useState<string | null>(null);
+  const confirmedCheckout = useRef(false);
+  useEffect(() => {
+    const sessionId = readPendingCheckoutSession();
+    if (!sessionId || confirmedCheckout.current) {
+      return undefined;
+    }
+    confirmedCheckout.current = true;
+    let canceled = false;
+    const clearQuery = () => {
+      const next = new URL(window.location.href);
+      next.searchParams.delete('billing');
+      next.searchParams.delete('session_id');
+      window.history.replaceState(window.history.state, '', `${next.pathname}${next.search}${next.hash}`);
+    };
+    void confirmBillingCheckout(sessionId)
+      .then(async (confirmed) => {
+        if (canceled) {
+          return;
+        }
+        if (confirmed.tier === 'starter' || confirmed.tier === 'pro') {
+          trackGoogleAdsPurchase({
+            transactionId: sessionId,
+            value: confirmed.tier === 'pro' ? 20 : 5,
+          });
+        }
+        await refreshSession();
+        if (!canceled) {
+          setBillingBanner(`Your ${confirmed.limits.label} plan is active. Your space is ready.`);
+        }
+      })
+      .catch(() => {
+        if (!canceled) {
+          lazyToast.error('Could not confirm checkout yet. Reload in a moment if your plan has not updated.');
+        }
+      })
+      .finally(() => {
+        clearQuery();
+        if (!canceled) {
+          setConfirmingCheckout(false);
+        }
+      });
+    return () => {
+      canceled = true;
+    };
+  }, []);
   const team = context && !context.solo ? context : null;
   const canImport = context !== null && context.role === 'admin';
   const [dialog, setDialog] = useState<OpenDialog | null>(() =>
@@ -97,7 +156,30 @@ export function ProjectsHome() {
 
   return (
     <div className="mx-auto mt-1 grid w-full max-w-6xl gap-10 pb-10">
-      {context ? (
+      {billingBanner ? (
+        <div
+          role="status"
+          className="showcase-card flex flex-wrap items-center justify-between gap-3 border-content-success/30 bg-background-success px-4 py-3 text-xs text-content-success"
+        >
+          <span>{billingBanner}</span>
+          <button
+            type="button"
+            className="font-medium text-content-secondary hover:text-content-primary"
+            onClick={() => setBillingBanner(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+      {confirmingCheckout ? (
+        <div
+          role="status"
+          aria-label="Activating your hosting plan"
+          className="showcase-card max-w-2xl px-5 py-4 text-sm text-content-secondary"
+        >
+          Activating your hosting plan…
+        </div>
+      ) : context ? (
         team ? (
           <TeamProjects
             orgId={team.orgId}

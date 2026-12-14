@@ -131,10 +131,10 @@ describe('AccountDataCard', () => {
     );
     expect(savedDownloads).toHaveLength(1);
     const { blob, filename } = savedDownloads[0]!;
-    expect(filename).toBe('cloudchef-account-export.json');
+    expect(filename).toBe('ghostbuild-account-export.json');
     expect(blob.type).toBe('application/json');
     await expect(readBlob(blob)).resolves.toBe(exported);
-    expect(document.body.textContent).toContain('Saved cloudchef-account-export.json');
+    expect(document.body.textContent).toContain('Saved ghostbuild-account-export.json');
   });
 
   it('warns that a partial export is not a complete copy and names the section that failed', async () => {
@@ -151,7 +151,7 @@ describe('AccountDataCard', () => {
     expect(alert?.textContent).toContain('not a complete copy');
     // The partial file is still saved, because it is still the user's data.
     expect(savedDownloads).toHaveLength(1);
-    expect(document.body.textContent).not.toContain('Saved cloudchef-account-export.json.');
+    expect(document.body.textContent).not.toContain('Saved ghostbuild-account-export.json.');
   });
 
   it('offers a Google re-sign-in before exporting when the session is not freshly re-authenticated', async () => {

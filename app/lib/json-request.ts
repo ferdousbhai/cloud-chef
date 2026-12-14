@@ -9,7 +9,7 @@ const errorSchema = z.looseObject({
 export const noContentSchema = z.null();
 
 /** What a person sees when an answer is not the shape the page expects: never the parser's own report. */
-const UNEXPECTED_ANSWER_MESSAGE = 'CloudChef answered unexpectedly. Reload the page and try again.';
+const UNEXPECTED_ANSWER_MESSAGE = 'GhostBuild answered unexpectedly. Reload the page and try again.';
 
 /**
  * Posts to one of CloudChef's routes and parses its answer with `schema`. `fallback`, when given, is
@@ -71,7 +71,7 @@ async function parseResponse<T>(
   }
   const parsed = z.safeParse(schema, payload);
   if (!parsed.success) {
-    console.warn(`Unexpected answer from ${response.url || 'CloudChef'}`);
+    console.warn(`Unexpected answer from ${response.url || 'GhostBuild'}`);
     throw new RequestError(fallback ?? UNEXPECTED_ANSWER_MESSAGE, response.status);
   }
   return parsed.data;

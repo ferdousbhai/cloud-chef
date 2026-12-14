@@ -362,7 +362,7 @@ export function createProjectAction({ request, env }: { request: Request; env: E
     }
     if (!connectionId) {
       return Response.json(
-        { error: 'CloudChef hosting is warming up. Try again in a moment.' },
+        { error: 'GhostBuild hosting is warming up. Try again in a moment.' },
         { status: 503, headers: NO_STORE },
       );
     }
@@ -616,7 +616,7 @@ export function importProjectAction({ request, env }: { request: Request; env: E
     }
     if (!connectionId) {
       return Response.json(
-        { error: 'CloudChef hosting is warming up. Try again shortly.' },
+        { error: 'GhostBuild hosting is warming up. Try again shortly.' },
         { status: 503, headers: NO_STORE },
       );
     }
@@ -659,7 +659,7 @@ export function uploadProjectAction({ request, env }: { request: Request; env: E
     }
     if (!connectionId) {
       return Response.json(
-        { error: 'CloudChef hosting is warming up. Try again shortly.' },
+        { error: 'GhostBuild hosting is warming up. Try again shortly.' },
         { status: 503, headers: NO_STORE },
       );
     }

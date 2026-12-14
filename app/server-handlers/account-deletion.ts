@@ -15,7 +15,7 @@ export async function deleteAccountAction({ request, env }: { request: Request; 
   const session = await requireRecentlyAuthenticatedSession(
     env,
     request,
-    'Sign in again to confirm it is you, then delete your CloudChef account data.',
+    'Sign in again to confirm it is you, then delete your GhostBuild account data.',
   );
   if (session instanceof Response) {
     return session;

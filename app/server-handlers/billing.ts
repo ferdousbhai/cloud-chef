@@ -94,8 +94,8 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
         email: session.user.email,
         customerId: existingSub?.stripeCustomerId ?? null,
         plan: body.data.plan,
-        successUrl: `${origin}/settings?billing=success&session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${origin}/settings?billing=canceled`,
+        successUrl: `${origin}/?billing=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${origin}/pricing?billing=canceled`,
       });
       return Response.json({ url }, { headers: NO_STORE });
     } catch (error) {

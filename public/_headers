@@ -1,7 +1,7 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-/cloudchef-logo.svg
+/ghostbuild-logo.svg
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /site.webmanifest

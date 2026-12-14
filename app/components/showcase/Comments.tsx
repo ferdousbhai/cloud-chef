@@ -554,7 +554,7 @@ function Comment({
   return (
     <div id={`comment-${comment.id}`} className="group flex min-w-0 items-start gap-2.5">
       {comment.byAgent ? (
-        <img src="/cloudchef-logo.svg" alt="" width={size} height={size} className="shrink-0 rounded-full" />
+        <img src="/ghostbuild-logo.svg" alt="" width={size} height={size} className="shrink-0 rounded-full" />
       ) : (
         <PersonLink username={comment.author.username} className="shrink-0">
           <Avatar name={comment.author.name} image={comment.author.image} size={size} />

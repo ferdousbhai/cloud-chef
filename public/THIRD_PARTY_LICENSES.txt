@@ -1,4 +1,4 @@
-CloudChef Third-Party Production Dependency Licenses
+GhostBuild Third-Party Production Dependency Licenses
 
 This generated artifact inventories every exact platform-neutral production package version.
 Published package license and notice files are reproduced verbatim and deduplicated by SHA-256.

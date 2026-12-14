@@ -3,7 +3,7 @@
  * It lives here because those two sides span the client/server boundary and the
  * phrase has to be identical on both.
  */
-export const ACCOUNT_DELETION_CONFIRMATION = 'delete my CloudChef account';
+export const ACCOUNT_DELETION_CONFIRMATION = 'delete my GhostBuild account';
 
 /**
  * What each section of the account export holds, in the words Settings uses to name one it couldn't
@@ -12,7 +12,7 @@ export const ACCOUNT_DELETION_CONFIRMATION = 'delete my CloudChef account';
 const ACCOUNT_EXPORT_SECTION_LABELS = {
   account: 'your account record',
   cloudflareConnection: 'your Cloudflare connection',
-  encryptedCredential: 'CloudChef’s stored access to the Cloudflare account you build in',
+  encryptedCredential: 'GhostBuild’s stored access to the Cloudflare account you build in',
   organizations: 'the accounts you are in',
   organizationProjects: 'your projects, and the projects you were given in other people’s accounts',
   githubConnections: 'your GitHub connections in progress',

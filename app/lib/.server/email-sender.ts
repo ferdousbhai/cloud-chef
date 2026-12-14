@@ -1,2 +1,2 @@
-/** Sender address for transactional CloudChef emails (project share invitations and mention notices). */
-export const SENDER = 'noreply@cloudchef.build';
+/** Sender address for transactional GhostBuild emails (project share invitations and notices). */
+export const SENDER = 'noreply@ghostbuild.dev';
