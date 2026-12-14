@@ -12,7 +12,7 @@ export const Route = createFileRoute('/explore')({
   head: () =>
     createPublicPageHead({
       title: 'Explore | GhostBuild',
-      description: 'Live apps built with local AI agents. Preview, read the code, or remix.',
+      description: 'Live apps on GhostBuild. Preview, read the code, or remix.',
       path: '/explore',
     }),
   component: ExploreRoute,

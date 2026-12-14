@@ -133,7 +133,7 @@ function ExplorePageContent({
           <h1 className="font-display text-2xl font-medium tracking-[-0.03em] text-content-primary sm:text-3xl">
             Explore
           </h1>
-          <p className="text-sm text-content-secondary">Live apps built with local AI agents.</p>
+          <p className="text-sm text-content-secondary">Live apps on GhostBuild.</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <input

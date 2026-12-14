@@ -85,8 +85,8 @@ function ComparePage() {
           <div className="showcase-card grid gap-2 p-5">
             <h2 className="text-sm font-semibold text-content-primary">When GhostBuild fits better</h2>
             <p className="text-xs leading-relaxed text-content-secondary">
-              You already pay for Claude, Codex, or Gemini, prefer working with your own local agent, and want one place
-              to save code, share live previews, and ship to production.
+              You already pay for Claude, Codex, or Gemini, prefer working with your own AI agent, and want one place to
+              save code, share live previews, and ship to production.
             </p>
           </div>
         </section>

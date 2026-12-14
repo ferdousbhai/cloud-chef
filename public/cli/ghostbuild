@@ -2014,7 +2014,7 @@ skill_text() {
   cat <<'GHOSTBUILD_SKILL_END'
 ---
 name: ghostbuild
-description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other local AI coding agent via the `ghostbuild` CLI: build projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
+description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other AI coding agent via the `ghostbuild` CLI: build projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
 ---
 
 # GhostBuild (`ghostbuild` CLI)
