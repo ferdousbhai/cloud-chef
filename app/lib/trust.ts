@@ -40,7 +40,7 @@ export const TRUST_LINKS = [
 export function createPublicBetaTrustPageHead(options: { title: string; description: string; path: string }) {
   const head = createSocialPageHead({
     ...options,
-    imagePath: '/social-preview-home-v5.png',
+    imagePath: '/social-preview-home-v6.png',
     imageAlt: 'GhostBuild — your visual home for code and live apps',
   });
   return {

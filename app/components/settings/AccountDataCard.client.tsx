@@ -72,7 +72,7 @@ export function AccountDataCard() {
       setExportPhase('downloaded');
     } catch {
       setExportPhase('idle');
-      setExportError('Unable to reach CloudChef. Check your connection and try again.');
+      setExportError('Unable to reach GhostBuild. Check your connection and try again.');
     }
   };
 
@@ -98,7 +98,7 @@ export function AccountDataCard() {
           ? null
           : failure instanceof RequestError
             ? failure.message
-            : 'Unable to reach CloudChef. Check your connection and try again.',
+            : 'Unable to reach GhostBuild. Check your connection and try again.',
       );
     }
   };
@@ -168,7 +168,7 @@ export function AccountDataCard() {
     <SettingsCard
       id="your-data"
       title="Your data"
-      description="Download your account record or permanently erase your CloudChef account."
+      description="Download your account record or permanently erase your GhostBuild account."
     >
       {switchedAccount && session ? (
         <p className="mt-3 text-sm text-bolt-elements-icon-error" role="alert">
@@ -183,7 +183,7 @@ export function AccountDataCard() {
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             <div className="min-w-0 flex-1 basis-52">
               <h3 className="text-sm font-medium text-content-primary">Account data</h3>
-              <p className="text-xs text-content-tertiary">Your CloudChef account record, as JSON.</p>
+              <p className="text-xs text-content-tertiary">Your GhostBuild account record, as JSON.</p>
             </div>
             <Button
               size="sm"
@@ -216,7 +216,7 @@ export function AccountDataCard() {
           ) : null}
           {unavailableSections.length > 0 ? (
             <p className="text-sm text-bolt-elements-icon-error" role="alert">
-              CloudChef could not read {unavailableSections.map(accountExportSectionLabel).join(', ')}, so{' '}
+              GhostBuild could not read {unavailableSections.map(accountExportSectionLabel).join(', ')}, so{' '}
               <code>{ACCOUNT_EXPORT_FILENAME}</code> is not a complete copy and says so inside. Try again, and if it
               keeps failing contact <Link to="/support">Support</Link>.
             </p>
@@ -244,7 +244,7 @@ export function AccountDataCard() {
         </li>
       </ul>
       <p className="mt-2 text-xs text-content-tertiary">
-        What CloudChef keeps:{' '}
+        What GhostBuild keeps:{' '}
         <Link className="underline" to="/privacy">
           Privacy notice
         </Link>
@@ -258,7 +258,7 @@ export function AccountDataCard() {
       <div className="mt-5 rounded-md border border-red-600/40 p-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-52">
-            <h3 className="text-sm font-medium text-content-primary">Delete your CloudChef account</h3>
+            <h3 className="text-sm font-medium text-content-primary">Delete your GhostBuild account</h3>
             <p className="text-xs text-content-tertiary">
               Permanently removes your account profile, sessions, and projects metadata.
             </p>
@@ -270,10 +270,10 @@ export function AccountDataCard() {
       </div>
       {phase === 'deleted' ? (
         // Nothing closes it but Done: the Settings behind it belong to an account that no longer exists.
-        <Modal title="Your CloudChef account is erased">
+        <Modal title="Your GhostBuild account is erased">
           <div className="grid gap-2 text-sm text-content-secondary" role="status">
             <p>
-              You are signed out. CloudChef erased your account identity, sessions,{' '}
+              You are signed out. GhostBuild erased your account identity, sessions,{' '}
               {kept.length === 0
                 ? 'encrypted credentials, '
                 : revoked === null
@@ -326,16 +326,16 @@ export function AccountDataCard() {
         </Modal>
       ) : null}
       {phase === 'confirming' || phase === 'deleting' || phase === 'reauthenticate' ? (
-        <Modal title="Delete your CloudChef account data?" onClose={phase === 'deleting' ? undefined : cancelDeletion}>
+        <Modal title="Delete your GhostBuild account data?" onClose={phase === 'deleting' ? undefined : cancelDeletion}>
           <div className="grid gap-3 text-sm text-content-secondary">
             <p>
-              Permanently erases your CloudChef account record, profile, and sign-in sessions. Signing in again creates
+              Permanently erases your GhostBuild account record, profile, and sign-in sessions. Signing in again creates
               a fresh account.
             </p>
             <ul className="grid list-disc gap-1.5 pl-5">
               <li>
                 <strong className="text-content-primary">Delete any live projects you want taken down first.</strong>{' '}
-                Once your account is erased, CloudChef can&apos;t manage those deployments for you.
+                Once your account is erased, GhostBuild can&apos;t manage those deployments for you.
               </li>
               <li>
                 You lose access to shared projects; apps you contributed to stay with their owners. If you&apos;re a

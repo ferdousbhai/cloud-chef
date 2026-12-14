@@ -673,7 +673,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
         <p className="text-xs text-content-secondary">
           {data?.zones.length
             ? 'Attach a custom domain to this project.'
-            : 'Every live project gets its own CloudChef URL automatically.'}
+            : 'Every live project gets its own GhostBuild URL automatically.'}
         </p>
       </div>
       {error ? (

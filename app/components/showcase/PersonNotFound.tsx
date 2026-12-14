@@ -23,7 +23,7 @@ export function PersonNotFound({ username }: { username: string }) {
     <ShowcaseNotice title="This page does not exist.">
       <p>
         <LinkButton to="/" variant="neutral">
-          Back to CloudChef
+          Back to GhostBuild
         </LinkButton>
       </p>
     </ShowcaseNotice>

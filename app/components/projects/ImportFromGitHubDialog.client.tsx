@@ -117,7 +117,7 @@ export function ImportFromGitHubDialog({
             <Spinner /> Importing {step.repository}…
           </p>
           <p>
-            CloudChef copies the repository with its full history. A large one can take a few minutes; keep this page
+            GhostBuild copies the repository with its full history. A large one can take a few minutes; keep this page
             open.
           </p>
         </div>
@@ -182,7 +182,7 @@ export function ImportFromGitHubDialog({
         </label>
         <div className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs text-content-secondary">
           {installed === null ? (
-            <p role="status">Checking which repositories CloudChef can read…</p>
+            <p role="status">Checking which repositories GhostBuild can read…</p>
           ) : (
             <div className="grid gap-2">
               <p>For private repositories, grant CloudChef Import read-only access on GitHub.</p>

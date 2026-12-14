@@ -366,7 +366,7 @@ function DeleteTeam({
     <Modal title={`Delete ${orgName}?`} onClose={deleting ? undefined : onCancel}>
       <div className="grid min-w-0 gap-3 text-sm text-content-secondary">
         {intro ? <p className="text-content-primary">{intro}</p> : null}
-        <p>Its members and project records are removed from CloudChef. This can&apos;t be undone.</p>
+        <p>Its members and project records are removed from GhostBuild. This can&apos;t be undone.</p>
         <p>
           Delete any live projects you want taken down first before removing the space. GitHub App installations on
           GitHub remain untouched.

@@ -560,7 +560,7 @@ function Comment({
       <div className="min-w-0 flex-1 text-sm">
         <p className="text-content-primary">
           {comment.byAgent ? (
-            <span className="font-semibold">CloudChef</span>
+            <span className="font-semibold">GhostBuild</span>
           ) : (
             <PersonLink
               username={comment.author.username}

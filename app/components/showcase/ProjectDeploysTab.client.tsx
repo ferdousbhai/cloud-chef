@@ -173,10 +173,10 @@ export function ProjectDeploysTab({
           <div className="grid gap-1">
             <p className="font-semibold text-content-primary">Stored as code — not shipped live yet</p>
             <p>
-              CloudChef stores any project’s code automatically. Push an{' '}
+              GhostBuild stores any project’s code automatically. Push an{' '}
               <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
               <code className="font-mono text-xs">cloudchef.json</code> to{' '}
-              <code className="font-mono text-xs">main</code> and CloudChef ships it live automatically.
+              <code className="font-mono text-xs">main</code> and GhostBuild ships it live automatically.
             </p>
           </div>
           {canEdit ? (

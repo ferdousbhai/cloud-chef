@@ -52,7 +52,7 @@ export function ReportDialog({
     return (
       <Modal onClose={onClose} title="Thanks for telling us">
         <p className="text-sm text-content-secondary">
-          CloudChef looks at every report. If this {what} breaks the rules, it comes down and its owner is told.
+          GhostBuild looks at every report. If this {what} breaks the rules, it comes down and its owner is told.
         </p>
         <div className="mt-4 flex justify-end">
           <Button onClick={onClose}>Done</Button>

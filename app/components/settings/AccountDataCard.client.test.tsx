@@ -177,7 +177,7 @@ describe('AccountDataCard', () => {
     await act(async () => button('Download account data').click());
 
     expect(savedDownloads).toHaveLength(0);
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Unable to reach CloudChef');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Unable to reach GhostBuild');
   });
 
   it('requires the exact phrase and the retained-resources acknowledgement before deleting', async () => {

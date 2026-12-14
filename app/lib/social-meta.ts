@@ -99,7 +99,7 @@ export function createPublicPageHead({
     title,
     description,
     path,
-    imagePath: imagePath || '/social-preview-home-v5.png',
+    imagePath: imagePath || '/social-preview-home-v6.png',
     imageAlt: imageAlt || 'GhostBuild — live showcase and managed hosting for apps built with AI agents',
     imageWidth: hasCustomCover ? COVER_IMAGE_WIDTH : SOCIAL_IMAGE_WIDTH,
     imageHeight: hasCustomCover ? COVER_IMAGE_HEIGHT : SOCIAL_IMAGE_HEIGHT,

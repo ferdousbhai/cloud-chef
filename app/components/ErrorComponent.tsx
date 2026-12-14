@@ -22,14 +22,14 @@ export function ErrorDisplay({ error, resetErrorBoundary }: ErrorDisplayProps) {
 
         <ExclamationTriangleIcon className="mb-4 size-7 text-(--cc-content-warning)" aria-hidden />
         <h1 className="app-page-title text-2xl!">This page could not load.</h1>
-        <p className="app-page-lede wrap-break-word">{message || 'CloudChef encountered an unexpected error.'}</p>
+        <p className="app-page-lede wrap-break-word">{message || 'GhostBuild encountered an unexpected error.'}</p>
 
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={reset} icon={<ReloadIcon aria-hidden />}>
             Try again
           </Button>
           <LinkButton to="/" variant="neutral">
-            Back to CloudChef
+            Back to GhostBuild
           </LinkButton>
         </div>
 

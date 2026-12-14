@@ -164,7 +164,7 @@ export function ProjectHistoryDialog({
                     </p>
                     {publisher ? (
                       <p className="text-xs text-content-secondary wrap-anywhere">
-                        Published by {publisher.name ?? 'someone no longer on CloudChef'}{' '}
+                        Published by {publisher.name ?? 'someone no longer on GhostBuild'}{' '}
                         <time dateTime={new Date(publisher.at).toISOString()}>
                           {formatDistanceToNowStrict(publisher.at, { addSuffix: true })}
                         </time>

@@ -631,7 +631,7 @@ export function MemberPost({ owner, slug }: { owner: string; slug: string }) {
     return (
       <ShowcaseNotice title="This page does not exist.">
         <p>
-          <a href="/">Back to CloudChef</a>
+          <a href="/">Back to GhostBuild</a>
         </p>
       </ShowcaseNotice>
     );
