@@ -44,6 +44,7 @@ export function ProjectPreviewTile({
   isPublic = true,
   showPrivacyBadge = false,
   shipping = false,
+  eager = false,
   href,
   className,
 }: {
@@ -56,6 +57,7 @@ export function ProjectPreviewTile({
   isPublic?: boolean;
   showPrivacyBadge?: boolean;
   shipping?: boolean;
+  eager?: boolean;
   href?: string | null;
   className?: string;
 }) {
@@ -79,7 +81,7 @@ export function ProjectPreviewTile({
         <img
           src={coverUrl}
           alt={`${name} preview`}
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           onError={() => setFailedCoverUrl(coverUrl)}
           className="absolute inset-0 size-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.025]"

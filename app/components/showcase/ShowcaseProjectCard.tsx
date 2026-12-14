@@ -14,12 +14,14 @@ export function ShowcaseProjectCard({
   showOwner = true,
   showPinned = false,
   showVisit = true,
+  eager = false,
   like,
 }: {
   project: PublicProjectView;
   showOwner?: boolean;
   showPinned?: boolean;
   showVisit?: boolean;
+  eager?: boolean;
   like?: {
     liked: boolean;
     count: number;
@@ -35,6 +37,7 @@ export function ShowcaseProjectCard({
         siteFrameable={project.siteFrameable}
         coverUrl={project.coverUrl}
         pinned={showPinned && Boolean(project.pinned)}
+        eager={eager}
         href={project.path}
       />
 

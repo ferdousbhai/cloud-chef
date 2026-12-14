@@ -172,8 +172,8 @@ function ExplorePageContent({
 
       <section aria-label="Public projects" className="mt-6 sm:mt-8">
         {switching ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[0, 1, 2, 3, 4, 5, 6, 7].map((item) => (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((item) => (
               <div
                 key={item}
                 className="aspect-16/10 animate-pulse rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2/60"
@@ -207,11 +207,12 @@ function ExplorePageContent({
             ) : null}
           </div>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {projects.map((project) => (
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {projects.map((project, index) => (
               <ShowcaseProjectCard
                 key={project.id}
                 project={project}
+                eager={index < 6}
                 like={{
                   liked: hasLiked(project.id),
                   count: likeCountFor(project.id, project.likeCount ?? 0),

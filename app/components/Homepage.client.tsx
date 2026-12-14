@@ -77,8 +77,8 @@ function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
         </Link>
       </div>
       <ul className={gridClass}>
-        {projects.map((project) => (
-          <ShowcaseProjectCard key={project.id} project={project} />
+        {projects.map((project, index) => (
+          <ShowcaseProjectCard key={project.id} project={project} eager={index < 6} />
         ))}
       </ul>
     </section>
