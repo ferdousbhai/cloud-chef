@@ -229,6 +229,32 @@ function isSafeCimdUrl(raw: string): boolean {
   return parsed.pathname.length > 1;
 }
 
+type CimdFallbackClient = {
+  clientName: string;
+  redirectUris: readonly string[];
+};
+
+/**
+ * Verified published Client ID Metadata Documents used only as a fallback when a client's WAF/bot protection
+ * (e.g. Cloudflare-to-Cloudflare fetch from Workers to claude.ai) refuses the live metadata fetch.
+ */
+const KNOWN_CIMD_FALLBACKS = new Map<string, CimdFallbackClient>([
+  [
+    'https://claude.ai/oauth/mcp-oauth-client-metadata',
+    {
+      clientName: 'Claude',
+      redirectUris: ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'],
+    },
+  ],
+  [
+    'https://claude.com/oauth/mcp-oauth-client-metadata',
+    {
+      clientName: 'Claude',
+      redirectUris: ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'],
+    },
+  ],
+]);
+
 /** Resolves a registered DCR client OR fetches & caches a verified HTTPS Client ID Metadata Document (MCP CIMD). */
 async function resolveClientForAuthorize(db: D1Database, clientId: string): Promise<McpOAuthClient | null> {
   const existing = await findMcpOAuthClient(db, clientId);
@@ -240,33 +266,47 @@ async function resolveClientForAuthorize(db: D1Database, clientId: string): Prom
   }
   try {
     const response = await fetch(clientId, {
-      headers: { accept: 'application/json' },
+      headers: {
+        accept: 'application/json',
+        'user-agent': 'GhostBuild-MCP-OAuth/1.0 (+https://ghostbuild.dev)',
+      },
       redirect: 'error',
       signal: AbortSignal.timeout(4_000),
     });
-    if (!response.ok) {
-      return null;
+    if (response.ok) {
+      const text = await response.text();
+      if (text.length <= 32_768) {
+        const parsed = cimdSchema.safeParse(JSON.parse(text));
+        if (parsed.success && parsed.data.client_id === clientId) {
+          const redirectUris = [...new Set(parsed.data.redirect_uris.map((uri) => uri.trim()))];
+          if (redirectUris.every(isAllowedMcpRedirectUri)) {
+            return upsertMcpOAuthClient(db, {
+              clientId,
+              clientName: parsed.data.client_name?.trim() || new URL(clientId).hostname,
+              redirectUris,
+            });
+          }
+        }
+      }
+    } else {
+      console.warn({ event: 'mcp_cimd_fetch_non_ok', status: response.status });
     }
-    const text = await response.text();
-    if (text.length > 32_768) {
-      return null;
-    }
-    const parsed = cimdSchema.safeParse(JSON.parse(text));
-    if (!parsed.success || parsed.data.client_id !== clientId) {
-      return null;
-    }
-    const redirectUris = [...new Set(parsed.data.redirect_uris.map((uri) => uri.trim()))];
-    if (!redirectUris.every(isAllowedMcpRedirectUri)) {
-      return null;
-    }
+  } catch (error) {
+    console.warn({
+      event: 'mcp_cimd_fetch_failed',
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+
+  const fallback = KNOWN_CIMD_FALLBACKS.get(clientId);
+  if (fallback) {
     return upsertMcpOAuthClient(db, {
       clientId,
-      clientName: parsed.data.client_name?.trim() || new URL(clientId).hostname,
-      redirectUris,
+      clientName: fallback.clientName,
+      redirectUris: [...fallback.redirectUris],
     });
-  } catch {
-    return null;
   }
+  return null;
 }
 
 type ValidatedAuthorizeRequest = {

@@ -345,4 +345,85 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     });
     expect(delRes.status).toBe(204);
   });
+
+  it('resolves Claude CIMD metadata even if upstream WAF blocks Worker fetch (403 fallback)', async () => {
+    const { env, cookie } = await setupWorld();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Just a moment...', { status: 403 })),
+    );
+
+    const clientId = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+    const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
+    const verifier = 'b'.repeat(64);
+    const challenge = await pkceChallenge(verifier);
+    const query = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'claude-state',
+      scope: 'ghostbuild',
+      resource: `${ORIGIN}/mcp`,
+    });
+
+    const describeRes = await oauthDescribeAuthorizeAction({
+      request: new Request(`${ORIGIN}/api/oauth/authorize/describe?${query.toString()}`),
+      env,
+    });
+    expect(describeRes.status).toBe(200);
+    expect(await describeRes.json()).toEqual({
+      clientName: 'Claude',
+      redirectHost: 'claude.ai',
+      scope: 'ghostbuild',
+    });
+
+    // Rejects mismatched redirect URI even on the fallback client.
+    const badRedirectQuery = new URLSearchParams(query);
+    badRedirectQuery.set('redirect_uri', 'https://evil.example/cb');
+    const badRes = await oauthDescribeAuthorizeAction({
+      request: new Request(`${ORIGIN}/api/oauth/authorize/describe?${badRedirectQuery.toString()}`),
+      env,
+    });
+    expect(badRes.status).toBe(400);
+
+    const approveRes = await oauthApproveAuthorizeAction({
+      request: new Request(`${ORIGIN}/api/oauth/authorize/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie },
+        body: JSON.stringify({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: 'code',
+          code_challenge: challenge,
+          code_challenge_method: 'S256',
+          state: 'claude-state',
+          scope: 'ghostbuild',
+          resource: `${ORIGIN}/mcp`,
+          decision: 'allow',
+        }),
+      }),
+      env,
+    });
+    expect(approveRes.status).toBe(200);
+    const { redirectTo } = z.object({ redirectTo: z.string() }).parse(await approveRes.json());
+    const code = new URL(redirectTo).searchParams.get('code')!;
+
+    const tokenRes = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+          client_id: clientId,
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      env,
+    });
+    expect(tokenRes.status).toBe(200);
+  });
 });
