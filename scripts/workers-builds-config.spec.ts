@@ -41,7 +41,7 @@ describe('Workers Builds production configuration', () => {
         config: validConfig,
         packageJson,
         nvmrc: '26.14.0\n',
-        githubWorkflowPaths: ['.github/workflows/runtime-artifacts.yml'],
+        githubWorkflowPaths: [],
         workerConfig: { preview_urls: false },
       }),
     ).toEqual([]);
@@ -65,11 +65,7 @@ describe('Workers Builds production configuration', () => {
           },
         },
         nvmrc: 'node\n',
-        githubWorkflowPaths: [
-          '.github/workflows/runtime-artifacts.yml',
-          '.github/workflows/ci.yml',
-          '.github/workflows/deploy.yml',
-        ],
+        githubWorkflowPaths: ['.github/workflows/ci.yml', '.github/workflows/deploy.yml'],
         workerConfig: {
           preview_urls: true,
         },
@@ -96,7 +92,7 @@ describe('Workers Builds production configuration', () => {
         config: validConfig,
         packageJson: { ...packageJson, packageManager: 'pnpm@12.29.0' },
         nvmrc: '26.15.0\n',
-        githubWorkflowPaths: ['.github/workflows/runtime-artifacts.yml'],
+        githubWorkflowPaths: [],
         workerConfig: { preview_urls: false },
       }),
     ).toEqual([

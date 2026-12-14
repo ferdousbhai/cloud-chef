@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   findWorkerObservabilityErrors,
@@ -255,7 +255,7 @@ overrides:
   });
 
   it('keeps GitHub deployment Actions disabled', () => {
-    expect(readdirSync('.github/workflows').sort()).toEqual(['runtime-artifacts.yml']);
+    expect(existsSync('.github/workflows')).toBe(false);
     expect(existsSync('.github/actions/setup-and-build/action.yaml')).toBe(false);
   });
 

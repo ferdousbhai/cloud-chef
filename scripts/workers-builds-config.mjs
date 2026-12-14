@@ -18,11 +18,6 @@ const EXPECTED_TOKEN_NAME = 'account-workers-builds-production';
 // NODE_VERSION and PNPM_VERSION are the pins in `.nvmrc` and `packageManager`.
 const EXPECTED_BUILD_VARIABLE_NAMES = ['NODE_VERSION', 'PNPM_VERSION', 'SKIP_DEPENDENCY_INSTALL'];
 const EXPECTED_REQUIRED_BUILD_VARIABLES = ['CLOUDFLARE_OAUTH_CLIENT_ID'];
-const ALLOWED_GITHUB_WORKFLOW_PATHS = ['.github/workflows/runtime-artifacts.yml'];
-
-function findUnexpectedGithubWorkflowPaths(paths) {
-  return Array.isArray(paths) ? paths.filter((path) => !ALLOWED_GITHUB_WORKFLOW_PATHS.includes(path)) : [];
-}
 
 export function findWorkersBuildsConfigErrors({ config, packageJson, nvmrc, githubWorkflowPaths, workerConfig }) {
   const errors = [];
@@ -104,7 +99,7 @@ export function findWorkersBuildsConfigErrors({ config, packageJson, nvmrc, gith
   );
   requireEqual(errors, 'package.json scripts.validate', scripts?.validate, 'node scripts/validate.mjs');
 
-  const unexpectedGithubWorkflowPaths = findUnexpectedGithubWorkflowPaths(githubWorkflowPaths);
+  const unexpectedGithubWorkflowPaths = Array.isArray(githubWorkflowPaths) ? githubWorkflowPaths : [];
   if (unexpectedGithubWorkflowPaths.length > 0) {
     errors.push(
       `GitHub deployment workflows must not exist; Cloudflare Workers Builds is the only CI/CD provider. Found: ${unexpectedGithubWorkflowPaths.join(', ')}.`,
