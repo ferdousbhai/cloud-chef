@@ -66,11 +66,11 @@ describe('cf deploy helpers', () => {
         env: {
           DB: { type: 'd1', name: 'shop-db' },
           LEGACY_DB: { type: 'd1', name: 'old-db' },
-          KV: { type: 'kv_namespace', name: 'cache' },
-          FILES: { type: 'r2_bucket', name: 'uploads' },
+          KV: { type: 'kv', name: 'cache' },
+          FILES: { type: 'r2', name: 'uploads' },
           JOBS: { type: 'queue', name: 'emails' },
           FLOW: { type: 'workflow', name: 'orders' },
-          ALREADY: { type: 'r2_bucket', name: 'p-eb65242892ce-media' },
+          ALREADY: { type: 'r2', name: 'p-eb65242892ce-media' },
         },
       },
       projectId,
@@ -79,11 +79,11 @@ describe('cf deploy helpers', () => {
     expect(scoped.env).toEqual({
       DB: { type: 'd1', name: 'p-eb65242892ce-shop-db' },
       LEGACY_DB: { type: 'd1', name: 'old-db' },
-      KV: { type: 'kv_namespace', name: 'p-eb65242892ce-cache' },
-      FILES: { type: 'r2_bucket', name: 'p-eb65242892ce-uploads' },
+      KV: { type: 'kv', name: 'p-eb65242892ce-cache' },
+      FILES: { type: 'r2', name: 'p-eb65242892ce-uploads' },
       JOBS: { type: 'queue', name: 'p-eb65242892ce-emails' },
       FLOW: { type: 'workflow', name: 'p-eb65242892ce-orders' },
-      ALREADY: { type: 'r2_bucket', name: 'p-eb65242892ce-media' },
+      ALREADY: { type: 'r2', name: 'p-eb65242892ce-media' },
     });
   });
 
@@ -112,6 +112,16 @@ describe('cf deploy helpers', () => {
     expect(serverCmd).not.toContain('--prefix /opt/cloudchef/cf');
     expect(serverCmd).toContain('src/server.ts');
     expect(serverCmd).toContain('echo "sealed=server migrations=$migrations"');
+    const configB64 = serverCmd.match(
+      /printf %s '([^']+)' \| base64 -d > '\/opt\/cloudchef\/publish\/\.cloudflare\/output\/v1\/workers\/default\/worker\.config\.json'/,
+    )?.[1];
+    const parsedConfig = JSON.parse(Buffer.from(configB64 ?? '', 'base64').toString('utf8'));
+    expect(parsedConfig.env).toMatchObject({
+      DB: { type: 'd1', name: 'p-eb65242892ce-db' },
+      STORAGE: { type: 'r2', name: 'p-eb65242892ce-storage' },
+      KV: { type: 'kv', name: 'p-eb65242892ce-kv' },
+      ASSETS: { type: 'assets' },
+    });
   });
 
   it('computes managed app hostnames and attaches custom domains idempotently on ghostbuild.dev', async () => {

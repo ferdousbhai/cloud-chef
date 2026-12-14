@@ -356,10 +356,10 @@ export function sealServerAppCommand(args: {
     migrations.push({ binding: 'DB', databaseName: dbName });
   }
   if (args.addons?.storage) {
-    envBindings.STORAGE = { type: 'r2_bucket', name: `${prefix}storage` };
+    envBindings.STORAGE = { type: 'r2', name: `${prefix}storage` };
   }
   if (args.addons?.kv) {
-    envBindings.KV = { type: 'kv_namespace', name: `${prefix}kv` };
+    envBindings.KV = { type: 'kv', name: `${prefix}kv` };
   }
   const hasAssets = Boolean(args.outputDir);
   if (hasAssets) {
@@ -450,10 +450,10 @@ export function scopeConfigResourcesForProject(
       if (binding.type === 'd1' && !binding.id) {
         return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
       }
-      if (binding.type === 'kv_namespace' && !binding.id) {
+      if ((binding.type === 'kv' || binding.type === 'kv_namespace') && !binding.id) {
         return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
       }
-      if (binding.type === 'r2_bucket') {
+      if (binding.type === 'r2' || binding.type === 'r2_bucket') {
         return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
       }
       if (binding.type === 'queue') {
