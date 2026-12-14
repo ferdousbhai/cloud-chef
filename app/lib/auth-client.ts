@@ -96,10 +96,13 @@ export const authClient = {
 };
 
 /** Sign in with Google OAuth. */
-export async function signInWithGoogle(callbackURL = window.location.href): Promise<boolean> {
+export async function signInWithGoogle(
+  callbackURL = window.location.href,
+  options?: { selectAccount?: boolean },
+): Promise<boolean> {
   const { authorizationUrl } = await postJson(
     '/api/auth/google/start',
-    { callbackURL },
+    options?.selectAccount ? { callbackURL, selectAccount: true } : { callbackURL },
     authorizationStartSchema,
     'Unable to start Google sign-in.',
   );

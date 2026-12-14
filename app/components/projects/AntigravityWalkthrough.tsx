@@ -75,6 +75,14 @@ export function AntigravityWalkthrough({
           >
             {copied ? 'Copied' : 'Copy prompt'}
           </Button>
+          <Button
+            size="sm"
+            variant="neutral"
+            aria-expanded={setupPanel === 'mcp'}
+            onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
+          >
+            {setupPanel === 'mcp' ? 'Hide MCP setup' : 'Desktop app (MCP)'}
+          </Button>
           {promptActions}
         </div>
         {failed ? (
@@ -84,23 +92,16 @@ export function AntigravityWalkthrough({
         ) : null}
       </div>
 
+      {setupPanel === 'mcp' ? <McpSetupCard origin={origin} /> : null}
+
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-tertiary">
-        <button
-          type="button"
-          className="font-medium text-content-primary hover:underline"
-          aria-expanded={setupPanel === 'mcp'}
-          onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
-        >
-          {setupPanel === 'mcp' ? 'Hide desktop app setup' : 'Connect desktop app (MCP)'}
-        </button>
-        <span aria-hidden>·</span>
         <button
           type="button"
           className="text-content-secondary hover:text-content-primary hover:underline"
           aria-expanded={setupPanel === 'cli'}
           onClick={() => setSetupPanel((current) => (current === 'cli' ? 'none' : 'cli'))}
         >
-          {setupPanel === 'cli' ? 'Hide terminal install' : 'Install CLI manually'}
+          {setupPanel === 'cli' ? 'Hide CLI install' : 'Install CLI manually'}
         </button>
         <span aria-hidden>·</span>
         <a
@@ -113,8 +114,6 @@ export function AntigravityWalkthrough({
           <ExternalLinkIcon className="size-3" aria-hidden />
         </a>
       </div>
-
-      {setupPanel === 'mcp' ? <McpSetupCard origin={origin} /> : null}
 
       {setupPanel === 'cli' ? (
         <div className="flex min-w-0 items-center gap-2">

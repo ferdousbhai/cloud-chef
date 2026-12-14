@@ -73,11 +73,11 @@ function Shared() {
     setBusy(false);
   };
 
-  const continueWithGoogle = async () => {
+  const continueWithGoogle = async (selectAccount = false) => {
     setBusy(true);
     setError(null);
     try {
-      await signInWithGoogle(window.location.href);
+      await signInWithGoogle(window.location.href, selectAccount ? { selectAccount: true } : undefined);
     } catch (failure) {
       setError(messageOf(failure, 'Unable to start Google sign-in.'));
       setBusy(false);
@@ -158,7 +158,7 @@ function Shared() {
             variant="primary"
             size="sm"
             loading={busy}
-            onClick={() => void signOutOfCloudChef().then(() => continueWithGoogle())}
+            onClick={() => void signOutOfCloudChef().then(() => continueWithGoogle(true))}
           >
             Switch Google account
           </Button>

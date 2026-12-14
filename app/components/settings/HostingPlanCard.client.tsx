@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '@ui/Button';
 import { TextInput } from '@ui/TextInput';
 import {
@@ -92,13 +93,18 @@ export function HostingPlanCard() {
       {banner ? (
         <div
           role="status"
-          className={`showcase-card px-4 py-3 text-xs ${
+          className={`showcase-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs ${
             banner.tone === 'success'
               ? 'border-content-success/30 bg-background-success text-content-success'
               : 'text-content-secondary'
           }`}
         >
-          {banner.text}
+          <span>{banner.text}</span>
+          {banner.tone === 'success' ? (
+            <Link to="/" className="font-semibold text-content-primary underline hover:no-underline">
+              Start a project →
+            </Link>
+          ) : null}
         </div>
       ) : null}
       <HostingPlanPanel status={status} />
@@ -156,7 +162,11 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold text-content-primary">
-              {status.limits.canHost ? 'Hosting plan' : 'Invite-only hosting'}
+              {status.limits.canHost
+                ? 'Hosting plan'
+                : status.stripeEnabled
+                  ? 'Choose a hosting plan'
+                  : 'Invite-only hosting'}
             </h2>
             <span className="rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-2.5 py-0.5 text-[11px] font-medium text-content-primary">
               {status.limits.label}
@@ -165,7 +175,9 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
           <p className="text-xs text-content-secondary">
             {status.limits.canHost
               ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
-              : 'Personal hosting requires an invite, Starter ($5/mo), or Pro ($20/mo). You can still browse, comment, and edit projects shared with you.'}
+              : status.stripeEnabled
+                ? 'Pick a plan to host your own projects. Browsing, commenting, and editing shared projects are free.'
+                : 'Personal hosting is currently invite-only. Browsing, commenting, and editing shared projects are free.'}
           </p>
         </div>
         {status.subscription?.canOpenPortal ? (

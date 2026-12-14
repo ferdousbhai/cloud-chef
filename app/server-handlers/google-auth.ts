@@ -29,6 +29,7 @@ const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
 const startSchema = z.strictObject({
   callbackURL: z.optional(z.string().check(z.maxLength(2_048))),
+  selectAccount: z.optional(z.boolean()),
 });
 const tokenSchema = z.looseObject({ access_token: z.string().check(z.minLength(1)) });
 export const googleUserinfoSchema = z.looseObject({
@@ -54,7 +55,7 @@ export async function startGoogleSignInAction({ request, env }: { request: Reque
   if ('response' in body) {
     return body.response;
   }
-  const { callbackURL } = body.data;
+  const { callbackURL, selectAccount } = body.data;
   const origin = publicOrigin(request);
   const state = crypto.randomUUID();
   const verifier = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(48)));
@@ -76,7 +77,9 @@ export async function startGoogleSignInAction({ request, env }: { request: Reque
   authorizationUrl.searchParams.set('state', state);
   authorizationUrl.searchParams.set('code_challenge', challenge);
   authorizationUrl.searchParams.set('code_challenge_method', 'S256');
-  authorizationUrl.searchParams.set('prompt', 'select_account');
+  if (selectAccount) {
+    authorizationUrl.searchParams.set('prompt', 'select_account');
+  }
   return Response.json(
     { authorizationUrl: authorizationUrl.toString() },
     { status: 201, headers: { 'Set-Cookie': stateCookie(state, STATE_TTL_MS / 1_000, request) } },

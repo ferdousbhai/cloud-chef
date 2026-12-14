@@ -3,6 +3,7 @@ import { bytesToBase64Url, sha256Hex } from '~/lib/hex-digest';
 import { IdentityConflictError } from '~/lib/.server/identity-conflict-error';
 import { hostCookieName, readCookie, serializeCookie } from '~/lib/.server/request-guards';
 import type { OrganizationRole, WorkspaceContextOption } from '~/lib/cloudflare/data/organization-access.server';
+import { suggestedUsername, usernameProblem } from '~/lib/usernames';
 
 const SESSION_COOKIE_BASE = 'gb_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
@@ -196,9 +197,9 @@ export async function upsertVerifiedEmailUser(
   const googleSubject = identity.googleSubject ?? null;
   if (googleSubject) {
     const byGoogle = await db
-      .prepare('SELECT id, name, email, image FROM "user" WHERE google_subject = ?')
+      .prepare('SELECT id, name, email, image, username FROM "user" WHERE google_subject = ?')
       .bind(googleSubject)
-      .first<CloudflareAuthUser>();
+      .first<CloudflareAuthUser & { username: string | null }>();
     if (byGoogle) {
       const nextName = identity.name?.trim() || byGoogle.name;
       const nextImage = identity.image ?? byGoogle.image;
@@ -208,13 +209,16 @@ export async function upsertVerifiedEmailUser(
           .bind(nextName, nextImage, now, byGoogle.id)
           .run();
       }
+      if (!byGoogle.username) {
+        await assignMissingUsername(db, byGoogle.id, { email: byGoogle.email, name: nextName });
+      }
       return { id: byGoogle.id, name: nextName, email: byGoogle.email, image: nextImage };
     }
   }
   const byEmail = await db
-    .prepare('SELECT id, name, email, image, google_subject FROM "user" WHERE email = ? COLLATE NOCASE')
+    .prepare('SELECT id, name, email, image, google_subject, username FROM "user" WHERE email = ? COLLATE NOCASE')
     .bind(email)
-    .first<CloudflareAuthUser & { google_subject: string | null }>();
+    .first<CloudflareAuthUser & { google_subject: string | null; username: string | null }>();
   if (byEmail) {
     if (googleSubject && byEmail.google_subject !== null && byEmail.google_subject !== googleSubject) {
       throw new IdentityConflictError('This email is already linked to a different Google account.');
@@ -229,30 +233,89 @@ export async function upsertVerifiedEmailUser(
       )
       .bind(now, googleSubject, nextName, nextImage, now, byEmail.id)
       .run();
+    if (!byEmail.username) {
+      await assignMissingUsername(db, byEmail.id, { email: byEmail.email, name: nextName });
+    }
     return { id: byEmail.id, name: nextName, email: byEmail.email, image: nextImage };
   }
   const id = crypto.randomUUID();
   const name = identity.name?.trim() || identity.email.trim().split('@')[0];
   const image = identity.image ?? null;
-  try {
-    await db
-      .prepare(
-        `INSERT INTO "user" (id, name, email, emailVerified, image, createdAt, updatedAt, google_subject, email_proven_at)
-         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-      )
-      .bind(id, name, email, image, now, now, googleSubject, now)
-      .run();
-  } catch (error) {
-    const raced = await db
-      .prepare('SELECT id, name, email, image FROM "user" WHERE email = ? COLLATE NOCASE')
-      .bind(email)
-      .first<CloudflareAuthUser>();
-    if (!raced) {
-      throw error;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const username = await pickAvailableUsername(db, { email, name }, attempt > 0);
+    try {
+      await db
+        .prepare(
+          `INSERT INTO "user" (id, name, email, emailVerified, image, username, createdAt, updatedAt, google_subject, email_proven_at)
+           VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(id, name, email, image, username, now, now, googleSubject, now)
+        .run();
+      return { id, name, email, image, created: true };
+    } catch (error) {
+      const raced = await db
+        .prepare('SELECT id, name, email, image FROM "user" WHERE email = ? COLLATE NOCASE')
+        .bind(email)
+        .first<CloudflareAuthUser>();
+      if (raced) {
+        return raced;
+      }
+      if (!String(error).includes('UNIQUE') || attempt === 2) {
+        throw error;
+      }
     }
-    return raced;
   }
-  return { id, name, email, image, created: true };
+  throw new Error('Unable to create user account.');
+}
+
+async function assignMissingUsername(
+  db: D1Database,
+  userId: string,
+  identity: { email: string; name: string },
+): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const username = await pickAvailableUsername(db, identity, attempt > 0);
+    try {
+      await db.prepare('UPDATE "user" SET username = ? WHERE id = ? AND username IS NULL').bind(username, userId).run();
+      return;
+    } catch (error) {
+      if (!String(error).includes('UNIQUE')) {
+        return;
+      }
+    }
+  }
+}
+
+async function pickAvailableUsername(
+  db: D1Database,
+  identity: { email: string; name?: string | null },
+  forceSuffix = false,
+): Promise<string> {
+  const candidates = [suggestedUsername(identity.email), suggestedUsername(identity.name ?? ''), 'maker'];
+  const validBase = candidates.find((candidate) => candidate && usernameProblem(candidate) === null) ?? 'maker';
+  const base = validBase.slice(0, 32).replace(/-+$/, '') || 'maker';
+
+  if (!forceSuffix) {
+    const taken = await db.prepare('SELECT 1 FROM "user" WHERE username = ?').bind(validBase).first();
+    if (!taken) {
+      return validBase;
+    }
+    for (let suffix = 2; suffix <= 9; suffix++) {
+      const numbered = `${base}-${suffix}`;
+      if (usernameProblem(numbered) === null) {
+        const exists = await db.prepare('SELECT 1 FROM "user" WHERE username = ?').bind(numbered).first();
+        if (!exists) {
+          return numbered;
+        }
+      }
+    }
+  }
+  const randomSuffix = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(4)))
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 6)
+    .padEnd(4, '0');
+  return `${base}-${randomSuffix}`;
 }
 
 export function normalizeEmail(email: string): string {

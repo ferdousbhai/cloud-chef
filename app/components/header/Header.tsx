@@ -2,9 +2,8 @@ import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
 import { Button } from '@ui/Button';
-import { authClient } from '~/lib/auth-client';
+import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { BrandLink } from '~/components/BrandLink';
-import { LinkButton } from '~/components/ui/LinkButton';
 
 const LazySignedInHeaderControls = lazy(() =>
   import('./SignedInHeaderControls.client').then((module) => ({ default: module.SignedInHeaderControls })),
@@ -18,8 +17,27 @@ const getShipAppDialog = createClientOnlyFn(() => LazyShipAppDialog);
 export function Header() {
   const { data: session, isPending } = authClient.useSession();
   const [showShip, setShowShip] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const SignedInHeaderControls = session ? getSignedInHeaderControls() : undefined;
   const ShipAppDialog = showShip ? getShipAppDialog() : undefined;
+
+  const startSignIn = async () => {
+    setSigningIn(true);
+    try {
+      const returnTo =
+        window.location.pathname === '/sign-in' || window.location.pathname === '/sign-in/'
+          ? new URL('/', window.location.origin).href
+          : window.location.href;
+      await signInWithGoogle(returnTo);
+    } catch (failure) {
+      const [{ lazyToast }, { messageOf }] = await Promise.all([
+        import('~/lib/lazy-toast'),
+        import('~/lib/json-request'),
+      ]);
+      lazyToast.error(messageOf(failure, 'Unable to start Google sign-in.'));
+      setSigningIn(false);
+    }
+  };
 
   return (
     <header className="cloudchef-header sticky top-0 z-40 flex h-(--header-height) items-center overflow-x-auto overflow-y-hidden border-b bg-background-primary/80 px-3 py-0.5 backdrop-blur-xl sm:px-5">
@@ -87,9 +105,9 @@ export function Header() {
             <SignedInHeaderControls session={session} />
           </Suspense>
         ) : !isPending ? (
-          <LinkButton variant="neutral" size="xs" to="/sign-in">
+          <Button variant="neutral" size="xs" loading={signingIn} onClick={() => void startSignIn()}>
             Sign in
-          </LinkButton>
+          </Button>
         ) : null}
       </div>
       {ShipAppDialog ? (

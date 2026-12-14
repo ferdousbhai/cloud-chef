@@ -1,11 +1,56 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import * as z from 'zod/mini';
+import { signInWithGoogle } from '~/lib/auth-client';
+import { messageOf } from '~/lib/json-request';
+import { lazyToast } from '~/lib/lazy-toast';
 import { toggleFollowUser, toggleProjectLike, useViewer, type Viewer } from '~/lib/showcase-api';
 
-const SignInOverlay = lazy(() => import('./SignInOverlay').then((module) => ({ default: module.SignInOverlay })));
+const PENDING_ACTION_KEY = 'gb_pending_showcase_action';
+const PENDING_ACTION_TTL_MS = 10 * 60_000;
+
+const pendingActionSchema = z.union([
+  z.object({ kind: z.literal('like'), projectId: z.string(), at: z.number() }),
+  z.object({ kind: z.literal('follow'), username: z.string(), at: z.number() }),
+]);
+
+type PendingShowcaseAction = z.infer<typeof pendingActionSchema>;
+
+function savePendingAction(action: PendingShowcaseAction): void {
+  try {
+    window.sessionStorage.setItem(PENDING_ACTION_KEY, JSON.stringify(action));
+  } catch {
+    // Private browsing or disabled storage: sign-in still succeeds without auto-resuming.
+  }
+}
+
+function readPendingAction(): PendingShowcaseAction | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_ACTION_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = pendingActionSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success || Date.now() - parsed.data.at > PENDING_ACTION_TTL_MS) {
+      window.sessionStorage.removeItem(PENDING_ACTION_KEY);
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingAction(): void {
+  try {
+    window.sessionStorage.removeItem(PENDING_ACTION_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 /**
  * Signed-in viewer state shared across explore, profile, and project pages: who is signed in, which projects they
- * manage, edit, or liked, which creators they follow, and a sign-in overlay when an action requires an account.
+ * manage, edit, or liked, which creators they follow, and direct Google sign-in when an action requires an account.
  */
 type ShowcaseViewer = {
   viewer: Viewer | null;
@@ -17,8 +62,8 @@ type ShowcaseViewer = {
   toggleLike: (projectId: string, initialCount: number) => void;
   isFollowing: (username: string) => boolean;
   toggleFollow: (username: string, onUpdated?: (result: { following: boolean; followers: number }) => void) => void;
-  /** Runs `action` for someone signed in; asks anyone else to sign in, returning to `returnTo`. */
-  signedIn: (title: string, action: () => void, returnTo?: string) => void;
+  /** Runs `action` for someone signed in; otherwise starts Google sign-in directly, returning to `returnTo`. */
+  signedIn: (action: () => void, returnTo?: string) => void;
 };
 
 const Context = createContext<ShowcaseViewer | null>(null);
@@ -33,17 +78,28 @@ export function ShowcaseViewerProvider({
   children: ReactNode;
 }) {
   const { viewer, refresh } = useViewer(projectIds, profileUsernames);
-  const [signIn, setSignIn] = useState<{ title: string; returnTo: string } | null>(null);
   const [likeOverrides, setLikeOverrides] = useState<Record<string, { liked: boolean; count: number }>>({});
   const [followOverrides, setFollowOverrides] = useState<Record<string, boolean>>({});
+  const redirecting = useRef(false);
+  const resumedPending = useRef(false);
 
   const signedIn = useCallback(
-    (title: string, action: () => void, returnTo?: string) => {
+    (action: () => void, returnTo?: string) => {
       if (viewer?.signedIn) {
         action();
         return;
       }
-      setSignIn({ title, returnTo: returnTo ?? `${window.location.pathname}${window.location.search}` });
+      if (redirecting.current) {
+        return;
+      }
+      redirecting.current = true;
+      const target = returnTo
+        ? new URL(returnTo, window.location.origin).href
+        : `${window.location.origin}${window.location.pathname}${window.location.search}${window.location.hash}`;
+      void signInWithGoogle(target).catch((failure) => {
+        redirecting.current = false;
+        lazyToast.error(messageOf(failure, 'Unable to start Google sign-in.'));
+      });
     },
     [viewer],
   );
@@ -69,7 +125,10 @@ export function ShowcaseViewerProvider({
 
   const toggleLike = useCallback(
     (projectId: string, initialCount: number) => {
-      signedIn('Sign in to like projects', () => {
+      if (!viewer?.signedIn) {
+        savePendingAction({ kind: 'like', projectId, at: Date.now() });
+      }
+      signedIn(() => {
         const currentlyLiked = hasLiked(projectId);
         const currentCount = likeCountFor(projectId, initialCount);
         const nextLiked = !currentlyLiked;
@@ -90,7 +149,7 @@ export function ShowcaseViewerProvider({
           });
       });
     },
-    [hasLiked, likeCountFor, signedIn],
+    [hasLiked, likeCountFor, signedIn, viewer?.signedIn],
   );
 
   const isFollowing = useCallback(
@@ -105,7 +164,10 @@ export function ShowcaseViewerProvider({
 
   const toggleFollow = useCallback(
     (username: string, onUpdated?: (result: { following: boolean; followers: number }) => void) => {
-      signedIn(`Sign in to follow @${username}`, () => {
+      if (!viewer?.signedIn) {
+        savePendingAction({ kind: 'follow', username, at: Date.now() });
+      }
+      signedIn(() => {
         const currentlyFollowing = isFollowing(username);
         setFollowOverrides((previous) => ({ ...previous, [username]: !currentlyFollowing }));
         void toggleFollowUser(username)
@@ -118,8 +180,42 @@ export function ShowcaseViewerProvider({
           });
       });
     },
-    [isFollowing, signedIn],
+    [isFollowing, signedIn, viewer?.signedIn],
   );
+
+  useEffect(() => {
+    if (!viewer?.signedIn || resumedPending.current) {
+      return;
+    }
+    const pending = readPendingAction();
+    if (!pending) {
+      return;
+    }
+    if (pending.kind === 'like' && projectIds.includes(pending.projectId)) {
+      resumedPending.current = true;
+      clearPendingAction();
+      if (!(viewer.liked ?? []).includes(pending.projectId)) {
+        void toggleProjectLike(pending.projectId)
+          .then((result) => {
+            setLikeOverrides((previous) => ({
+              ...previous,
+              [pending.projectId]: { liked: result.liked, count: result.likeCount },
+            }));
+          })
+          .catch(() => undefined);
+      }
+    } else if (pending.kind === 'follow' && profileUsernames.includes(pending.username)) {
+      resumedPending.current = true;
+      clearPendingAction();
+      if (viewer.me.username !== pending.username && !(viewer.following ?? []).includes(pending.username)) {
+        void toggleFollowUser(pending.username)
+          .then((result) => {
+            setFollowOverrides((previous) => ({ ...previous, [pending.username]: result.following }));
+          })
+          .catch(() => undefined);
+      }
+    }
+  }, [profileUsernames, projectIds, viewer]);
 
   const value = useMemo<ShowcaseViewer>(
     () => ({
@@ -138,16 +234,7 @@ export function ShowcaseViewerProvider({
     [viewer, refresh, hasLiked, likeCountFor, toggleLike, isFollowing, toggleFollow, signedIn],
   );
 
-  return (
-    <Context.Provider value={value}>
-      {children}
-      {signIn ? (
-        <Suspense fallback={null}>
-          <SignInOverlay title={signIn.title} returnTo={signIn.returnTo} onClose={() => setSignIn(null)} />
-        </Suspense>
-      ) : null}
-    </Context.Provider>
-  );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
 export function useShowcaseViewer(): ShowcaseViewer {

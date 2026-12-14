@@ -253,8 +253,8 @@ function ProjectPageContent({
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {project.isPublic || canManage ? (
-              <Button size="xs" variant="primary" icon={<CopyIcon />} onClick={copy.start}>
-                Remix
+              <Button size="xs" variant="primary" icon={<CopyIcon />} loading={copy.copying} onClick={copy.start}>
+                {copy.copying ? 'Remixing…' : 'Remix'}
               </Button>
             ) : null}
             <Button size="xs" variant="neutral" icon={<DesktopIcon />} onClick={() => setShowOpenAi(true)}>
@@ -450,7 +450,6 @@ function ProjectPageContent({
         )
       ) : null}
 
-      {copy.dialog}
       {showCopies ? (
         <Suspense fallback={null}>
           <CopiesDialog

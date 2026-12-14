@@ -110,7 +110,7 @@ export function ProjectsHome() {
           <OwnProjects action={addProject} onDialog={setDialog} />
         )
       ) : (
-        <EmptyProjectsOnboarding />
+        <EmptyProjectsOnboarding hasContext={false} />
       )}
       <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
       {dialog?.kind === 'new' ? <ShipAppDialog initialMethod="blank" onClose={() => setDialog(null)} /> : null}
@@ -908,16 +908,39 @@ function SectionHeading({ id, action, children }: { id: string; action: ReactNod
   );
 }
 
-function EmptyProjectsOnboarding() {
+function EmptyProjectsOnboarding({ hasContext = true }: { hasContext?: boolean }) {
   const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [checkedBilling, setCheckedBilling] = useState(hasContext);
 
   useEffect(() => {
+    if (hasContext) {
+      return undefined;
+    }
     const controller = new AbortController();
     loadBillingStatus(controller.signal)
-      .then(setBilling)
-      .catch(() => undefined);
+      .then((status) => {
+        if (!controller.signal.aborted) {
+          setBilling(status);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCheckedBilling(true);
+        }
+      });
     return () => controller.abort();
-  }, []);
+  }, [hasContext]);
+
+  if (!checkedBilling) {
+    return (
+      <div
+        role="status"
+        aria-label="Loading workspace"
+        className="showcase-card h-44 max-w-2xl animate-pulse bg-bolt-elements-background-depth-2/60"
+      />
+    );
+  }
 
   if (billing && !billing.limits.canHost) {
     return (

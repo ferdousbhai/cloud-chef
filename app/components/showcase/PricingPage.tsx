@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@ui/Button';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { loadBillingStatus, openBillingPortal, startHostingCheckout, type BillingStatus } from '~/lib/billing-api';
-import { authClient } from '~/lib/auth-client';
+import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -64,10 +64,20 @@ const FAQ = [
   },
 ] as const;
 
+function requestedCheckoutPlan(): PaidHostingPlan | null {
+  if (!('window' in globalThis)) {
+    return null;
+  }
+  const param = new URLSearchParams(window.location.search).get('checkout');
+  return param === 'starter' || param === 'pro' ? param : null;
+}
+
 export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: boolean }) {
   const { data: session } = authClient.useSession();
   const [billing, setBilling] = useState<BillingStatus | null>(null);
-  const [busyPlan, setBusyPlan] = useState<PaidHostingPlan | 'portal' | null>(null);
+  const [busyPlan, setBusyPlan] = useState<PaidHostingPlan | 'portal' | 'sign-in' | null>(null);
+  const [pendingCheckout, setPendingCheckout] = useState<PaidHostingPlan | null>(requestedCheckoutPlan);
+  const autoCheckoutStarted = useRef(false);
 
   useEffect(() => {
     if (!session) {
@@ -93,6 +103,39 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
       setBusyPlan(null);
     }
   };
+
+  const startSignIn = async (key: PaidHostingPlan | 'sign-in', returnPath: string) => {
+    setBusyPlan(key);
+    try {
+      await signInWithGoogle(new URL(returnPath, window.location.origin).href);
+    } catch (error) {
+      lazyToast.error(messageOf(error, 'Unable to start Google sign-in.'));
+      setBusyPlan(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!session || !billing || !pendingCheckout || autoCheckoutStarted.current) {
+      return;
+    }
+    autoCheckoutStarted.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('checkout');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    if (!billing.stripeEnabled || billing.tier === pendingCheckout) {
+      void Promise.resolve().then(() => setPendingCheckout(null));
+      return;
+    }
+    const openUrl = hasActivePaidSub ? openBillingPortal() : startHostingCheckout(pendingCheckout);
+    void openUrl
+      .then((target) => {
+        window.location.assign(target);
+      })
+      .catch((error) => {
+        lazyToast.error(messageOf(error, 'Could not start checkout right now.'));
+        setPendingCheckout(null);
+      });
+  }, [billing, hasActivePaidSub, pendingCheckout, session]);
 
   return (
     <ShowcaseShell>
@@ -154,32 +197,42 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                       </LinkButton>
                     ) : !stripeEnabled ? (
                       <div className="grid gap-1.5 text-center">
-                        <LinkButton
-                          to={session ? '/settings' : '/sign-in'}
-                          variant="neutral"
-                          size="sm"
-                          className="w-full justify-center"
-                        >
-                          {session ? 'Check plan in Settings' : 'Sign in with Google'}
-                        </LinkButton>
+                        {session ? (
+                          <LinkButton to="/settings" variant="neutral" size="sm" className="w-full justify-center">
+                            Check plan in Settings
+                          </LinkButton>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="neutral"
+                            className="w-full justify-center"
+                            loading={busyPlan === 'sign-in'}
+                            disabled={busyPlan !== null}
+                            onClick={() => void startSignIn('sign-in', '/settings')}
+                          >
+                            Sign in with Google
+                          </Button>
+                        )}
                         <span className="text-xs text-content-tertiary">Invite-only beta; checkout opening soon</span>
                       </div>
                     ) : !session ? (
-                      <LinkButton
-                        to="/sign-in"
-                        variant={highlighted ? 'primary' : 'neutral'}
-                        size="sm"
-                        className="w-full justify-center"
-                      >
-                        {plan.id === 'pro' ? 'Get Pro' : 'Get Starter'}
-                      </LinkButton>
-                    ) : (
                       <Button
                         size="sm"
                         variant={highlighted ? 'primary' : 'neutral'}
                         className="w-full justify-center"
                         loading={busyPlan === plan.id}
                         disabled={busyPlan !== null}
+                        onClick={() => void startSignIn(plan.id, `/pricing?checkout=${plan.id}`)}
+                      >
+                        {plan.id === 'pro' ? 'Get Pro' : 'Get Starter'}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant={highlighted ? 'primary' : 'neutral'}
+                        className="w-full justify-center"
+                        loading={busyPlan === plan.id || pendingCheckout === plan.id}
+                        disabled={busyPlan !== null || pendingCheckout !== null}
                         onClick={() => void startPaid(plan.id)}
                       >
                         {hasActivePaidSub
@@ -203,9 +256,21 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
               <span className="font-mono text-xs text-content-tertiary">($0)</span>: browse public apps, comment, and
               edit shared projects. Invited friends host free (10 projects, 30 deploys/day, all add-ons).
             </p>
-            <LinkButton to={session ? '/explore' : '/sign-in'} variant="neutral" size="xs">
-              {session ? 'Explore live apps' : 'Sign in with Google'}
-            </LinkButton>
+            {session ? (
+              <LinkButton to="/explore" variant="neutral" size="xs">
+                Explore live apps
+              </LinkButton>
+            ) : (
+              <Button
+                variant="neutral"
+                size="xs"
+                loading={busyPlan === 'sign-in'}
+                disabled={busyPlan !== null}
+                onClick={() => void startSignIn('sign-in', '/explore')}
+              >
+                Sign in with Google
+              </Button>
+            )}
           </div>
         </section>
 

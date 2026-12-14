@@ -522,7 +522,7 @@ describe('creating a project from the command line without a configured hosting 
     });
     expect(answer.status).toBe(503);
     expect(await answer.json()).toEqual({
-      error: 'CloudChef hosting is warming up. Try again in a moment.',
+      error: 'GhostBuild hosting is warming up. Try again in a moment.',
     });
   });
 });

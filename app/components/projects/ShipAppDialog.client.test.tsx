@@ -61,7 +61,7 @@ describe('ShipAppDialog', () => {
     expect(writeText).toHaveBeenCalledWith(promptText());
 
     const mcpToggle = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Connect desktop app (MCP)',
+      (button) => button.textContent === 'Desktop app (MCP)',
     );
     await act(async () => mcpToggle?.click());
     expect(document.querySelector('[aria-label="Antigravity MCP config"]')?.textContent).toContain('/mcp');

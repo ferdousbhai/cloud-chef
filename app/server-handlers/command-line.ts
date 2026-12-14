@@ -804,7 +804,7 @@ export function copyProjectAction({ request, env }: { request: Request; env: Env
       connectionId = ensured?.connectionId ?? null;
     }
     if (!connectionId) {
-      return Response.json({ error: 'CloudChef hosting is not ready yet. Try again shortly.' }, { status: 503 });
+      return Response.json({ error: 'GhostBuild hosting is not ready yet. Try again shortly.' }, { status: 503 });
     }
     const source = await findReadable(env.DB, { id: body.data.projectId }, session.user.id);
     if (!source) {
@@ -913,7 +913,7 @@ async function creatableAccountNamed(_request: Request, env: Env, userId: string
   if (creatable.length === 0) {
     return {
       status: 503,
-      error: 'CloudChef hosting is warming up. Try again in a moment.',
+      error: 'GhostBuild hosting is warming up. Try again in a moment.',
     };
   }
   const names = creatable.map((option) => workspaceName(option));

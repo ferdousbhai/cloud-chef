@@ -3,10 +3,10 @@ import { DesktopIcon, GitHubLogoIcon, PlusIcon, UploadIcon } from '~/components/
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { TextInput } from '@ui/TextInput';
-import { LinkButton } from '~/components/ui/LinkButton';
-import { authClient } from '~/lib/auth-client';
+import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { createProject, openProjectPage } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
+import { lazyToast } from '~/lib/lazy-toast';
 import { DESCRIPTION_MAX } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { StartWithAiPrompt } from './AntigravityWalkthrough';
@@ -35,7 +35,18 @@ export function ShipAppDialog({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [creating, setCreating] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const startSignIn = async () => {
+    setSigningIn(true);
+    try {
+      await signInWithGoogle(window.location.href);
+    } catch (cause) {
+      lazyToast.error(messageOf(cause, 'Unable to start Google sign-in.'));
+      setSigningIn(false);
+    }
+  };
 
   if (method === 'zip' && session) {
     return (
@@ -111,9 +122,9 @@ export function ShipAppDialog({
           <StartWithAiPrompt
             promptActions={
               !session ? (
-                <LinkButton to="/sign-in" variant="neutral" size="sm" onClick={onClose}>
-                  Sign in first
-                </LinkButton>
+                <Button variant="neutral" size="sm" loading={signingIn} onClick={() => void startSignIn()}>
+                  Sign in with Google
+                </Button>
               ) : null
             }
           />
@@ -121,9 +132,9 @@ export function ShipAppDialog({
           <div className="grid gap-3">
             <p className="text-content-secondary">Sign in with Google to create or import projects.</p>
             <div>
-              <LinkButton to="/sign-in" variant="primary" size="sm" onClick={onClose}>
+              <Button variant="primary" size="sm" loading={signingIn} onClick={() => void startSignIn()}>
                 Sign in with Google
-              </LinkButton>
+              </Button>
             </div>
           </div>
         ) : (

@@ -39,7 +39,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function start(env: Env, options: { separateAccount?: boolean } = {}) {
+async function start(env: Env, options: { selectAccount?: boolean } = {}) {
   const response = await startGoogleSignInAction({
     request: new Request(`${ORIGIN}/api/auth/google/start`, {
       method: 'POST',
@@ -72,6 +72,7 @@ describe('Google sign-in', () => {
     expect(authorizationUrl.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorizationUrl.searchParams.get('scope')).toBe('openid email profile');
     expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(`${ORIGIN}${GOOGLE_RETURN_PATH}`);
+    expect(authorizationUrl.searchParams.get('prompt')).toBeNull();
 
     const fetchGoogle = google({
       sub: 'g-1',
@@ -87,7 +88,7 @@ describe('Google sign-in', () => {
     expect(tokenBody).toContain('code_verifier=');
 
     const session = await sessionFrom(env, done);
-    expect(session?.user).toMatchObject({ email: 'sam@acme.com', name: 'Sam' });
+    expect(session?.user).toMatchObject({ email: 'sam@acme.com', name: 'Sam', username: 'sam' });
     expect(database.prepare('SELECT google_subject FROM "user" WHERE email = ?').get('sam@acme.com')).toEqual({
       google_subject: 'g-1',
     });
@@ -255,6 +256,25 @@ describe('Google sign-in', () => {
     });
     const { authorizationUrl } = z.object({ authorizationUrl: z.string() }).parse(await response.json());
     expect(new URL(authorizationUrl).searchParams.get('redirect_uri')).toBe(`${ORIGIN}${GOOGLE_RETURN_PATH}`);
+  });
+
+  it('auto-assigns unique non-reserved usernames and supports explicit account selection', async () => {
+    const { env } = setup();
+    const { authorizationUrl } = await start(env, { selectAccount: true });
+    expect(authorizationUrl.searchParams.get('prompt')).toBe('select_account');
+
+    // First "sam" gets "sam", second gets "sam-2", and reserved "admin" falls back to a valid handle.
+    google({ sub: 'g-sam-1', email: 'sam@one.example', email_verified: true, name: 'Sam' });
+    const first = await completeGoogleSignInAction({ request: callback((await start(env)).state), env });
+    expect((await sessionFrom(env, first))?.user.username).toBe('sam');
+
+    google({ sub: 'g-sam-2', email: 'sam@two.example', email_verified: true, name: 'Sam' });
+    const second = await completeGoogleSignInAction({ request: callback((await start(env)).state), env });
+    expect((await sessionFrom(env, second))?.user.username).toBe('sam-2');
+
+    google({ sub: 'g-admin', email: 'admin@two.example', email_verified: true, name: 'Admin' });
+    const reserved = await completeGoogleSignInAction({ request: callback((await start(env)).state), env });
+    expect((await sessionFrom(env, reserved))?.user.username).toBe('maker');
   });
 
   it('reports itself unavailable without a Google client', async () => {

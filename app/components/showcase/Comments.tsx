@@ -114,48 +114,51 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
 
   /** Posts `body` as a new thread, or as a reply in the thread being replied to. */
   const add = (body: string, done: () => void) =>
-    signedIn('Sign in to comment.', () => {
-      if (viewer?.signedIn && !viewer.me.username) {
-        lazyToast.error('Choose a username in Settings before commenting.');
-        return;
-      }
-      setSending(true);
-      const thread = replyingTo;
-      const posting = thread
-        ? addReply(thread.id, body).then(({ comment }) => {
-            setThreads(
-              (current) =>
-                current?.map((each) =>
-                  // The list read again while this was posted may hold it already.
-                  each.id === thread.id && !each.replies.some((reply) => reply.id === comment.id)
-                    ? {
-                        ...each,
-                        replies: [...each.replies, comment],
-                        replyCount: each.replyCount + 1,
-                      }
-                    : each,
-                ) ?? null,
-            );
-            setAdded(comment.id);
+    signedIn(
+      () => {
+        if (viewer?.signedIn && !viewer.me.username) {
+          lazyToast.error('Choose a username in Settings before commenting.');
+          return;
+        }
+        setSending(true);
+        const thread = replyingTo;
+        const posting = thread
+          ? addReply(thread.id, body).then(({ comment }) => {
+              setThreads(
+                (current) =>
+                  current?.map((each) =>
+                    // The list read again while this was posted may hold it already.
+                    each.id === thread.id && !each.replies.some((reply) => reply.id === comment.id)
+                      ? {
+                          ...each,
+                          replies: [...each.replies, comment],
+                          replyCount: each.replyCount + 1,
+                        }
+                      : each,
+                  ) ?? null,
+              );
+              setAdded(comment.id);
+            })
+          : startProjectThread(projectId, body).then(({ thread: started }) => {
+              setThreads((current) => [
+                ...(current ?? []).filter((each) => each.pinned && each.id !== started.id),
+                started,
+                ...(current ?? []).filter((each) => !each.pinned && each.id !== started.id),
+              ]);
+              setOpen((count) => count + 1);
+              setAdded(started.id);
+            });
+        posting
+          .then(() => {
+            onCount?.(1);
+            setReplyingTo(null);
+            done();
           })
-        : startProjectThread(projectId, body).then(({ thread: started }) => {
-            setThreads((current) => [
-              ...(current ?? []).filter((each) => each.pinned && each.id !== started.id),
-              started,
-              ...(current ?? []).filter((each) => !each.pinned && each.id !== started.id),
-            ]);
-            setOpen((count) => count + 1);
-            setAdded(started.id);
-          });
-      posting
-        .then(() => {
-          onCount?.(1);
-          setReplyingTo(null);
-          done();
-        })
-        .catch((cause) => lazyToast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
-        .finally(() => setSending(false));
-    });
+          .catch((cause) => lazyToast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
+          .finally(() => setSending(false));
+      },
+      'window' in globalThis ? `${window.location.pathname}?tab=comments#comments` : undefined,
+    );
 
   const change = (thread: PostThread, what: ThreadChange) =>
     changeThread(thread.id, what)
@@ -742,7 +745,20 @@ export function CommentForm({
   state: ThreadsState;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const [text, setText] = useState('');
+  const { viewer } = useShowcaseViewer();
+  const draftKey = `gb_comment_draft_${state.projectId}`;
+  const [text, setText] = useState(() => {
+    try {
+      const saved = window.sessionStorage.getItem(draftKey);
+      if (saved) {
+        window.sessionStorage.removeItem(draftKey);
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    return '';
+  });
   const [cursor, setCursor] = useState(0);
   const [chosen, setChosen] = useState(0);
   const own = useRef<HTMLTextAreaElement | null>(null);
@@ -754,6 +770,13 @@ export function CommentForm({
     event.preventDefault();
     const body = text.trim();
     if (body) {
+      if (!viewer?.signedIn) {
+        try {
+          window.sessionStorage.setItem(draftKey, body);
+        } catch {
+          // Ignore storage errors.
+        }
+      }
       state.add(body, () => setText(''));
     }
   };
