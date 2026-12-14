@@ -204,8 +204,20 @@ function personProjectsStatement(
   db: D1Database,
   username: string,
   cursor?: ShowcaseCursor | null,
+  viewerId?: string | null,
 ): D1PreparedStatement {
   const [pinned, updatedAt, id] = scoredCursorValues(cursor, 1);
+  if (viewerId) {
+    return db
+      .prepare(
+        `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
+         WHERE owners.username = ?1
+           AND (${PUBLIC_PROJECT} OR (projects.created_by = ?6 AND projects.slug IS NOT NULL AND owners.username IS NOT NULL))
+           AND ${beforeScoredCursor('projects.pinned', '?2', '?3', '?4')}
+         ORDER BY projects.pinned DESC, ${UPDATED_EXPR} DESC, projects.id DESC LIMIT ?5`,
+      )
+      .bind(username, pinned, updatedAt, id, PAGE_SIZE, viewerId);
+  }
   return db
     .prepare(
       `SELECT ${PROJECT_VIEW_COLUMNS} FROM ${PROJECT_VIEW_FROM}
@@ -221,13 +233,14 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
   return row ? toPublicPerson(row) : null;
 }
 
-/** A person's public projects, pinned first then newest activity first, a page at a time. */
+/** A person's projects, pinned first then newest activity first (includes private ones only for the owner). */
 export async function listPersonProjects(
   db: D1Database,
   username: string,
   cursor?: ShowcaseCursor | null,
+  viewerId?: string | null,
 ): Promise<{ projects: PublicProjectView[]; next: ShowcaseCursor | null }> {
-  const { results } = await personProjectsStatement(db, username, cursor).all<ProjectViewRow>();
+  const { results } = await personProjectsStatement(db, username, cursor, viewerId).all<ProjectViewRow>();
   return { projects: results.map(toProjectView), next: cursorOf(results, PAGE_SIZE, (row) => row.pinned) };
 }
 

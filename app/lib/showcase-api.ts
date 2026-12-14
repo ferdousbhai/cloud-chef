@@ -78,11 +78,18 @@ function cursorQuery(cursor: ShowcaseCursor | null): string {
   return params.toString();
 }
 
-export function loadPersonProjects(username: string, cursor: ShowcaseCursor | null) {
+export function loadPersonProjects(
+  username: string,
+  cursor: ShowcaseCursor | null,
+  options?: { includePrivate?: boolean; signal?: AbortSignal },
+) {
   const tail = cursorQuery(cursor);
+  const extra = options?.includePrivate ? '&includePrivate=1' : '';
   return getJson(
-    `/api/showcase/person?username=${encodeURIComponent(username)}${tail ? `&${tail}` : ''}`,
+    `/api/showcase/person?username=${encodeURIComponent(username)}${extra}${tail ? `&${tail}` : ''}`,
     projectsPageSchema,
+    undefined,
+    options?.signal,
   );
 }
 

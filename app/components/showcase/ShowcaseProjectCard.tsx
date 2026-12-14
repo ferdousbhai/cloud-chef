@@ -37,6 +37,8 @@ export function ShowcaseProjectCard({
         siteFrameable={project.siteFrameable}
         coverUrl={project.coverUrl}
         pinned={showPinned && Boolean(project.pinned)}
+        isPublic={project.isPublic}
+        showPrivacyBadge={!project.isPublic}
         eager={eager}
         href={project.path}
       />

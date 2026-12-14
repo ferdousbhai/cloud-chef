@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CheckIcon, Share2Icon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -12,7 +12,7 @@ import { ShowcaseViewerProvider, useShowcaseViewer } from './ViewerContext';
 
 const Modal = lazy(() => import('@ui/Modal').then((module) => ({ default: module.Modal })));
 
-type ProfileFilter = 'all' | 'live' | 'remixes';
+type ProfileFilter = 'all' | 'live' | 'private' | 'remixes';
 
 /**
  * Minimalist visual profile at `/<username>`: avatar with live-apps ring, handle, mono stats, bio,
@@ -35,9 +35,14 @@ export function PersonPage({
   const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
   const profileUsernames = useMemo(() => [person.username], [person.username]);
 
-  const loadMore = () => {
+  const replaceProjects = useCallback((nextProjects: PublicProjectView[], nextCursor: ShowcaseCursor | null) => {
+    setProjects(nextProjects);
+    setNext(nextCursor);
+  }, []);
+
+  const loadMore = (includePrivate: boolean) => {
     setLoadingMore(true);
-    loadPersonProjects(person.username, next)
+    loadPersonProjects(person.username, next, { includePrivate })
       .then((page) => {
         setProjects((current) => [...current, ...page.projects]);
         setNext(page.next);
@@ -54,6 +59,7 @@ export function PersonPage({
         next={next}
         loadingMore={loadingMore}
         onPersonChange={setPerson}
+        onReplaceProjects={replaceProjects}
         onLoadMore={loadMore}
       />
     </ShowcaseViewerProvider>
@@ -66,6 +72,7 @@ function PersonPageContent({
   next,
   loadingMore,
   onPersonChange,
+  onReplaceProjects,
   onLoadMore,
 }: {
   person: PublicPerson;
@@ -73,25 +80,46 @@ function PersonPageContent({
   next: ShowcaseCursor | null;
   loadingMore: boolean;
   onPersonChange: (nextPerson: PublicPerson) => void;
-  onLoadMore: () => void;
+  onReplaceProjects: (projects: PublicProjectView[], next: ShowcaseCursor | null) => void;
+  onLoadMore: (includePrivate: boolean) => void;
 }) {
   const { viewer, isFollowing, toggleFollow, hasLiked, likeCountFor, toggleLike } = useShowcaseViewer();
   const [copiedProfile, setCopiedProfile] = useState(false);
   const [filter, setFilter] = useState<ProfileFilter>('all');
   const own = viewer?.signedIn === true && viewer.me.username === person.username;
   const following = isFollowing(person.username);
+
+  useEffect(() => {
+    if (!own) {
+      return;
+    }
+    const controller = new AbortController();
+    loadPersonProjects(person.username, null, { includePrivate: true, signal: controller.signal })
+      .then((page) => {
+        if (!controller.signal.aborted) {
+          onReplaceProjects(page.projects, page.next);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [own, person.username, onReplaceProjects]);
+
   const liveCount = projects.filter((project) => Boolean(project.siteUrl)).length;
+  const privateCount = projects.filter((project) => !project.isPublic).length;
   const remixCount = projects.filter((project) => Boolean(project.remixedFrom)).length;
+  const displayedProjectCount = own ? Math.max(person.projects, projects.length) : person.projects;
   const followers = person.followers ?? 0;
   const followingCount = person.following ?? 0;
 
-  const showFilters = projects.length >= 2 && (liveCount < projects.length || remixCount > 0);
+  const showFilters = projects.length >= 2 && (liveCount < projects.length || privateCount > 0 || remixCount > 0);
   const filteredProjects =
     filter === 'live'
       ? projects.filter((project) => Boolean(project.siteUrl))
-      : filter === 'remixes'
-        ? projects.filter((project) => Boolean(project.remixedFrom))
-        : projects;
+      : filter === 'private'
+        ? projects.filter((project) => !project.isPublic)
+        : filter === 'remixes'
+          ? projects.filter((project) => Boolean(project.remixedFrom))
+          : projects;
 
   const shareProfile = async () => {
     const profileUrl = `${window.location.origin}/${person.username}`;
@@ -157,8 +185,10 @@ function PersonPageContent({
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-content-secondary">
               <span>
-                <strong className="font-mono font-semibold text-content-primary tabular-nums">{person.projects}</strong>{' '}
-                {person.projects === 1 ? 'project' : 'projects'}
+                <strong className="font-mono font-semibold text-content-primary tabular-nums">
+                  {displayedProjectCount}
+                </strong>{' '}
+                {displayedProjectCount === 1 ? 'project' : 'projects'}
               </span>
               {liveCount > 0 ? (
                 <span className="inline-flex items-center gap-1.5">
@@ -203,6 +233,7 @@ function PersonPageContent({
               [
                 { id: 'all', label: `All (${projects.length})` },
                 ...(liveCount > 0 ? [{ id: 'live' as const, label: `Live (${liveCount})` }] : []),
+                ...(privateCount > 0 ? [{ id: 'private' as const, label: `Private (${privateCount})` }] : []),
                 ...(remixCount > 0 ? [{ id: 'remixes' as const, label: `Remixes (${remixCount})` }] : []),
               ] as const
             ).map((option) => (
@@ -247,18 +278,22 @@ function PersonPageContent({
                 showOwner={false}
                 showPinned
                 showVisit={false}
-                like={{
-                  liked: hasLiked(project.id),
-                  count: likeCountFor(project.id, project.likeCount ?? 0),
-                  onToggle: () => toggleLike(project.id, project.likeCount ?? 0),
-                }}
+                like={
+                  project.isPublic
+                    ? {
+                        liked: hasLiked(project.id),
+                        count: likeCountFor(project.id, project.likeCount ?? 0),
+                        onToggle: () => toggleLike(project.id, project.likeCount ?? 0),
+                      }
+                    : undefined
+                }
               />
             ))}
           </ul>
         )}
         {next ? (
           <div className="mt-8 flex justify-center">
-            <Button variant="neutral" loading={loadingMore} onClick={onLoadMore}>
+            <Button variant="neutral" loading={loadingMore} onClick={() => onLoadMore(own)}>
               Load more
             </Button>
           </div>

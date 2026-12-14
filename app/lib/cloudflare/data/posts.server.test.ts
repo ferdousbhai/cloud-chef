@@ -113,6 +113,12 @@ describe('code-first public projects and profiles', () => {
 
     const listed = await listPersonProjects(db, 'sara');
     expect(listed.projects.map((project) => project.slug)).toEqual(['cli-tool', 'recipe-box']);
+    // Signed-in owner sees their own private projects too; another signed-in user does not.
+    const listedForOwner = await listPersonProjects(db, 'sara', null, 'sara');
+    expect(listedForOwner.projects.map((project) => project.slug)).toEqual(['diary', 'cli-tool', 'recipe-box']);
+    expect(listedForOwner.projects.find((project) => project.slug === 'diary')?.isPublic).toBe(false);
+    const listedForOther = await listPersonProjects(db, 'sara', null, 'ben');
+    expect(listedForOther.projects.map((project) => project.slug)).toEqual(['cli-tool', 'recipe-box']);
     expect(listed.projects.find((project) => project.slug === 'cli-tool')).toMatchObject({
       name: 'CLI Tool',
       description: 'A code-only CLI utility',

@@ -198,13 +198,16 @@ export const toggleFollowAction: Handler = ({ request, env }) =>
     return json(await toggleFollowUser(env.DB, { followerId: session.user.id, targetUsername: body.data.username }));
   });
 
-/** `GET /api/showcase/person?username=&before=&beforeId=`: the next page of a person's public projects. */
+/** `GET /api/showcase/person?username=&before=&beforeId=`: a person's projects (includes private only for the owner). */
 export const personPageAction: Handler = async ({ request, env }) => {
   const url = new URL(request.url);
   const username = USERNAME.safeParse(url.searchParams.get('username'));
-  return username.success
-    ? json(await listPersonProjects(env.DB, username.data, cursorFrom(url)))
-    : json({ error: 'Name a person.' }, 400);
+  if (!username.success) {
+    return json({ error: 'Name a person.' }, 400);
+  }
+  const includePrivate = url.searchParams.get('includePrivate') === '1';
+  const session = includePrivate ? await getAuthSession(env, request) : null;
+  return json(await listPersonProjects(env.DB, username.data, cursorFrom(url), session?.user.id ?? null));
 };
 
 /** `GET /api/showcase/threads?projectId=<id>` (or legacy `postId=<id>`): a project's comment threads. */
