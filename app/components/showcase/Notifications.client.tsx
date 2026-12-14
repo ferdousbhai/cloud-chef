@@ -128,7 +128,7 @@ function describe(item: NotificationView): ReactNode {
     case 'comment_replied':
       return (
         <>
-          {item.actor ? <Person actor={item.actor} /> : 'CloudChef'} replied in {threadName(item)} on{' '}
+          {item.actor ? <Person actor={item.actor} /> : 'GhostBuild'} replied in {threadName(item)} on{' '}
           <Project item={item} />
           {item.detail ? <span className="text-content-secondary">: “{item.detail}”</span> : '.'}
         </>

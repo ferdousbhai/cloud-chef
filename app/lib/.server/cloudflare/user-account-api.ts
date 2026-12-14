@@ -2,7 +2,7 @@ import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_CONTAINER_SCHEDULING_POLICY } from './account-runtime-image';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '~/lib/bounded-body';
 
-const CLOUDCHEF_CONTROL_PLANE_ENDPOINT = 'https://cloudchef.build';
+const CLOUDCHEF_CONTROL_PLANE_ENDPOINT = 'https://ghostbuild.dev';
 const WORKER_PREVIEW_URLS_ENABLED = false as const;
 
 const plainObjectSchema = z.looseObject({});

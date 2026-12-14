@@ -18,7 +18,7 @@ function cliCommands(): string[] {
 describe('public/llms.txt', () => {
   it('follows llms.txt: one H1, then a blockquote summary', () => {
     const lines = llmsTxt.split('\n');
-    expect(lines[0]).toBe('# CloudChef');
+    expect(lines[0]).toBe('# GhostBuild');
     expect(lines.filter((line) => line.startsWith('# '))).toHaveLength(1);
     expect(lines[2]).toMatch(/^> \S/);
   });
@@ -32,8 +32,8 @@ describe('public/llms.txt', () => {
     expect(missing).toEqual([]);
   });
 
-  it('links only to pages and files CloudChef serves', () => {
-    const paths = [...llmsTxt.matchAll(/\]\(https:\/\/cloudchef\.build(\/[^)]*)\)/g)].map((match) => match[1]!);
+  it('links only to pages and files GhostBuild serves', () => {
+    const paths = [...llmsTxt.matchAll(/\]\(https:\/\/ghostbuild\.dev(\/[^)]*)\)/g)].map((match) => match[1]!);
     expect(paths.length).toBeGreaterThan(5);
     const missing = paths.filter((path) => {
       if (path === '/') {

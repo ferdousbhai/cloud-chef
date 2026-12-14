@@ -5,7 +5,13 @@ import { getAuthSession } from '~/lib/.server/auth';
 import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { GitHubError } from '~/lib/.server/github/github-api';
 import { gitHubAppFromEnv, type GitHubApp } from '~/lib/.server/github/github-app';
-import { readCookie, readJsonRequest, safeReturnTo, serializeCookie } from '~/lib/.server/request-guards';
+import {
+  hostCookieName,
+  readCookie,
+  readJsonRequest,
+  safeReturnTo,
+  serializeCookie,
+} from '~/lib/.server/request-guards';
 import { findMembership, isActiveAdmin } from '~/lib/cloudflare/data/organization-access.server';
 import {
   listGitHubInstallations,
@@ -119,7 +125,7 @@ async function completeInstallation(args: {
   let returnTo: string | null = null;
   const back = (message: GitHubReturnMessage) => args.back(message, returnTo);
   const url = new URL(request.url);
-  const state = readCookie(request, STATE_COOKIE);
+  const state = readCookie(request, hostCookieName(STATE_COOKIE, request));
   // The state GitHub carries back must be the one this browser started with: a link carrying someone
   // else's installation and code can't finish a half-finished connection.
   if (!state || url.searchParams.get('state') !== state) {
@@ -463,5 +469,5 @@ function redirect(location: URL, request: Request): Response {
 }
 
 function githubReturnCookie(value: string, maxAge: number, request: Request): string {
-  return serializeCookie({ name: STATE_COOKIE, value, path: GITHUB_RETURN_PATH, maxAge, request });
+  return serializeCookie({ name: hostCookieName(STATE_COOKIE, request), value, path: '/', maxAge, request });
 }

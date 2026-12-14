@@ -5,8 +5,8 @@ import { CLOUDCHEF_OPERATOR, TRUST_PAGE_HEADINGS, createPublicBetaTrustPageHead 
 export const Route = createFileRoute('/privacy')({
   head: () =>
     createPublicBetaTrustPageHead({
-      title: 'Privacy | CloudChef',
-      description: 'How CloudChef handles your Google sign-in, project code, live apps, and account data.',
+      title: 'Privacy | GhostBuild',
+      description: 'How GhostBuild handles your Google sign-in, project code, live apps, and account data.',
       path: '/privacy',
     }),
   component: PrivacyPage,
@@ -16,7 +16,7 @@ function PrivacyPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.privacy}
-      summary="CloudChef is operated by SummonGhost, Inc. You sign in with Google, build locally with your AI coding agents, and store and host your projects on CloudChef’s managed infrastructure."
+      summary="GhostBuild is operated by SummonGhost, Inc. You sign in with Google, build locally with your AI coding agents, and store and host your projects on GhostBuild’s managed infrastructure."
     >
       <TrustSection title="Operator">
         <TrustPairs
@@ -27,11 +27,11 @@ function PrivacyPage() {
         />
       </TrustSection>
 
-      <TrustSection title="What CloudChef stores">
+      <TrustSection title="What GhostBuild stores">
         <ul>
           <li>
             <strong>Google account profile:</strong> your Google subject ID, verified email address, display name,
-            profile image URL, and the CloudChef `@username` and bio you choose.
+            profile image URL, and the GhostBuild `@username` and bio you choose.
           </li>
           <li>
             <strong>Sessions &amp; CLI tokens:</strong> hashed session cookies and hashed personal command-line tokens
@@ -40,7 +40,7 @@ function PrivacyPage() {
           <li>
             <strong>Projects &amp; deployments:</strong> git repositories, commit history, build logs, live deployment
             metadata, environment secret names (secret values are passed straight to isolated runtime storage and never
-            stored in CloudChef’s control-plane database), collaborator shares, and comment threads.
+            stored in GhostBuild’s control-plane database), collaborator shares, and comment threads.
           </li>
           <li>
             <strong>Optional GitHub imports:</strong> when you choose to import from GitHub, installation metadata used
@@ -51,16 +51,16 @@ function PrivacyPage() {
 
       <TrustSection title="Infrastructure and sub-processors">
         <p>
-          CloudChef runs its platform and hosts user repositories, builds, and live applications on managed cloud
+          GhostBuild runs its platform and hosts user repositories, builds, and live applications on managed cloud
           infrastructure (such as Cloudflare and Google Cloud) under strict per-project isolation. User-deployed apps
-          are served on isolated origins separate from <code>cloudchef.build</code>.
+          are served on isolated origins under <code>*.ghostbuild.dev</code> with host-only session cookies.
         </p>
       </TrustSection>
 
       <TrustSection title="Your controls">
         <p>
           From <Link to="/settings">Settings → Privacy &amp; data</Link>, you can download a JSON copy of your account
-          record or permanently delete your CloudChef account after a fresh Google sign-in. You can download any
+          record or permanently delete your GhostBuild account after a fresh Google sign-in. You can download any
           project’s source code anytime via <strong>Download ZIP</strong> or <code>git clone</code>.
         </p>
         <p>

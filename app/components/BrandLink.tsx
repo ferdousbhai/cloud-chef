@@ -15,12 +15,12 @@ export function BrandLink({
       to="/"
       reloadDocument={variant === 'header'}
       className={classNames({ 'app-brand-lockup': variant === 'page' }, className)}
-      aria-label="CloudChef home"
+      aria-label="GhostBuild home"
     >
       <span className="cloudchef-brand-mark" aria-hidden>
-        <img src="/cloudchef-logo.svg?v=3" alt="" width={30} height={30} />
+        <img src="/ghostbuild-logo.svg?v=1" alt="" width={30} height={30} />
       </span>
-      <span className={nameClassName}>CloudChef</span>
+      <span className={nameClassName}>GhostBuild</span>
     </Link>
   );
 }

@@ -1,7 +1,8 @@
-# CloudChef
+# GhostBuild (formerly CloudChef)
 
 A visual, friendly alternative to GitHub built for the generation that grew up on Instagram: a place where a person's
-code and live deployments live together. Users sign in with Google OAuth, build locally by talking to their AI coding
+code and live deployments live together at `https://ghostbuild.dev` (with `cloudchef.build` 308-redirecting to
+`ghostbuild.dev`). Users sign in with Google OAuth (`__Host-` host-only cookies), build locally by talking to their AI coding
 agents (Antigravity, Claude Code, Codex, or any agent harness via the built-in `cloudchef` skill and CLI), and push
 with git. Hosting and deployment are handled internally on CloudChef's own managed infrastructure (behind a
 provider-agnostic `HostingProvider` abstraction—starting with our own Cloudflare backend under strict per-project
@@ -36,7 +37,7 @@ This repository holds the control plane (`app/`), the managed hosting runtime (`
 
 - Product code is self-contained in this repository; do not depend on sibling repositories.
 - Hosting and deployment are strictly internal platform concerns behind `app/lib/.server/hosting/`; users never connect a cloud account or see cloud-vendor setup in the product.
-- Every project on managed hosting is strictly isolated: deterministic unique deployment names (`cc-<slug>-<id8>`), per-project scoped resources (`p-<id12>-*`), no cross-project service/DB/KV/R2/Queue/Workflow bindings, user apps served on origins separate from `cloudchef.build`, and operator zones never exposed to non-operator users.
+- Every project on managed hosting is strictly isolated: deterministic unique deployment names (`cc-<slug>-<id8>`), per-project scoped resources (`p-<id12>-*`), no cross-project service/DB/KV/R2/Queue/Workflow bindings, user apps served on `*.ghostbuild.dev` isolated from `ghostbuild.dev` via `__Host-` host-only cookies, and operator zones never exposed to non-operator users.
 - Runtime secret values are never stored in CloudChef D1 or Durable Object storage.
 - Every new top-level page is added to `RESERVED` in `app/lib/usernames.ts` first: people's pages are at `/<username>`.
 - Do not hand-edit generated route trees, Worker binding types, or generated bundle modules. After changing `account-runtime/`, run `pnpm run generate:artifacts`.

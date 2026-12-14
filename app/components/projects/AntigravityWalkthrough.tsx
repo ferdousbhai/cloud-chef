@@ -28,7 +28,7 @@ export function AntigravityWalkthrough({
   const [copiedInstall, setCopiedInstall] = useState(false);
   const [failed, setFailed] = useState(false);
   const copied = copiedPrompt === prompt;
-  const origin = 'window' in globalThis ? window.location.origin : 'https://cloudchef.build';
+  const origin = 'window' in globalThis ? window.location.origin : 'https://ghostbuild.dev';
   const installCmd = `curl -fsSL ${origin}/install.sh | bash && cloudchef auth login`;
 
   const copyPrompt = async () => {
@@ -130,7 +130,7 @@ export function AntigravityWalkthrough({
 /** Shared 2-intent ("Build something new" / "Save a local folder") AI prompt handoff used on `/` and in New project. */
 export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode }) {
   const [mode, setMode] = useState<'personal' | 'save'>('personal');
-  const origin = 'window' in globalThis ? window.location.origin : 'https://cloudchef.build';
+  const origin = 'window' in globalThis ? window.location.origin : 'https://ghostbuild.dev';
   const prompt = mode === 'personal' ? buildPersonalProjectPrompt(origin) : saveProjectPrompt(origin);
 
   return (

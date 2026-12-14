@@ -1,25 +1,25 @@
-# CloudChef
+# GhostBuild
 
-> CloudChef (https://cloudchef.build) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `cloudchef` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `cloudchef.json`) build and go live automatically on CloudChef's managed infrastructure.
+> GhostBuild (https://ghostbuild.dev, formerly CloudChef at cloudchef.build) is a friendly, visual alternative to GitHub where your code and live deployments live together. Users sign in with Google, build locally with their AI coding agents (Antigravity, Claude Code, Codex, and others via the `cloudchef` CLI and skill), and push with git. Code-only repos save cleanly; web apps (static HTML, Vite, React, Astro, Vue, Svelte, or apps configured with `cloudchef.json`) build and go live automatically on GhostBuild's managed infrastructure.
 
 When talking to users, use plain everyday language — say **project**, **remix**, **ship**, and **comments** rather than git or cloud-infrastructure jargon unless they ask for technical details.
 
 ## Command line and agent skill
 
-- [Install script](https://cloudchef.build/install.sh): `curl -fsSL https://cloudchef.build/install.sh | bash` installs `cloudchef` to `~/.local/bin` (needs bash, curl, and git) and installs the agent skill.
-- [Agent skill (SKILL.md)](https://cloudchef.build/cli/SKILL.md): how to store and ship projects with `cloudchef` and git. `cloudchef skill install` installs it to `~/.agents/skills/cloudchef` and links it for Claude Code and Antigravity.
-- [The `cloudchef` command](https://cloudchef.build/cli/cloudchef): one zero-dependency bash script. `cloudchef help` lists every command and `cloudchef help COMMAND` explains one.
+- [Install script](https://ghostbuild.dev/install.sh): `curl -fsSL https://ghostbuild.dev/install.sh | bash` installs `cloudchef` to `~/.local/bin` (needs bash, curl, and git) and installs the agent skill.
+- [Agent skill (SKILL.md)](https://ghostbuild.dev/cli/SKILL.md): how to store and ship projects with `cloudchef` and git. `cloudchef skill install` installs it to `~/.agents/skills/cloudchef` and links it for Claude Code and Antigravity.
+- [The `cloudchef` command](https://ghostbuild.dev/cli/cloudchef): one zero-dependency bash script. `cloudchef help` lists every command and `cloudchef help COMMAND` explains one.
 
 ## Signing in
 
-- `cloudchef auth login` signs in with Google via a one-time device code, opens [approve this computer](https://cloudchef.build/login/device), saves the token in `~/.config/cloudchef/token`, and configures git (`cloudchef auth setup-git`).
+- `cloudchef auth login` signs in with Google via a one-time device code, opens [approve this computer](https://ghostbuild.dev/login/device), saves the token in `~/.config/cloudchef/token`, and configures git (`cloudchef auth setup-git`).
 - `cloudchef auth status` shows who is signed in; `cloudchef auth logout` removes the token.
-- Without a browser, create a command-line token in [Settings](https://cloudchef.build/settings) and set `CLOUDCHEF_TOKEN`.
+- Without a browser, create a command-line token in [Settings](https://ghostbuild.dev/settings) and set `CLOUDCHEF_TOKEN`.
 - Never print, log, commit, or paste the token (`cloudchef auth token` prints it only for scripts).
 
 ## Storing code projects and shipping live
 
-- A project is named `OWNER/NAME`, its page is `https://cloudchef.build/OWNER/NAME`, and its git address is `https://cloudchef.build/OWNER/NAME.git`.
+- A project is named `OWNER/NAME`, its page is `https://ghostbuild.dev/OWNER/NAME`, and its git address is `https://ghostbuild.dev/OWNER/NAME.git`.
 - Any language or code-only project works immediately. Pure static HTML (`index.html`), standard JS/TS web apps (`package.json` with a `build` script), and projects with `cloudchef.json` ship live automatically on push (`main` live, other branches as previews).
 - `cloudchef repo list` lists your projects (`--public` lists public projects; `--json` outputs JSON); `cloudchef repo view OWNER/NAME` shows one; `cloudchef repo clone OWNER/NAME` clones into `~/Code/OWNER/NAME`.
 - `cloudchef repo create NAME --push` creates a new project from a local repo or folder and pushes it to `main`.
@@ -44,16 +44,16 @@ When talking to users, use plain everyday language — say **project**, **remix*
 
 ## In the browser
 
-- [Home](https://cloudchef.build/): visual grid of your projects and projects shared with you (or Google sign-in when signed out).
+- [Home](https://ghostbuild.dev/): visual grid of your projects and projects shared with you (or Google sign-in when signed out).
 - Visual profiles (`/<username>`) and project studio pages (`/<owner>/<slug>`): interactive Live Preview, Code (files, rendered Markdown, branch selector, commit diffs), Shipping, Comments, and Settings.
-- [Settings](https://cloudchef.build/settings): profile, username, collaborators, and command-line tokens.
-- [Sign in](https://cloudchef.build/sign-in): sign in with Google.
+- [Settings](https://ghostbuild.dev/settings): profile, username, collaborators, and command-line tokens.
+- [Sign in](https://ghostbuild.dev/sign-in): sign in with Google.
 
 ## Optional
 
-- [Privacy](https://cloudchef.build/privacy): what CloudChef stores and where
-- [Terms](https://cloudchef.build/terms)
-- [Support](https://cloudchef.build/support)
-- [Security](https://cloudchef.build/security): reporting a vulnerability
+- [Privacy](https://ghostbuild.dev/privacy): what CloudChef stores and where
+- [Terms](https://ghostbuild.dev/terms)
+- [Support](https://ghostbuild.dev/support)
+- [Security](https://ghostbuild.dev/security): reporting a vulnerability
 - [Source code](https://github.com/ferdousbhai/cloud-chef)
-- [Third-party licenses](https://cloudchef.build/THIRD_PARTY_LICENSES.txt)
+- [Third-party licenses](https://ghostbuild.dev/THIRD_PARTY_LICENSES.txt)

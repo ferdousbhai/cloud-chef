@@ -1,10 +1,10 @@
 import { ensureManagedUserSpace } from '~/lib/.server/hosting';
 import { bytesToBase64Url, sha256Hex } from '~/lib/hex-digest';
 import { IdentityConflictError } from '~/lib/.server/identity-conflict-error';
-import { readCookie, serializeCookie } from '~/lib/.server/request-guards';
+import { hostCookieName, readCookie, serializeCookie } from '~/lib/.server/request-guards';
 import type { OrganizationRole, WorkspaceContextOption } from '~/lib/cloudflare/data/organization-access.server';
 
-const SESSION_COOKIE = 'cloudchef_session';
+const SESSION_COOKIE_BASE = 'gb_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 export type CloudflareAuthUser = {
@@ -105,7 +105,7 @@ function parseContexts(contextsJson: string | null): WorkspaceContext[] {
 }
 
 export async function getAuthSession(env: Env, request: Request): Promise<CloudflareAuthSession | null> {
-  const token = readCookie(request, SESSION_COOKIE);
+  const token = readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request));
   if (!token) {
     return null;
   }
@@ -169,7 +169,7 @@ export async function createAuthSession(
 }
 
 export async function deleteAuthSession(env: Env, request: Request): Promise<void> {
-  const token = readCookie(request, SESSION_COOKIE);
+  const token = readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request));
   if (!token) {
     return;
   }
@@ -260,7 +260,13 @@ export function normalizeEmail(email: string): string {
 }
 
 function serializeSessionCookie(token: string, maxAge: number, request: Request): string {
-  return serializeCookie({ name: SESSION_COOKIE, value: token, path: '/', maxAge, request });
+  return serializeCookie({
+    name: hostCookieName(SESSION_COOKIE_BASE, request),
+    value: token,
+    path: '/',
+    maxAge,
+    request,
+  });
 }
 
 function randomToken(): string {

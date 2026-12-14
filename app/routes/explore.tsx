@@ -11,7 +11,7 @@ export const Route = createFileRoute('/explore')({
   loader: async () => loadExplorePage(),
   head: () =>
     createPublicPageHead({
-      title: 'Explore | CloudChef',
+      title: 'Explore | GhostBuild',
       description: 'Discover live apps built with local AI agents — preview, inspect code, or remix in one click.',
       path: '/explore',
     }),

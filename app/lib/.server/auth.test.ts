@@ -18,16 +18,14 @@ describe('Auth sessions', () => {
       },
     } as unknown as Env;
 
-    const { cookie } = await createAuthSession(
-      env,
-      'user-1',
-      new Request('https://cloudchef.build/api/auth/google/callback'),
-    );
-    const token = cookie.match(/^cloudchef_session=([^;]+)/)?.[1];
+    const { cookie } = await createAuthSession(env, 'user-1', new Request('https://ghostbuild.dev/auth/google/return'));
+    const token = cookie.match(/^__Host-gb_session=([^;]+)/)?.[1];
     expect(token).toBeTruthy();
+    expect(cookie).toContain('Path=/');
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('Secure');
     expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).not.toContain('Domain=');
     expect(captured[1]).toBe('user-1');
     expect(captured[2]).toMatch(/^[0-9a-f]{64}$/);
     expect(captured[2]).not.toBe(token);

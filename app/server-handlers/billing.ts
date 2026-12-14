@@ -63,7 +63,7 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
     const stripe = readStripeConfig(env);
     if (!stripe.configured) {
       return Response.json(
-        { error: 'CloudChef is currently invite-only while paid checkout is being finalized.' },
+        { error: 'GhostBuild is currently invite-only while paid checkout is being finalized.' },
         { status: 503, headers: NO_STORE },
       );
     }

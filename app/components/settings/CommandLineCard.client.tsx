@@ -102,7 +102,7 @@ export function CommandLineCard() {
     >
       <ol className="mt-3 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
         <li>
-          Install it: <code className="font-mono text-xs">curl -fsSL https://cloudchef.build/install.sh | bash</code>
+          Install it: <code className="font-mono text-xs">curl -fsSL https://ghostbuild.dev/install.sh | bash</code>
         </li>
         <li>
           Sign in: <code className="font-mono text-xs">cloudchef auth login</code>

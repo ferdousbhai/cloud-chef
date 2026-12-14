@@ -21,10 +21,10 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
   return (
     <div className={classNames('cloudchef-home-shell grow p-4 sm:px-6 lg:px-8', { 'studio-hero-glow': !signedIn })}>
       {isPending ? (
-        <h1 className="sr-only">CloudChef</h1>
+        <h1 className="sr-only">GhostBuild</h1>
       ) : signedIn ? (
         <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-5 pb-12">
-          <h1 className="sr-only">CloudChef</h1>
+          <h1 className="sr-only">GhostBuild</h1>
           <Suspense fallback={null}>
             <ProjectsHome />
           </Suspense>
@@ -42,7 +42,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
             </div>
             <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
             <ul
-              aria-label="How CloudChef works"
+              aria-label="How GhostBuild works"
               className="grid grid-cols-1 gap-3 text-center text-xs text-content-secondary sm:grid-cols-3"
             >
               <li className="showcase-card flex items-center gap-3 px-4 py-3.5 text-left sm:grid sm:justify-items-center sm:gap-2 sm:px-3.5 sm:py-4 sm:text-center">
@@ -93,11 +93,11 @@ function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
         : 'grid w-full gap-5 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <section aria-label="Live on CloudChef" className="grid gap-5 border-t border-bolt-elements-borderColor pt-10">
+    <section aria-label="Live on GhostBuild" className="grid gap-5 border-t border-bolt-elements-borderColor pt-10">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid gap-1">
           <h2 className="font-display text-lg font-bold tracking-tight text-content-primary sm:text-xl">
-            Live on CloudChef
+            Live on GhostBuild
           </h2>
           <p className="text-xs text-content-secondary sm:text-sm">Open any live app or remix it.</p>
         </div>

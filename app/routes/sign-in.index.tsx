@@ -6,7 +6,7 @@ import { authClient } from '~/lib/auth-client';
 import { createPrivatePageHead } from '~/lib/social-meta';
 
 export const Route = createFileRoute('/sign-in/')({
-  head: () => createPrivatePageHead('Sign in | CloudChef', 'Sign in to CloudChef with Google.'),
+  head: () => createPrivatePageHead('Sign in | GhostBuild', 'Sign in to GhostBuild with Google.'),
   component: SignIn,
 });
 
@@ -25,7 +25,7 @@ function SignIn() {
   }
   return (
     <SignInPrompt
-      title="Sign in to CloudChef"
+      title="Sign in to GhostBuild"
       description="Your visual home for code, live apps, and projects you build with AI."
       returnTo="/"
     />

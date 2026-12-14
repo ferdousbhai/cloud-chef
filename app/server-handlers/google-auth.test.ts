@@ -9,7 +9,7 @@ import {
   startGoogleSignInAction,
 } from './google-auth';
 
-const ORIGIN = 'https://cloudchef.build';
+const ORIGIN = 'https://ghostbuild.dev';
 
 function setup() {
   const { database, db } = controlPlaneDatabase();
@@ -55,7 +55,7 @@ async function start(env: Env, options: { separateAccount?: boolean } = {}) {
 
 function callback(state: string, cookieState = state, code = 'code') {
   return new Request(`${ORIGIN}${GOOGLE_RETURN_PATH}?state=${state}&code=${code}`, {
-    headers: { cookie: `cloudchef_google_state=${cookieState}` },
+    headers: { cookie: `__Host-gb_google_state=${cookieState}` },
   });
 }
 

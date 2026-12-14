@@ -180,7 +180,26 @@ import { sha256Hex } from './lib/hex-digest';
 
 const APPLICATION_CSP_BASELINE = "base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'";
 const HSTS_MAX_AGE_SECONDS = 31_536_000;
-const PRODUCTION_HOSTNAME = 'cloudchef.build';
+const PRODUCTION_HOSTNAME = 'ghostbuild.dev';
+const RETIRED_HOSTNAMES = new Set(['www.ghostbuild.dev', 'cloudchef.build', 'www.cloudchef.build']);
+
+/**
+ * Non-browser machine endpoints kept working directly on legacy `cloudchef.build` so existing git remotes,
+ * CLI installs, live account runtimes, webhooks, and in-flight OAuth returns never lose Authorization headers
+ * across a cross-origin redirect.
+ */
+function shouldBypassLegacyHostRedirect(pathname: string): boolean {
+  return (
+    isRuntimeRoute(pathname) ||
+    pathname.startsWith('/api/command-line/') ||
+    isCommandLineGitPath(pathname) ||
+    pathname === '/api/version' ||
+    pathname === '/api/health' ||
+    pathname === '/api/billing/webhook' ||
+    pathname === GOOGLE_RETURN_PATH ||
+    pathname === GITHUB_RETURN_PATH
+  );
+}
 
 function applyContentSecurityPolicy(headers: Headers, nonce?: string) {
   const applicationPolicy = nonce
@@ -377,8 +396,12 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext) {
     const url = new URL(request.url);
-    const servedHostname = url.hostname === PRODUCTION_HOSTNAME || url.hostname === `www.${PRODUCTION_HOSTNAME}`;
-    if (servedHostname && (url.protocol !== 'https:' || url.hostname !== PRODUCTION_HOSTNAME)) {
+    const isCanonical = url.hostname === PRODUCTION_HOSTNAME;
+    const isRetired = RETIRED_HOSTNAMES.has(url.hostname);
+    if (
+      (isCanonical && url.protocol !== 'https:') ||
+      (isRetired && (url.hostname === `www.${PRODUCTION_HOSTNAME}` || !shouldBypassLegacyHostRedirect(url.pathname)))
+    ) {
       url.protocol = 'https:';
       url.hostname = PRODUCTION_HOSTNAME;
       return withApplicationSecurityHeaders(Response.redirect(url, 308), url.pathname);

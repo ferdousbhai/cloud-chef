@@ -1,14 +1,14 @@
 {
-  "name": "CloudChef",
-  "short_name": "CloudChef",
-  "description": "Make your own software and share it.",
+  "name": "GhostBuild",
+  "short_name": "GhostBuild",
+  "description": "Your space for code & live apps.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1a1b26",
   "theme_color": "#1a1b26",
   "icons": [
     {
-      "src": "/cloudchef-logo.svg?v=3",
+      "src": "/ghostbuild-logo.svg?v=1",
       "sizes": "any",
       "type": "image/svg+xml"
     }

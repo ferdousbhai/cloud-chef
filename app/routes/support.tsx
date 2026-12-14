@@ -11,8 +11,8 @@ import {
 export const Route = createFileRoute('/support')({
   head: () =>
     createPublicBetaTrustPageHead({
-      title: 'Support | CloudChef',
-      description: 'Get product, account, and privacy help for CloudChef.',
+      title: 'Support | GhostBuild',
+      description: 'Get product, account, and privacy help for GhostBuild.',
       path: '/support',
     }),
   component: SupportPage,
@@ -56,7 +56,7 @@ function SupportPage() {
           items={[
             TRUST_EMERGENCY_PAIR,
             {
-              term: 'A vulnerability in CloudChef',
+              term: 'A vulnerability in GhostBuild',
               detail: (
                 <>
                   <Link to="/security">Security</Link>, so exploit details stay out of a public issue

@@ -17,7 +17,7 @@ export default defineConfig({
     workersDev: false,
     // No preview URLs: every version of this Worker carries production's D1 and secrets.
     previewUrls: false,
-    domains: ['cloudchef.build', 'www.cloudchef.build'],
+    domains: ['ghostbuild.dev', 'www.ghostbuild.dev', 'cloudchef.build', 'www.cloudchef.build'],
     triggers: [triggers.scheduled({ schedule: '*/15 * * * *' })],
     observability: {
       redactQueryString: true,
@@ -43,7 +43,7 @@ export default defineConfig({
       GITHUB_APP_SLUG: bindings.secret(),
       ...deployVar('COMMIT_SHA'),
       ...deployVar('CLOUDFLARE_OAUTH_CLIENT_ID'),
-      // Dedicated origin for hosted user apps (separate from cloudchef.build for cookie & origin isolation).
+      // Base domain for hosted user apps (isolated from ghostbuild.dev via __Host- host-only cookies).
       APP_BASE_DOMAIN: bindings.text(process.env.APP_BASE_DOMAIN || 'ghostbuild.dev'),
       // Migrations live in migrations/; scripts/apply-d1-migrations.mjs applies them to this database id.
       DB: bindings.d1({ name: 'cloudchef', id: '04680db0-07a0-468d-9547-e07f5091756c' }),

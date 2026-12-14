@@ -8,7 +8,7 @@ import settingsStyles from '~/styles/settings.css?url';
 
 export const Route = createFileRoute('/settings')({
   head: () =>
-    createPrivatePageHead('Settings | CloudChef', 'Manage your CloudChef profile, people, and CLI tokens.', [
+    createPrivatePageHead('Settings | GhostBuild', 'Manage your GhostBuild profile, hosting plan, and CLI tokens.', [
       settingsStyles,
     ]),
   component: Settings,

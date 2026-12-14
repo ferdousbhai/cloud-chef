@@ -9,7 +9,7 @@ import showcaseStyles from '~/styles/showcase.css?url';
 
 /** CloudChef's operators' page for reported posts and comments; the routes behind it refuse anyone else. */
 export const Route = createFileRoute('/reports')({
-  head: () => createPrivatePageHead('Reports | CloudChef', 'Reported posts and comments.', [showcaseStyles]),
+  head: () => createPrivatePageHead('Reports | GhostBuild', 'Reported posts and comments.', [showcaseStyles]),
   component: ReportsPage,
 });
 

@@ -11,8 +11,8 @@ import {
 export const Route = createFileRoute('/security')({
   head: () =>
     createPublicBetaTrustPageHead({
-      title: 'Security | CloudChef',
-      description: 'Privately report a CloudChef vulnerability.',
+      title: 'Security | GhostBuild',
+      description: 'Privately report a GhostBuild vulnerability.',
       path: '/security',
     }),
   component: SecurityPage,
@@ -54,7 +54,7 @@ function SecurityPage() {
       <TrustSection title="Scope">
         <TrustPairs
           items={[
-            { term: 'Covered', detail: 'CloudChef’s code repository and the service at cloudchef.build.' },
+            { term: 'Covered', detail: 'GhostBuild’s code repository and the service at ghostbuild.dev.' },
             {
               term: 'Not covered',
               detail:
@@ -76,7 +76,7 @@ function SecurityPage() {
         <TrustPairs
           items={[
             TRUST_EMERGENCY_PAIR,
-            { term: 'Everything else about CloudChef', detail: <Link to="/support">Support</Link> },
+            { term: 'Everything else about GhostBuild', detail: <Link to="/support">Support</Link> },
           ]}
         />
       </TrustSection>

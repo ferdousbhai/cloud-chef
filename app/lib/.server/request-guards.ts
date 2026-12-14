@@ -36,6 +36,14 @@ export async function withinAddressRateLimit(limiter: RateLimit, request: Reques
 }
 
 /**
+ * Prefixes a cookie name with `__Host-` on HTTPS so browsers enforce host-only isolation
+ * (no `Domain`, `Path=/`, `Secure`), blocking cookie sharing or cookie tossing from `*.ghostbuild.dev` apps.
+ */
+export function hostCookieName(baseName: string, request: Request): string {
+  return new URL(request.url).protocol === 'https:' ? `__Host-${baseName}` : baseName;
+}
+
+/**
  * A `Set-Cookie` value for an HttpOnly, SameSite=Lax cookie sent only to `path`, Secure unless `request`
  * came over plain HTTP. A `maxAge` of 0 clears it.
  */
@@ -46,8 +54,10 @@ export function serializeCookie(args: {
   maxAge: number;
   request: Request;
 }): string {
-  const secure = new URL(args.request.url).protocol === 'https:' ? '; Secure' : '';
-  return `${args.name}=${encodeURIComponent(args.value)}; Path=${args.path}; HttpOnly${secure}; SameSite=Lax; Max-Age=${args.maxAge}`;
+  const isHttps = new URL(args.request.url).protocol === 'https:';
+  const secure = isHttps ? '; Secure' : '';
+  const path = args.name.startsWith('__Host-') ? '/' : args.path;
+  return `${args.name}=${encodeURIComponent(args.value)}; Path=${path}; HttpOnly${secure}; SameSite=Lax; Max-Age=${args.maxAge}`;
 }
 
 export function readCookie(request: Request, name: string): string | null {

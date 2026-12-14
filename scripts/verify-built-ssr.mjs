@@ -27,10 +27,10 @@ const builtServerPath = resolve(rootDir, '.cloudflare/output/v1/workers/default/
 
 const routeCases = [
   { path: '/', status: 200, content: 'cloudchef-home-shell' },
-  { path: '/sign-in', status: 200, content: 'Sign in | CloudChef' },
-  { path: '/settings', status: 200, content: 'Settings | CloudChef' },
+  { path: '/sign-in', status: 200, content: 'Sign in | GhostBuild' },
+  { path: '/settings', status: 200, content: 'Settings | GhostBuild' },
   { path: '/does-not-exist', status: 404, content: 'This page does not exist' },
-  { path: '/explore', status: 200, content: 'Explore | CloudChef' },
+  { path: '/explore', status: 200, content: 'Explore | GhostBuild' },
   { path: '/nobody/no-project', status: 404, content: 'This page does not exist' },
 ];
 
@@ -51,7 +51,7 @@ async function verifyBuiltSsr() {
   for (const routeCase of routeCases) {
     try {
       const response = await worker.fetch(
-        new Request(`https://cloudchef.build${routeCase.path}`, { headers: { accept: 'text/html' } }),
+        new Request(`https://ghostbuild.dev${routeCase.path}`, { headers: { accept: 'text/html' } }),
         {},
       );
       const body = await response.text();
@@ -69,6 +69,16 @@ async function verifyBuiltSsr() {
         `${routeCase.path} failed during built SSR: ${error instanceof Error ? error.message : String(error)}.`,
       );
     }
+  }
+
+  const legacyRedirect = await worker.fetch(
+    new Request('https://cloudchef.build/explore', { headers: { accept: 'text/html' } }),
+    {},
+  );
+  if (legacyRedirect.status !== 308 || legacyRedirect.headers.get('location') !== 'https://ghostbuild.dev/explore') {
+    errors.push(
+      `https://cloudchef.build/explore returned ${legacyRedirect.status} (${legacyRedirect.headers.get('location')}); expected 308 -> https://ghostbuild.dev/explore.`,
+    );
   }
 
   if (errors.length > 0) {

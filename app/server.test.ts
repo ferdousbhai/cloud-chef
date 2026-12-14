@@ -61,7 +61,7 @@ describe('server Agent routing boundary', () => {
 
   it('leaves non-Builder Agent-looking routes to the application router', async () => {
     const pathname = '/agents/unrecognized/private';
-    const response = await server.fetch(new Request(`https://cloudchef.build${pathname}`), testEnv());
+    const response = await server.fetch(new Request(`https://ghostbuild.dev${pathname}`), testEnv());
 
     expect(response.status).toBe(200);
     expect(getAuthSession).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ describe('server Agent routing boundary', () => {
   });
 
   it('leaves ordinary application routes outside the Agent routing boundary', async () => {
-    const response = await server.fetch(new Request('https://cloudchef.build/not-an-agent'), testEnv());
+    const response = await server.fetch(new Request('https://ghostbuild.dev/not-an-agent'), testEnv());
 
     expect(await response.text()).toBe('application');
     expect(response.headers.has('Cross-Origin-Opener-Policy')).toBe(false);
@@ -87,9 +87,11 @@ describe('server Agent routing boundary', () => {
   });
 
   it.each([
-    ['HTTP', 'http://cloudchef.build/share?from=http', 'https://cloudchef.build/share?from=http'],
-    ['www', 'https://www.cloudchef.build/share?from=www', 'https://cloudchef.build/share?from=www'],
-  ])('redirects the production %s origin to canonical HTTPS before routing', async (_label, source, destination) => {
+    ['HTTP', 'http://ghostbuild.dev/share?from=http', 'https://ghostbuild.dev/share?from=http'],
+    ['www', 'https://www.ghostbuild.dev/share?from=www', 'https://ghostbuild.dev/share?from=www'],
+    ['legacy apex', 'https://cloudchef.build/ferdous/demo?tab=code', 'https://ghostbuild.dev/ferdous/demo?tab=code'],
+    ['legacy www', 'https://www.cloudchef.build/explore', 'https://ghostbuild.dev/explore'],
+  ])('redirects %s origin to canonical HTTPS ghostbuild.dev before routing', async (_label, source, destination) => {
     const response = await server.fetch(new Request(source), testEnv());
 
     expect(response.status).toBe(308);
@@ -105,7 +107,7 @@ describe('server Agent routing boundary', () => {
       }),
     );
 
-    const response = await server.fetch(new Request('https://cloudchef.build/chat/project'), testEnv());
+    const response = await server.fetch(new Request('https://ghostbuild.dev/chat/project'), testEnv());
 
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
@@ -121,7 +123,7 @@ describe('server Agent routing boundary', () => {
       new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
     );
 
-    const response = await server.fetch(new Request('https://cloudchef.build/stream'), testEnv());
+    const response = await server.fetch(new Request('https://ghostbuild.dev/stream'), testEnv());
     const forwardedRequest = tanstackFetch.mock.calls[0]?.[0];
     const nonce = forwardedRequest.headers.get('X-CloudChef-CSP-Nonce');
 
@@ -137,7 +139,7 @@ describe('server Agent routing boundary', () => {
       }),
     );
 
-    const response = await server.fetch(new Request('https://cloudchef.build/assets/app-abc123.js'), testEnv());
+    const response = await server.fetch(new Request('https://ghostbuild.dev/assets/app-abc123.js'), testEnv());
 
     expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
   });
@@ -209,7 +211,7 @@ describe('server Agent routing boundary', () => {
 
   it('marks Google OAuth start responses no-store', async () => {
     const response = await server.fetch(
-      new Request('https://cloudchef.build/api/auth/google/start', { method: 'POST' }),
+      new Request('https://ghostbuild.dev/api/auth/google/start', { method: 'POST' }),
       testEnv(),
     );
 
@@ -304,9 +306,9 @@ describe('server Agent routing boundary', () => {
     // reach. Nothing under these paths may resolve to a dedicated handler, so
     // each one falls through to the application like any unknown path.
     for (const request of [
-      new Request('https://cloudchef.build/api/ops/session'),
-      new Request('https://cloudchef.build/api/internal/ops/runtime-version'),
-      new Request('https://cloudchef.build/api/internal/ops/runtimes/reconcile', { method: 'POST' }),
+      new Request('https://ghostbuild.dev/api/ops/session'),
+      new Request('https://ghostbuild.dev/api/internal/ops/runtime-version'),
+      new Request('https://ghostbuild.dev/api/internal/ops/runtimes/reconcile', { method: 'POST' }),
     ]) {
       tanstackFetch
         .mockClear()

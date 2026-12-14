@@ -51,20 +51,20 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'CloudChef' },
+      { title: 'GhostBuild' },
       {
         name: 'description',
         content:
           'A visual, friendly home for your code and live apps—built with your local AI coding agents and shared in one tap.',
       },
-      { name: 'application-name', content: 'CloudChef' },
+      { name: 'application-name', content: 'GhostBuild' },
       { name: 'color-scheme', content: 'light dark' },
       { name: 'theme-color', content: '#1a1b26' },
     ],
     links: [
       {
         rel: 'icon',
-        href: '/cloudchef-logo.svg?v=3',
+        href: '/ghostbuild-logo.svg?v=1',
         type: 'image/svg+xml',
       },
       { rel: 'manifest', href: '/site.webmanifest' },
@@ -142,7 +142,7 @@ function RootNotFoundComponent() {
           This page does not exist.
         </h1>
         <div className="mt-4">
-          <LinkButton to="/">Back to CloudChef</LinkButton>
+          <LinkButton to="/">Back to GhostBuild</LinkButton>
         </div>
       </section>
     </div>

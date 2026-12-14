@@ -266,9 +266,9 @@ function describeWorkerInvocations(rows, { windowMs = WORKER_INVOCATION_WINDOW_M
   if (groups.length === 0) {
     return {
       level: 'attention',
-      // Zero groups is not zero traffic: this Worker serves cloudchef.build and fires a cron
+      // Zero groups is not zero traffic: this Worker serves ghostbuild.dev and fires a cron
       // every 15 minutes, so an empty window means it stopped or the dataset is behind.
-      sentence: `${WORKER_SCRIPT_NAME} recorded no invocations at all in the last ${window}, though it serves cloudchef.build and runs a cron every 15 minutes.`,
+      sentence: `${WORKER_SCRIPT_NAME} recorded no invocations at all in the last ${window}, though it serves ghostbuild.dev and runs a cron every 15 minutes.`,
       detail,
     };
   }

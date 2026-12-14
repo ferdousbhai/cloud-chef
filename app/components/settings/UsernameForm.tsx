@@ -71,7 +71,7 @@ export function UsernameForm({
         </div>
       </label>
       <p className="text-xs text-content-tertiary">
-        Your page is cloudchef.build/{username || 'username'}, and your projects are {username || 'username'}
+        Your page is ghostbuild.dev/{username || 'username'}, and your projects are {username || 'username'}
         /my-project.
       </p>
       {problem || error ? (

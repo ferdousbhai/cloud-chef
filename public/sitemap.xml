@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://cloudchef.build/</loc>
+    <loc>https://ghostbuild.dev/</loc>
   </url>
   <url>
-    <loc>https://cloudchef.build/privacy</loc>
+    <loc>https://ghostbuild.dev/privacy</loc>
   </url>
   <url>
-    <loc>https://cloudchef.build/terms</loc>
+    <loc>https://ghostbuild.dev/terms</loc>
   </url>
   <url>
-    <loc>https://cloudchef.build/support</loc>
+    <loc>https://ghostbuild.dev/support</loc>
   </url>
   <url>
-    <loc>https://cloudchef.build/security</loc>
+    <loc>https://ghostbuild.dev/security</loc>
   </url>
 </urlset>

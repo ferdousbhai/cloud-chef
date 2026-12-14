@@ -165,12 +165,12 @@ async function install(
     }),
   });
   expect(started.status).toBe(201);
-  const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+  const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
   return completeGitHubInstallAction({
     request: new Request(
       `${ORIGIN}/github/return?installation_id=${installationId}&code=c&setup_action=install&state=${state}`,
       {
-        headers: { cookie: `${cookie}; cloudchef_github_state=${state}` },
+        headers: { cookie: `${cookie}; __Host-cloudchef_github_state=${state}` },
       },
     ),
     env,
@@ -265,11 +265,11 @@ describe('GitHub projects', () => {
         GITHUB_APP_SLUG: 'cloudchef',
       }),
     });
-    const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
     // A link someone else made, with their installation and code, opened in the admin's browser.
     const forged = await completeGitHubInstallAction({
       request: new Request(`${ORIGIN}/github/return?installation_id=${INSTALLATION_ID}&code=theirs&state=other`, {
-        headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` },
+        headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` },
       }),
       env,
       app,
@@ -291,11 +291,11 @@ describe('GitHub projects', () => {
         GITHUB_APP_SLUG: 'cloudchef',
       }),
     });
-    const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
     const returnWith = (query: string) =>
       completeGitHubInstallAction({
         request: new Request(`${ORIGIN}/github/return?${query}&state=${state}`, {
-          headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` },
+          headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` },
         }),
         env,
         app,
@@ -322,12 +322,12 @@ describe('GitHub projects', () => {
           GITHUB_APP_SLUG: 'cloudchef',
         }),
       });
-      const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+      const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
       // GitHub returns from "Configure" with no authorization code.
       return completeGitHubInstallAction({
         request: new Request(
           `${ORIGIN}/github/return?installation_id=${installationId}&setup_action=update&state=${state}`,
-          { headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` } },
+          { headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` } },
         ),
         env,
         app,
@@ -367,21 +367,21 @@ describe('GitHub projects', () => {
         GITHUB_APP_SLUG: 'cloudchef',
       }),
     });
-    const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
     const returned = await completeGitHubInstallAction({
       request: new Request(
         `${ORIGIN}/github/return?installation_id=${installationId}&setup_action=update&state=${state}`,
-        { headers: { cookie: `${cookie}; cloudchef_github_state=${state}` } },
+        { headers: { cookie: `${cookie}; __Host-cloudchef_github_state=${state}` } },
       ),
       env,
       app,
     });
     const authorize = new URL(returned.headers.get('location') ?? '/', ORIGIN);
-    const next = /cloudchef_github_state=([^;]+)/.exec(returned.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    const next = /__Host-cloudchef_github_state=([^;]+)/.exec(returned.headers.get('set-cookie') ?? '')?.[1] ?? '';
     const authorized = (as: { state?: string; code?: string } = {}) =>
       completeGitHubInstallAction({
         request: new Request(`${ORIGIN}/github/return?code=${as.code ?? 'c'}&state=${as.state ?? next}`, {
-          headers: { cookie: `${cookie}; cloudchef_github_state=${as.state ?? next}` },
+          headers: { cookie: `${cookie}; __Host-cloudchef_github_state=${as.state ?? next}` },
         }),
         env,
         app,
@@ -450,7 +450,7 @@ describe('GitHub projects', () => {
     const declined = await configure(env, app, admin.cookie, orgId, INSTALLATION_ID);
     const cancelled = await completeGitHubInstallAction({
       request: new Request(`${ORIGIN}/github/return?error=access_denied&state=${declined.next}`, {
-        headers: { cookie: `${admin.cookie}; cloudchef_github_state=${declined.next}` },
+        headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${declined.next}` },
       }),
       env,
       app,
@@ -512,10 +512,10 @@ describe('GitHub projects', () => {
           GITHUB_APP_SLUG: 'cloudchef',
         }),
       });
-      const state = /cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
+      const state = /__Host-cloudchef_github_state=([^;]+)/.exec(started.headers.get('set-cookie') ?? '')?.[1] ?? '';
       return completeGitHubInstallAction({
         request: new Request(`${ORIGIN}/github/return?installation_id=${INSTALLATION_ID}&${query}&state=${state}`, {
-          headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` },
+          headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` },
         }),
         env: envWith({
           ...env,
@@ -653,7 +653,7 @@ describe('GitHub projects', () => {
       expect(`${authorize.origin}${authorize.pathname}`).toBe('https://github.com/login/oauth/authorize');
       expect(authorize.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/github/return`);
       const state = authorize.searchParams.get('state') ?? '';
-      expect(started.headers.get('set-cookie')).toContain(`cloudchef_github_state=${state}`);
+      expect(started.headers.get('set-cookie')).toContain(`__Host-cloudchef_github_state=${state}`);
       // Nothing is connected before GitHub's answer.
       expect(
         database.prepare(`SELECT COUNT(*) AS n FROM github_installations WHERE connection_id = 'ada-own'`).get(),
@@ -663,7 +663,7 @@ describe('GitHub projects', () => {
 
       const returned = await completeGitHubInstallAction({
         request: new Request(`${ORIGIN}/github/return?code=c&state=${state}`, {
-          headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` },
+          headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` },
         }),
         env,
         app,
@@ -687,7 +687,7 @@ describe('GitHub projects', () => {
       const asEve = fakeGitHub(pem, 'eve');
       const returned = await completeGitHubInstallAction({
         request: new Request(`${ORIGIN}/github/return?code=c&state=${state}`, {
-          headers: { cookie: `${admin.cookie}; cloudchef_github_state=${state}` },
+          headers: { cookie: `${admin.cookie}; __Host-cloudchef_github_state=${state}` },
         }),
         env,
         app: asEve.app,

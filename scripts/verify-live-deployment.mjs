@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 
-const VERSION_URL = 'https://cloudchef.build/api/version';
+const VERSION_URL = 'https://ghostbuild.dev/api/version';
 /**
  * Probing starts as soon as the deploy returns. The version must answer correctly on five consecutive
  * probes 5 seconds apart, and a probe that sees the old version resets the count.

@@ -136,7 +136,7 @@ export function SessionCheckError({ className }: { className?: string }) {
   return (
     <div className={classNames('grid gap-3', className)} role="alert">
       <p className="text-sm text-content-secondary">
-        CloudChef couldn&apos;t check your session. Check your connection and try again.
+        GhostBuild couldn&apos;t check your session. Check your connection and try again.
       </p>
       <div>
         <Button size="sm" variant="neutral" onClick={retrySession}>

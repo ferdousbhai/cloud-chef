@@ -5,6 +5,7 @@ import { IdentityConflictError } from '~/lib/.server/identity-conflict-error';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import {
   hasSameOrigin,
+  hostCookieName,
   readCookie,
   readJsonRequest,
   safeReturnTo,
@@ -19,7 +20,7 @@ import { bytesToBase64Url } from '~/lib/hex-digest';
  * and starts a session cookie.
  */
 export const GOOGLE_RETURN_PATH = '/auth/google/return';
-const STATE_COOKIE = 'cloudchef_google_state';
+const STATE_COOKIE_BASE = 'gb_google_state';
 const STATE_TTL_MS = 10 * 60_000;
 const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -84,7 +85,7 @@ export async function startGoogleSignInAction({ request, env }: { request: Reque
 export async function completeGoogleSignInAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const url = new URL(request.url);
   const state = url.searchParams.get('state');
-  if (!state || readCookie(request, STATE_COOKIE) !== state) {
+  if (!state || readCookie(request, hostCookieName(STATE_COOKIE_BASE, request)) !== state) {
     return Response.json({ error: 'Google sign-in browser state did not match.' }, { status: 400 });
   }
   const now = Date.now();
@@ -168,5 +169,11 @@ function redirect(location: URL, cookie: string): Response {
 }
 
 function stateCookie(value: string, maxAge: number, request: Request): string {
-  return serializeCookie({ name: STATE_COOKIE, value, path: GOOGLE_RETURN_PATH, maxAge, request });
+  return serializeCookie({
+    name: hostCookieName(STATE_COOKIE_BASE, request),
+    value,
+    path: '/',
+    maxAge,
+    request,
+  });
 }

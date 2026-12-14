@@ -30,11 +30,11 @@ export const Route = createFileRoute('/$username/$slug')({
     }
     const path = `/${params.username}/${params.slug}`;
     return createPublicPageHead({
-      title: `${loaderData.owner.username}/${loaderData.name} | CloudChef`,
-      description: loaderData.description || `${loaderData.name} by ${loaderData.owner.name} on CloudChef.`,
+      title: `${loaderData.owner.username}/${loaderData.name} | GhostBuild`,
+      description: loaderData.description || `${loaderData.name} by ${loaderData.owner.name} on GhostBuild.`,
       path,
       imagePath: loaderData.coverUrl,
-      imageAlt: `${loaderData.name} by @${loaderData.owner.username} on CloudChef`,
+      imageAlt: `${loaderData.name} by @${loaderData.owner.username} on GhostBuild`,
     });
   },
   component: ProjectRoute,

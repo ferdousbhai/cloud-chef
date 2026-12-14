@@ -21,7 +21,7 @@ const REQUIRED_COMPATIBILITY_DATE = '2026-07-21';
 const REQUIRED_SECRET_NAMES = ['CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY', 'CLOUDFLARE_OAUTH_CLIENT_SECRET'];
 // Checked in the Wrangler format `cf deploy` converts it to, so the field names below are what is uploaded.
 const CONFIG_PATH = 'cloudflare.config.ts';
-const CUSTOM_DOMAINS = ['cloudchef.build', 'www.cloudchef.build'];
+const CUSTOM_DOMAINS = ['ghostbuild.dev', 'www.ghostbuild.dev', 'cloudchef.build', 'www.cloudchef.build'];
 
 function findBinding(collection, binding) {
   return Array.isArray(collection) ? collection.find((item) => item?.binding === binding) : undefined;

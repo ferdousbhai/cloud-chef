@@ -9,7 +9,7 @@ import showcaseStyles from '~/styles/showcase.css?url';
 
 export const Route = createFileRoute('/notifications')({
   head: () =>
-    createPrivatePageHead('Notifications | CloudChef', 'Comments, shares, and remixes on your projects.', [
+    createPrivatePageHead('Notifications | GhostBuild', 'Comments, shares, and remixes on your projects.', [
       showcaseStyles,
     ]),
   component: NotificationsPage,

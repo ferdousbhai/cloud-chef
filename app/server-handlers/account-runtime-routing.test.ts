@@ -64,7 +64,7 @@ describe('accountRuntimeFor & account-runtime authentication', () => {
       connectionId: 'conn-1',
       connectionGeneration: 1,
     });
-    const verifiedMember = await verifyRuntimeCapability(secret, memberRt.token, { origin: 'https://cloudchef.build' });
+    const verifiedMember = await verifyRuntimeCapability(secret, memberRt.token, { origin: 'https://ghostbuild.dev' });
     expect(verifiedMember?.subject).toBe('owner-1');
 
     // Non-member public read routes straight to account-runtime with a shared read-only subject.
@@ -77,7 +77,7 @@ describe('accountRuntimeFor & account-runtime authentication', () => {
     if (!('endpoint' in publicRt)) {
       return;
     }
-    const verifiedPublic = await verifyRuntimeCapability(secret, publicRt.token, { origin: 'https://cloudchef.build' });
+    const verifiedPublic = await verifyRuntimeCapability(secret, publicRt.token, { origin: 'https://ghostbuild.dev' });
     expect(readSharedCapabilitySubject(verifiedPublic?.subject ?? '')).toEqual({
       projectId,
       role: 'view',

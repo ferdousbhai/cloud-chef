@@ -1,12 +1,12 @@
 ---
 name: cloudchef
-description: Work on CloudChef (cloudchef.build) projects from Antigravity or any other local AI coding agent via the `cloudchef` CLI — build personalized projects, store code (any language), and ship live on CloudChef's managed hosting (zero-config static/web apps or optional `cloudchef.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions CloudChef or cloudchef.build, wants to save or ship a project on CloudChef, or when the current folder has a git remote on a CloudChef host.
+description: Work on GhostBuild (ghostbuild.dev, formerly CloudChef / cloudchef.build) projects from Antigravity or any other local AI coding agent via the `cloudchef` CLI — build personalized projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `cloudchef.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild, ghostbuild.dev, CloudChef, or cloudchef.build, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev or cloudchef.build.
 ---
 
-# CloudChef
+# GhostBuild (cloudchef CLI)
 
-CloudChef is a friendly, visual home for building personalized projects, storing code, and shipping live apps on
-CloudChef's managed hosting—no cloud account setup required. Users sign in with Google, build locally with their AI
+GhostBuild (`ghostbuild.dev`) is a friendly, visual home for building personalized projects, storing code, and shipping live apps on
+managed hosting—no cloud account setup required. Users sign in with Google, build locally with their AI
 coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps
 (Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `cloudchef.json` build and go live
 automatically on every push (`main` live, other branches as previews). Run `cloudchef help` for every command, and pass
@@ -21,14 +21,14 @@ automatically on every push (`main` live, other branches as previews). Run `clou
 
 ## Setup (handle automatically)
 
-- If `cloudchef` is not installed yet, run `curl -fsSL https://cloudchef.build/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
+- If `cloudchef` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`cloudchef auth status` fails), run `cloudchef auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Hosting on CloudChef requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
+- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons — manage in Settings). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 
 - A project is named `owner/name`, like `ferdous/palette-studio`, its page is
-  `https://cloudchef.build/owner/name`, and its git address is `https://cloudchef.build/owner/name.git`.
+  `https://ghostbuild.dev/owner/name`, and its git address is `https://ghostbuild.dev/owner/name.git`.
 - Shipped apps go live on their own isolated URL (`https://<app>.ghostbuild.dev`) with an automatic cover preview.
 - **Zero-config web apps**:
   - Pure static sites (`index.html` at the project root) ship live immediately with zero config or build step.

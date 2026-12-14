@@ -1,10 +1,10 @@
-/** CloudChef's own address: where every emailed link and every OAuth return points. */
-const CANONICAL_ORIGIN = 'https://cloudchef.build';
+/** GhostBuild's own address: where every emailed link and every OAuth return points. */
+const CANONICAL_ORIGIN = 'https://ghostbuild.dev';
 
 /**
- * The origin an emailed link or an OAuth redirect names: CloudChef's own, whichever hostname the
+ * The origin an emailed link or an OAuth redirect names: GhostBuild's own, whichever hostname the
  * request reached, so a request through any other (a Worker preview URL, a retired domain) can't
- * make CloudChef email a link to it or have a provider send an authorization code back to it. Local
+ * make GhostBuild email a link to it or have a provider send an authorization code back to it. Local
  * development keeps its own origin.
  */
 export function publicOrigin(request: Request): string {

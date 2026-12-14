@@ -19,8 +19,8 @@ describe('AI prompt builders', () => {
   });
 
   it('reference SKILL.md and install.sh fallback, cover zero-config, code-first, and shipping flows, and avoid leaking secret values', () => {
-    expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/cli/SKILL.md');
-    expect(buildPersonalProjectPrompt()).toContain('https://cloudchef.build/install.sh');
+    expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/cli/SKILL.md');
+    expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/install.sh');
     expect(buildPersonalProjectPrompt()).toContain('build a project');
     expect(buildPersonalProjectPrompt()).toContain('cloudchef.json');
     expect(saveProjectPrompt()).toContain('save this folder as a project');

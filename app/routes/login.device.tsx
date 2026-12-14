@@ -18,7 +18,7 @@ const ChooseUsernamePrompt = lazy(() =>
  * Where `cloudchef auth login` sends the person: approve the code and their local AI agent or CLI is ready immediately.
  */
 export const Route = createFileRoute('/login/device')({
-  head: () => createPrivatePageHead('Connect coding agent | CloudChef', 'Authorize the cloudchef CLI.'),
+  head: () => createPrivatePageHead('Connect coding agent | GhostBuild', 'Authorize the cloudchef CLI.'),
   component: DeviceLogin,
 });
 
@@ -122,12 +122,12 @@ function Approve({ initialCode, userEmail }: { initialCode: string; userEmail: s
             <p className="text-sm text-content-secondary">
               {label ? (
                 <>
-                  Let <span className="font-medium text-content-primary">{label}</span> work on your CloudChef projects
+                  Let <span className="font-medium text-content-primary">{label}</span> work on your GhostBuild projects
                   as <span className="font-medium text-content-primary">{userEmail}</span>.
                 </>
               ) : (
                 <>
-                  Enter the code from your terminal to work on your CloudChef projects as{' '}
+                  Enter the code from your terminal to work on your GhostBuild projects as{' '}
                   <span className="font-medium text-content-primary">{userEmail}</span>.
                 </>
               )}

@@ -63,7 +63,7 @@ export const ClientReports = createClientComponent<EmptyProps>(
 function HomepageLoadingFallback() {
   return (
     <div className="cloudchef-home-shell grow p-4 sm:px-6 lg:px-8">
-      <h1 className="sr-only">CloudChef</h1>
+      <h1 className="sr-only">GhostBuild</h1>
     </div>
   );
 }

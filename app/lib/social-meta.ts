@@ -1,6 +1,6 @@
 import showcaseStyles from '~/styles/showcase.css?url';
 
-const CLOUDCHEF_ORIGIN = 'https://cloudchef.build';
+const CANONICAL_ORIGIN = 'https://ghostbuild.dev';
 const SOCIAL_IMAGE_WIDTH = '1200';
 const SOCIAL_IMAGE_HEIGHT = '630';
 const COVER_IMAGE_WIDTH = '1280';
@@ -36,8 +36,8 @@ export function createSocialPageHead({
   imageWidth = SOCIAL_IMAGE_WIDTH,
   imageHeight = SOCIAL_IMAGE_HEIGHT,
 }: SocialPageHeadOptions) {
-  const url = new URL(path, CLOUDCHEF_ORIGIN).toString();
-  const image = new URL(imagePath, CLOUDCHEF_ORIGIN).toString();
+  const url = new URL(path, CANONICAL_ORIGIN).toString();
+  const image = new URL(imagePath, CANONICAL_ORIGIN).toString();
 
   return {
     meta: [
@@ -46,7 +46,7 @@ export function createSocialPageHead({
       { property: 'og:title', content: title },
       { property: 'og:description', content: description },
       { property: 'og:type', content: 'website' },
-      { property: 'og:site_name', content: 'CloudChef' },
+      { property: 'og:site_name', content: 'GhostBuild' },
       { property: 'og:url', content: url },
       { property: 'og:image', content: image },
       { property: 'og:image:type', content: imageMimeForPath(imagePath) },
@@ -100,7 +100,7 @@ export function createPublicPageHead({
     description,
     path,
     imagePath: imagePath || '/social-preview-home-v5.png',
-    imageAlt: imageAlt || 'CloudChef — live showcase and managed hosting for apps built with AI agents',
+    imageAlt: imageAlt || 'GhostBuild — live showcase and managed hosting for apps built with AI agents',
     imageWidth: hasCustomCover ? COVER_IMAGE_WIDTH : SOCIAL_IMAGE_WIDTH,
     imageHeight: hasCustomCover ? COVER_IMAGE_HEIGHT : SOCIAL_IMAGE_HEIGHT,
   });

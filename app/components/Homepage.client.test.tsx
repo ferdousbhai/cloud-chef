@@ -72,7 +72,7 @@ describe('Homepage', () => {
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 
-  it('renders the Live on CloudChef visual showcase strip when featured projects exist', async () => {
+  it('renders the Live on GhostBuild visual showcase strip when featured projects exist', async () => {
     const text = await renderHome(null, [
       {
         id: '11111111-1111-4111-8111-111111111111',
@@ -94,7 +94,7 @@ describe('Homepage', () => {
         remixedFrom: null,
       },
     ]);
-    expect(text).toContain('Live on CloudChef');
+    expect(text).toContain('Live on GhostBuild');
     expect(text).toContain('Glossary');
     expect(text).toContain('@ferdous');
     expect(document.querySelector('a[href="/explore"]')).not.toBeNull();

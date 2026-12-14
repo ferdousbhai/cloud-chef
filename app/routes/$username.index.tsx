@@ -21,10 +21,10 @@ export const Route = createFileRoute('/$username/')({
     }
     const { person } = loaderData;
     return createPublicPageHead({
-      title: `${person.name} (@${person.username}) | CloudChef`,
+      title: `${person.name} (@${person.username}) | GhostBuild`,
       description:
         person.bio ??
-        `${person.name} has ${person.projects === 1 ? '1 project' : `${person.projects} projects`} on CloudChef.`,
+        `${person.name} has ${person.projects === 1 ? '1 project' : `${person.projects} projects`} on GhostBuild.`,
       path: `/${person.username}`,
     });
   },

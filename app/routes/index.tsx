@@ -9,12 +9,12 @@ export const Route = createFileRoute('/')({
   loader: async () => loadFeaturedProjects(),
   head: () =>
     createSocialPageHead({
-      title: 'CloudChef',
+      title: 'GhostBuild',
       description:
         'Your visual space for code and live apps. Build locally with your AI coding agent, push with git, and share live deployments from your profile.',
       path: '/',
       imagePath: '/social-preview-home-v5.png',
-      imageAlt: 'CloudChef',
+      imageAlt: 'GhostBuild',
     }),
   component: Index,
 });

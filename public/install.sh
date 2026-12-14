@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs the cloudchef command: curl -fsSL https://cloudchef.build/install.sh | bash
+# Installs the cloudchef command: curl -fsSL https://ghostbuild.dev/install.sh | bash
 set -euo pipefail
 
 main() {
-  local host="${CLOUDCHEF_HOST:-https://cloudchef.build}"
+  local host="${CLOUDCHEF_HOST:-https://ghostbuild.dev}"
   host="${host%/}"
   local dir="${CLOUDCHEF_INSTALL_DIR:-$HOME/.local/bin}"
   local target="$dir/cloudchef"

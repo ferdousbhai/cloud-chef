@@ -20,7 +20,7 @@ export const TRUST_DOCUMENT_EFFECTIVE_DATE = 'December 13, 2026';
 // pages, next to each page's own restatement of its own number, so the same fact was on screen
 // three times. Each page now renders its own rows and shares only the caveat.
 export const TRUST_RESPONSE_CAVEAT =
-  'Public-beta targets, not guarantees or contractual service levels. Channels are not monitored continuously, and CloudChef does not provide 24/7 or real-time emergency response.';
+  'Public-beta targets, not guarantees or contractual service levels. Channels are not monitored continuously, and GhostBuild does not provide 24/7 or real-time emergency response.';
 
 // Each trust page's visible heading.
 export const TRUST_PAGE_HEADINGS = {
@@ -41,7 +41,7 @@ export function createPublicBetaTrustPageHead(options: { title: string; descript
   const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v5.png',
-    imageAlt: 'CloudChef — your visual home for code and live apps',
+    imageAlt: 'GhostBuild — your visual home for code and live apps',
   });
   return {
     ...head,

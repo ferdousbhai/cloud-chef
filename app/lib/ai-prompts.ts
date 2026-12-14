@@ -5,7 +5,7 @@ import type { SecretFinding } from './safety';
  * to build projects, save code, ship live on CloudChef, remix, fix errors, or answer comments.
  */
 
-const DEFAULT_ORIGIN = 'https://cloudchef.build';
+const DEFAULT_ORIGIN = 'https://ghostbuild.dev';
 
 /** Official Google Antigravity desktop app download page (macOS, Windows, Linux). */
 export const ANTIGRAVITY_DOWNLOAD_URL = 'https://antigravity.google/download';
@@ -19,34 +19,34 @@ function setupPrefix(origin = DEFAULT_ORIGIN): string {
   return `Read ${base}/cli/SKILL.md (or run curl -fsSL ${base}/install.sh | bash) to install cloudchef and sign in if needed, then`;
 }
 
-/** Build a personalized project from scratch, save it on CloudChef, and ship it live. */
+/** Build a personalized project from scratch, save it on GhostBuild, and ship it live. */
 export function buildPersonalProjectPrompt(origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} help me build a project. Ask what I want to make, build it locally (static HTML, Vite/React, or add cloudchef.json if it needs a backend/database), make sure no .env files or secret keys are committed, push it to CloudChef, and share the live link.`;
+  return `${setupPrefix(origin)} help me build a project. Ask what I want to make, build it locally (static HTML, Vite/React, or add cloudchef.json if it needs a backend/database), make sure no .env files or secret keys are committed, push it to GhostBuild, and share the live link.`;
 }
 
-/** Save a local folder to CloudChef (stores any code; auto-ships web apps on push). */
+/** Save a local folder to GhostBuild (stores any code; auto-ships web apps on push). */
 export function saveProjectPrompt(origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} save this folder as a project on CloudChef. Check that no .env files or secret keys are included, push it to main, wait for shipping if it's a web app, and share the project and live links.`;
+  return `${setupPrefix(origin)} save this folder as a project on GhostBuild. Check that no .env files or secret keys are included, push it to main, wait for shipping if it's a web app, and share the project and live links.`;
 }
 
-/** Open an existing CloudChef project you can edit in your local AI coding agent. */
+/** Open an existing GhostBuild project you can edit in your local AI coding agent. */
 export function openProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} open ${projectRef} (cloudchef repo clone ${projectRef}). Help me update it, check locally, and push back to CloudChef.`;
+  return `${setupPrefix(origin)} open ${projectRef} (cloudchef repo clone ${projectRef}). Help me update it, check locally, and push back to GhostBuild.`;
 }
 
-/** Connect a local folder to a newly created blank CloudChef project and push. */
+/** Connect a local folder to a newly created blank GhostBuild project and push. */
 export function populateNewProjectPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} connect this folder to ${projectRef} and push to main so it goes live on CloudChef.`;
+  return `${setupPrefix(origin)} connect this folder to ${projectRef} and push to main so it goes live on GhostBuild.`;
 }
 
-/** Remix someone else's public (or view-only) CloudChef project into your own personalized version. */
+/** Remix someone else's public (or view-only) GhostBuild project into your own personalized version. */
 export function remixProjectInAiPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} remix ${projectRef} into my account (cloudchef repo fork ${projectRef} --clone). Help me personalize it, check locally, and push back to CloudChef.`;
+  return `${setupPrefix(origin)} remix ${projectRef} into my account (cloudchef repo fork ${projectRef} --clone). Help me personalize it, check locally, and push back to GhostBuild.`;
 }
 
-/** Make a code-only project ship live on CloudChef. */
+/** Make a code-only project ship live on GhostBuild. */
 export function enableShippingPrompt(projectRef: string, origin = DEFAULT_ORIGIN): string {
-  return `${setupPrefix(origin)} open ${projectRef}, make it ship live on CloudChef (with an index.html, a web build script, or a cloudchef.json), verify locally, push to main, and share the live link.`;
+  return `${setupPrefix(origin)} open ${projectRef}, make it ship live on GhostBuild (with an index.html, a web build script, or a cloudchef.json), verify locally, push to main, and share the live link.`;
 }
 
 /** Fix a failed CloudChef shipping run. */
@@ -77,7 +77,7 @@ export function fixSecretLeakPrompt(args: {
     .slice(0, 5)
     .map((item) => (item.line ? `${item.path}:${item.line} (${item.label})` : `${item.path} (${item.label})`))
     .join(', ');
-  return `CloudChef flagged possible secrets in ${args.projectRef}: ${items}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, remove hardcoded keys or secret files, read them from environment bindings, save each with cloudchef secret set -R ${args.projectRef}, add secret files to .gitignore, and push to main.`;
+  return `GhostBuild flagged possible secrets in ${args.projectRef}: ${items}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, remove hardcoded keys or secret files, read them from environment bindings, save each with cloudchef secret set -R ${args.projectRef}, add secret files to .gitignore, and push to main.`;
 }
 
 /** Handle feedback from a comment thread on the project's page. */

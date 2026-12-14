@@ -25,7 +25,7 @@ export function ProfileCard() {
         </div>
         <div className="min-w-0 flex-1">
           <h2 id="profile-heading" className="app-card-title truncate">
-            {user.name || 'CloudChef user'}
+            {user.name || 'GhostBuild user'}
           </h2>
           {user.email && <p className="truncate text-sm text-content-secondary">{user.email}</p>}
         </div>

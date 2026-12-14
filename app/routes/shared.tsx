@@ -20,7 +20,8 @@ type Invitation = {
  * Where a project's emailed invitation lands. Signing in with Google opens it immediately.
  */
 export const Route = createFileRoute('/shared')({
-  head: () => createPrivatePageHead('A project shared with you | CloudChef', 'Open a project someone shared with you.'),
+  head: () =>
+    createPrivatePageHead('A project shared with you | GhostBuild', 'Open a project someone shared with you.'),
   component: Shared,
 });
 
