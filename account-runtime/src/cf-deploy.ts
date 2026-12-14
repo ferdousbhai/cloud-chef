@@ -23,8 +23,9 @@ import { shellQuote } from './shell-quote';
 const CF_VERSION = '1.0.0';
 const ESBUILD_VERSION = '0.28.2';
 const CF_ROOT = '/opt/cloudchef/cf';
+const ESBUILD_ROOT = '/opt/cloudchef/esbuild';
 export const CF = `${CF_ROOT}/node_modules/.bin/cf`;
-const ESBUILD = `${CF_ROOT}/node_modules/.bin/esbuild`;
+const ESBUILD = `${ESBUILD_ROOT}/node_modules/.bin/esbuild`;
 const DEFAULT_COMPATIBILITY_DATE = '2026-07-21';
 /** Where the built Worker is published from: nothing else of the project is here. */
 export const PUBLISH_DIR = '/opt/cloudchef/publish';
@@ -37,9 +38,9 @@ export function cfInstallLine(): string {
   return `[ -x ${CF} ] || npm install --prefix ${CF_ROOT} cf@${CF_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`;
 }
 
-/** Installs CloudChef's esbuild inside the tool prefix only when bundling a `cloudchef.json` server entrypoint. */
+/** Installs CloudChef's esbuild in its own prefix so npm never prunes `/opt/cloudchef/cf`. */
 function esbuildInstallLine(): string {
-  return `[ -x ${ESBUILD} ] || npm install --prefix ${CF_ROOT} esbuild@${ESBUILD_VERSION} --no-audit --no-fund --loglevel=error`;
+  return `[ -x ${ESBUILD} ] || (mkdir -p ${ESBUILD_ROOT} && npm install --prefix ${ESBUILD_ROOT} --no-save esbuild@${ESBUILD_VERSION} --no-audit --no-fund --loglevel=error)`;
 }
 
 /**
@@ -385,7 +386,7 @@ export function sealServerAppCommand(args: {
   if (hasAssets) {
     config.assets = {
       htmlHandling: 'auto-trailing-slash',
-      notFoundHandling: args.spa ? 'single-page-application' : '404-page',
+      notFoundHandling: args.spa ? 'single-page-application' : 'none',
     };
   }
   if (Object.keys(envBindings).length > 0) {

@@ -108,7 +108,8 @@ describe('cf deploy helpers', () => {
       addons: { database: true, storage: true, kv: true },
     });
     expect(migrations).toEqual([{ binding: 'DB', databaseName: 'p-eb65242892ce-db' }]);
-    expect(serverCmd).toContain('esbuild');
+    expect(serverCmd).toContain('/opt/cloudchef/esbuild');
+    expect(serverCmd).not.toContain('--prefix /opt/cloudchef/cf');
     expect(serverCmd).toContain('src/server.ts');
     expect(serverCmd).toContain('echo "sealed=server migrations=$migrations"');
   });
