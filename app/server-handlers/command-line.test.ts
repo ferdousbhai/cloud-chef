@@ -188,6 +188,40 @@ describe('public projects', () => {
     expect(await findReadableProject(db, { id: SITE }, 'ada')).toMatchObject({ role: 'edit' });
   });
 
+  it('blocks making a project public when the runtime safety scan is incomplete', async () => {
+    const { database, env, ada } = await world();
+    database.exec(`
+      UPDATE cloudflare_connections SET connection_generation = 1 WHERE id = 'ada-own';
+      INSERT INTO account_runtimes
+        (connection_id, connection_generation, worker_name, endpoint, runtime_version, image_digest, protocol_version, status, created_at, updated_at)
+        VALUES ('ada-own', 1, 'cloudchef-ada', 'https://runtime.ada.test', '${ACCOUNT_RUNTIME_SHA256}', '${ACCOUNT_RUNTIME_IMAGE}', ${ACCOUNT_RUNTIME_PROTOCOL_VERSION}, 'ready', 1, 1);
+    `);
+    const envWithRuntime = { ...env, CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa('0'.repeat(32)) };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({ commit: 'a'.repeat(40), ok: false, complete: false, skippedFiles: 2, findings: [] }),
+      ),
+    );
+    try {
+      const blocked = await commandLineVisibilityAction({
+        request: new Request('https://cloudchef.build/api/command-line/projects/visibility', {
+          method: 'POST',
+          headers: { ...bearer(ada), 'content-type': 'application/json' },
+          body: JSON.stringify({ project: SITE, visibility: 'public' }),
+        }),
+        env: envWithRuntime,
+      });
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({
+        code: 'secrets_detected',
+        error: expect.stringContaining('2 files'),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('show in Explore once public, for anyone signed in', async () => {
     const { database, env, bo } = await world();
     const explore = () =>

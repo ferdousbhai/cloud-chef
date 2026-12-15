@@ -323,21 +323,26 @@ function HealthSummaryCard({
   projectRef: string;
   onCopyPrompt: (prompt: string, label?: string) => void;
 }) {
+  const [showAllFindings, setShowAllFindings] = useState(false);
   const hasSecretIssue = health.safety.status === 'warning' && health.safety.findings.length > 0;
+  const hasIncompleteScan = health.safety.status === 'incomplete';
   const hasRuntimeErrors = health.runtime.status === 'errors' && health.runtime.errorCount24h > 0;
+  const visibleFindings = showAllFindings ? health.safety.findings : health.safety.findings.slice(0, 5);
 
   return (
     <section className="showcase-card grid gap-3 p-4 text-xs" aria-label="App safety and health">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-sm text-content-primary">Safety & health</span>
         <StatusPill
-          tone={hasSecretIssue ? 'warn' : health.safety.status === 'ok' ? 'ok' : 'neutral'}
+          tone={hasSecretIssue || hasIncompleteScan ? 'warn' : health.safety.status === 'ok' ? 'ok' : 'neutral'}
           label={
             hasSecretIssue
               ? `${health.safety.findings.length} secret ${health.safety.findings.length === 1 ? 'warning' : 'warnings'}`
-              : health.safety.status === 'ok'
-                ? 'No exposed secrets'
-                : 'Safety scan pending'
+              : hasIncompleteScan
+                ? 'Safety scan incomplete'
+                : health.safety.status === 'ok'
+                  ? 'No exposed secrets'
+                  : 'Safety scan pending'
           }
         />
         {health.secretsCount ? (
@@ -359,6 +364,22 @@ function HealthSummaryCard({
         {health.domains.length > 0 ? <StatusPill tone="ok" label={health.domains.join(', ')} /> : null}
       </div>
 
+      {hasIncompleteScan ? (
+        <div
+          role="alert"
+          className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-content-primary"
+        >
+          <p className="font-medium">
+            {health.safety.skippedFiles
+              ? `Safety scan could not finish (${health.safety.skippedFiles === 1 ? '1 file' : `${health.safety.skippedFiles} files`} not scanned).`
+              : 'Safety scan could not finish checking every file in this project.'}
+          </p>
+          <p className="text-content-secondary">
+            Public publishing is blocked until every eligible file is scanned cleanly.
+          </p>
+        </div>
+      ) : null}
+
       {hasSecretIssue ? (
         <div
           role="alert"
@@ -368,12 +389,19 @@ function HealthSummaryCard({
             Possible secrets were found in your code. Keep keys in Settings → Secrets before sharing publicly.
           </p>
           <ul className="list-disc pl-4 text-content-secondary">
-            {health.safety.findings.slice(0, 5).map((item) => (
+            {visibleFindings.map((item) => (
               <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
                 <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code>: {item.label}
               </li>
             ))}
           </ul>
+          {health.safety.findings.length > 5 ? (
+            <div>
+              <Button size="xs" variant="subtle" onClick={() => setShowAllFindings((current) => !current)}>
+                {showAllFindings ? 'Show fewer' : `Show ${health.safety.findings.length - 5} more`}
+              </Button>
+            </div>
+          ) : null}
           <div>
             <Button
               size="xs"
@@ -402,7 +430,7 @@ function HealthSummaryCard({
         >
           <p className="font-medium">Recent errors from your live app:</p>
           <ul className="grid gap-1 font-mono text-[11px] text-content-secondary">
-            {health.runtime.recentErrors.slice(0, 3).map((entry, index) => (
+            {health.runtime.recentErrors.map((entry, index) => (
               <li key={`${entry.timestamp}-${index}`} className="truncate">
                 {entry.statusCode ? `[${entry.statusCode}] ` : ''}
                 {entry.message || entry.outcome || 'App error'}
@@ -416,7 +444,6 @@ function HealthSummaryCard({
               icon={<CopyIcon />}
               onClick={() => {
                 const summary = health.runtime.recentErrors
-                  .slice(0, 3)
                   .map(
                     (entry) =>
                       `${entry.statusCode ? `[${entry.statusCode}] ` : ''}${entry.message || entry.outcome || 'error'}`,

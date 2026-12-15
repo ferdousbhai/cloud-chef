@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { CloudflareAccountApiError, UserCloudflareAccountApi } from './user-account-api';
+import { CloudflareAccountApiError, MAX_WORKER_LOG_LIMIT, UserCloudflareAccountApi } from './user-account-api';
 
 /** The account API, sending through `request` as the global fetch. */
 function accountApi(accountId: string, token: string, request: typeof fetch, refresh?: () => Promise<string>) {
@@ -61,6 +61,99 @@ describe('UserCloudflareAccountApi', () => {
       { id: 'q-2', name: 'events', workers: ['shop'] },
     ]);
     expect(String(request.mock.calls[0]?.[0])).toContain('/accounts/account-1/queues?page=1&per_page=100');
+  });
+
+  test('paginates active account zones across multiple pages instead of stopping at 50', async () => {
+    const pages = [
+      [{ id: 'z-1', name: 'first.example', status: 'active' }],
+      [{ id: 'z-51', name: 'fiftyfirst.example', status: 'active' }],
+    ];
+    const request = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get('page'));
+      return Response.json({ success: true, result: pages[page - 1], result_info: { total_pages: 2 } });
+    });
+    const api = accountApi('account-1', 'user-token', request);
+
+    expect(await api.listAccountZones()).toEqual([
+      { id: 'z-1', name: 'first.example', status: 'active' },
+      { id: 'z-51', name: 'fiftyfirst.example', status: 'active' },
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(String(request.mock.calls[0]?.[0])).toContain(
+      '/client/v4/zones?account.id=account-1&status=active&page=1&per_page=50',
+    );
+    expect(String(request.mock.calls[1]?.[0])).toContain('page=2&per_page=50');
+  });
+
+  test('queries Worker logs up to MAX_WORKER_LOG_LIMIT without clamping at 200 and rejects out-of-range limits', async () => {
+    const request = vi.fn<typeof fetch>(async () =>
+      Response.json({ success: true, result: { events: { events: [] } } }),
+    );
+    const api = accountApi('account-1', 'user-token', request);
+
+    await api.queryWorkerLogs({ scriptName: 'shop', sinceMs: 60_000, limit: 500 });
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({ limit: 500 });
+
+    await expect(
+      api.queryWorkerLogs({ scriptName: 'shop', sinceMs: 60_000, limit: MAX_WORKER_LOG_LIMIT + 1 }),
+    ).rejects.toThrow(CloudflareAccountApiError);
+    await expect(api.queryWorkerLogs({ scriptName: 'shop', sinceMs: 60_000, limit: 0 })).rejects.toThrow(
+      CloudflareAccountApiError,
+    );
+  });
+
+  test('paginates Durable Object namespaces across pages when deploying the account runtime Worker', async () => {
+    const versionId = '11111111-1111-4111-8111-111111111111';
+    const request = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'PUT' && url.includes('/workers/scripts/cloudchef-account-test')) {
+        return Response.json({ success: true, result: { id: 'cloudchef-account-test', etag: 'etag-1' } });
+      }
+      if (url.endsWith('/deployments')) {
+        return Response.json({
+          success: true,
+          result: {
+            deployments: [
+              {
+                id: 'dep-1',
+                created_on: '2026-01-01T00:00:00Z',
+                versions: [{ percentage: 100, version_id: versionId }],
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith(`/versions/${versionId}`)) {
+        return Response.json({ success: true, result: { id: versionId, resources: { script: { etag: 'etag-1' } } } });
+      }
+      if (url.includes('/workers/durable_objects/namespaces')) {
+        const page = Number(new URL(url).searchParams.get('page'));
+        return Response.json({
+          success: true,
+          result:
+            page === 1
+              ? [{ id: 'ns-other', script: 'other-worker', class: 'Other', use_sqlite: true }]
+              : [{ id: 'ns-builder', script: 'cloudchef-account-test', class: 'ProjectBuilder', use_sqlite: true }],
+          result_info: { total_pages: 2 },
+        });
+      }
+      return new Response('unexpected', { status: 500 });
+    });
+    const api = accountApi('account-1', 'user-token', request);
+
+    const deployed = await api.deployAccountRuntimeWorker({
+      workerName: 'cloudchef-account-test',
+      source: 'export default {}',
+      controlPlaneSecret: 's'.repeat(32),
+      runtimeVersion: 'a'.repeat(64),
+      connectionId: 'conn-1',
+      connectionGeneration: 1,
+    });
+    expect(deployed).toEqual({ builderNamespaceId: 'ns-builder' });
+    const nsCalls = request.mock.calls.filter(([url]) => String(url).includes('/workers/durable_objects/namespaces'));
+    expect(nsCalls).toHaveLength(2);
+    expect(String(nsCalls[1]?.[0])).toContain('page=2&per_page=1000');
   });
 
   test('reads the workspace Containers entitlement from the account capability endpoint', async () => {

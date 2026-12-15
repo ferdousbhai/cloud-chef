@@ -55,4 +55,17 @@ describe('AI prompt builders', () => {
       }),
     ).toContain('comment #4');
   });
+
+  it('includes every secret finding in fixSecretLeakPrompt instead of silently slicing at 5', () => {
+    const findings = Array.from({ length: 7 }, (_, index) => ({
+      path: `src/key-${index + 1}.ts`,
+      line: index + 10,
+      kind: 'secret_value' as const,
+      label: 'OpenAI API key',
+    }));
+    const prompt = fixSecretLeakPrompt({ projectRef: 'ferdous/demo', findings });
+    for (let index = 1; index <= 7; index += 1) {
+      expect(prompt).toContain(`src/key-${index}.ts:${index + 9} (OpenAI API key)`);
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import type { CloseReason, NotificationView, PostComment, PostThread, ThreadState } from '~/lib/showcase';
+import type { CloseReason, NotificationView, PostComment, PostThread, ThreadCursor, ThreadState } from '~/lib/showcase';
 import { COMMENT_MAX } from '~/lib/showcase';
 import { findAccessibleProject } from './org-projects.server';
 import {
@@ -21,8 +21,8 @@ import {
  */
 
 const DAY_MS = 24 * 60 * 60_000;
-/** Threads a post's page shows, pinned and open ones first. */
-const THREADS_SHOWN = 200;
+/** Default page size for paginated thread listings, pinned and open ones first. */
+const THREADS_PAGE_SIZE = 200;
 /** Replies shown under each thread before "Show N more". */
 const REPLIES_SHOWN = 3;
 const PINNED_MAX = 3;
@@ -135,8 +135,14 @@ const THREAD_FROM = `post_comments AS comments
   LEFT JOIN posts AS copy_posts ON copy_posts.project_id = copies.id
   LEFT JOIN "user" AS copy_owners ON copy_owners.id = copies.created_by`;
 
+const THREAD_STATE_RANK_EXPR = `CASE comments.state WHEN 'open' THEN 0 WHEN 'on_its_way' THEN 1 ELSE 2 END`;
+
 const THREAD_ORDER = `(comments.pinned_at IS NULL), comments.pinned_at,
-  CASE comments.state WHEN 'open' THEN 0 WHEN 'on_its_way' THEN 1 ELSE 2 END, comments.active_at DESC`;
+  ${THREAD_STATE_RANK_EXPR}, comments.active_at DESC, comments.number DESC`;
+
+function threadStateRank(state: ThreadState): number {
+  return state === 'open' ? 0 : state === 'on_its_way' ? 1 : 2;
+}
 
 function toThread(row: ThreadRow, replies: PostComment[], viewer: { id: string; editor: boolean } | null): PostThread {
   return {
@@ -204,20 +210,26 @@ async function viewerOf(
   return viewerId ? { id: viewerId, editor: await canEditProject(db, post.projectId, viewerId) } : null;
 }
 
+export type ListThreadsOptions = {
+  cursor?: ThreadCursor | null;
+  limit?: number;
+};
+
 /** A project's threads, even if no thread anchor row exists yet. */
 export async function listThreadsByProject(
   db: D1Database,
   projectId: string,
   viewerId: string | null,
-): Promise<{ postId: string | null; threads: PostThread[]; open: number }> {
+  options?: ListThreadsOptions,
+): Promise<{ postId: string | null; threads: PostThread[]; open: number; next: ThreadCursor | null }> {
   const row = await db
     .prepare("SELECT id FROM posts WHERE project_id = ? AND status = 'visible' LIMIT 1")
     .bind(projectId)
     .first<{ id: string }>();
   if (!row) {
-    return { postId: null, threads: [], open: 0 };
+    return { postId: null, threads: [], open: 0, next: null };
   }
-  const listed = await listThreads(db, row.id, viewerId);
+  const listed = await listThreads(db, row.id, viewerId, options);
   return { postId: row.id, ...listed };
 }
 
@@ -247,34 +259,108 @@ export async function startThreadOnProject(
   return { postId, thread };
 }
 
-/** A post's threads as its page shows them: pinned first, then open, on its way and closed, by latest activity. */
+/** A post's threads as its page shows them: pinned first, then open, on its way and closed, with cursor pagination. */
 export async function listThreads(
   db: D1Database,
   postId: string,
   viewerId: string | null,
-): Promise<{ threads: PostThread[]; open: number }> {
+  options?: ListThreadsOptions,
+): Promise<{ threads: PostThread[]; open: number; next: ThreadCursor | null }> {
   const post = await findPostFacts(db, postId, viewerId);
   if (!post) {
-    return { threads: [], open: 0 };
+    return { threads: [], open: 0, next: null };
   }
+  const pageSize =
+    options?.limit !== undefined && Number.isInteger(options.limit) && options.limit >= 1
+      ? Math.min(options.limit, THREADS_PAGE_SIZE)
+      : THREADS_PAGE_SIZE;
+  const cursor = options?.cursor ?? null;
+  const bindings: (string | number)[] = [viewerId ?? '', postId, pageSize + 1];
+  let cursorClause = '';
+  if (cursor) {
+    const rank = threadStateRank(cursor.state);
+    if (cursor.pinnedAt !== null) {
+      cursorClause = `AND (
+        comments.pinned_at IS NULL
+        OR comments.pinned_at > ?4
+        OR (
+          comments.pinned_at = ?4
+          AND (
+            ${THREAD_STATE_RANK_EXPR} > ?5
+            OR (
+              ${THREAD_STATE_RANK_EXPR} = ?5
+              AND (comments.active_at < ?6 OR (comments.active_at = ?6 AND comments.number < ?7))
+            )
+          )
+        )
+      )`;
+      bindings.push(cursor.pinnedAt, rank, cursor.activeAt, cursor.number);
+    } else {
+      cursorClause = `AND comments.pinned_at IS NULL AND (
+        ${THREAD_STATE_RANK_EXPR} > ?4
+        OR (
+          ${THREAD_STATE_RANK_EXPR} = ?4
+          AND (comments.active_at < ?5 OR (comments.active_at = ?5 AND comments.number < ?6))
+        )
+      )`;
+      bindings.push(rank, cursor.activeAt, cursor.number);
+    }
+  }
+
   const [viewer, { results }, open] = await Promise.all([
     viewerOf(db, post, viewerId),
     db
       .prepare(
         `SELECT ${THREAD_COLUMNS} FROM ${THREAD_FROM}
-         WHERE comments.post_id = ?2 AND comments.parent_id IS NULL AND ${SHOWN}
+         WHERE comments.post_id = ?2 AND comments.parent_id IS NULL AND ${SHOWN} ${cursorClause}
          ORDER BY ${THREAD_ORDER} LIMIT ?3`,
       )
-      .bind(viewerId ?? '', postId, THREADS_SHOWN)
+      .bind(...bindings)
       .all<ThreadRow>(),
     openThreadCount(db, postId),
   ]);
+  const hasMore = results.length > pageSize;
+  const pageRows = hasMore ? results.slice(0, pageSize) : results;
+  const lastRow = hasMore ? pageRows.at(-1) : undefined;
+  const next: ThreadCursor | null = lastRow
+    ? {
+        pinnedAt: lastRow.pinned_at,
+        state: lastRow.state,
+        activeAt: lastRow.active_at,
+        number: lastRow.number,
+      }
+    : null;
   const replies = await latestReplies(
     db,
-    results.map((row) => row.id),
+    pageRows.map((row) => row.id),
   );
-  const threads = results.map((row) => toThread(row, replies.get(row.id) ?? [], viewer));
-  return { threads, open };
+  const threads = pageRows.map((row) => toThread(row, replies.get(row.id) ?? [], viewer));
+  return { threads, open, next };
+}
+
+/** One thread of a post by its `#number`, regardless of how many threads the post has. */
+export async function findThreadByNumber(
+  db: D1Database,
+  postId: string,
+  number: number,
+  viewerId: string | null,
+): Promise<PostThread | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${THREAD_COLUMNS} FROM ${THREAD_FROM}
+       WHERE comments.post_id = ?2 AND comments.number = ?3 AND comments.parent_id IS NULL AND ${SHOWN}`,
+    )
+    .bind(viewerId ?? '', postId, number)
+    .first<ThreadRow>();
+  if (!row) {
+    return null;
+  }
+  const post = await findPostFacts(db, row.post_id, viewerId);
+  if (!post) {
+    return null;
+  }
+  const replies = await latestReplies(db, [row.id]);
+  return toThread(row, replies.get(row.id) ?? [], await viewerOf(db, post, viewerId));
 }
 
 /** How many of a post's threads are open. */
@@ -896,7 +982,7 @@ export async function listCopies(db: D1Database, projectId: string, viewerId: st
   }));
 }
 
-/** The viewer's public remixes of a project. */
+/** The viewer's public remixes of a project that they may edit. */
 export async function listOwnSuggestableCopies(
   db: D1Database,
   args: { userId: string; projectId: string },
@@ -905,19 +991,24 @@ export async function listOwnSuggestableCopies(
     .prepare(
       `SELECT copies.id, copies.name FROM org_projects AS copies
        LEFT JOIN posts AS copy_posts ON copy_posts.project_id = copies.id
-       WHERE copies.copied_from = ? AND copies.visibility = 'public'
+       WHERE copies.copied_from = ?1 AND copies.visibility = 'public'
          AND (copy_posts.status IS NULL OR copy_posts.status = 'visible')
-       ORDER BY copies.created_at DESC LIMIT 20`,
+         AND EXISTS (
+           SELECT 1 FROM organization_members AS members
+           WHERE members.org_id = copies.org_id AND members.user_id = ?2 AND members.paused_at IS NULL
+             AND (
+               members.role = 'admin'
+               OR EXISTS (
+                 SELECT 1 FROM org_project_access AS access
+                 WHERE access.project_id = copies.id AND access.user_id = ?2 AND access.role = 'edit'
+               )
+             )
+         )
+       ORDER BY copies.created_at DESC`,
     )
-    .bind(args.projectId)
+    .bind(args.projectId, args.userId)
     .all<{ id: string; name: string }>();
-  const own: { id: string; name: string }[] = [];
-  for (const copy of results) {
-    if (await canEditProject(db, copy.id, args.userId)) {
-      own.push(copy);
-    }
-  }
-  return own;
+  return results;
 }
 
 /** How many open threads the visible posts of `projectIds` have, by project id; projects with none are left out. */
@@ -937,7 +1028,7 @@ export async function openThreadsOfProjects(
          AND comments.state = 'open' AND ${SHOWN}
        GROUP BY posts.project_id`,
     )
-    .bind(JSON.stringify(projectIds.slice(0, 200)))
+    .bind(JSON.stringify(projectIds))
     .all<{ project_id: string; count: number }>();
   return Object.fromEntries(results.map((row) => [row.project_id, row.count]));
 }

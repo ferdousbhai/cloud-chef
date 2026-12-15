@@ -52,6 +52,39 @@ export type ExploreSort = 'latest' | 'popular' | 'following';
 /** Where the next page of a person's or gallery's public projects starts. */
 export type ShowcaseCursor = { updatedAt: number; id: string; score?: number };
 
+/** Where the next page of a project's comment threads starts. */
+export type ThreadCursor = { pinnedAt: number | null; state: ThreadState; activeAt: number; number: number };
+
+function isThreadState(value: string | null): value is ThreadState {
+  return value === 'open' || value === 'on_its_way' || value === 'closed';
+}
+
+/** Reads a `ThreadCursor` from URL query parameters, or returns null when absent or invalid. */
+export function parseThreadCursorParams(params: URLSearchParams): ThreadCursor | null {
+  const stateParam = params.get('cursorState');
+  const activeAt = Number(params.get('cursorActiveAt'));
+  const number = Number(params.get('cursorNumber'));
+  const pinnedRaw = params.get('cursorPinnedAt');
+  if (!isThreadState(stateParam) || !Number.isSafeInteger(activeAt) || !Number.isSafeInteger(number) || number < 1) {
+    return null;
+  }
+  const pinnedAt = pinnedRaw === null || pinnedRaw === '' ? null : Number(pinnedRaw);
+  if (pinnedAt !== null && !Number.isSafeInteger(pinnedAt)) {
+    return null;
+  }
+  return { pinnedAt, state: stateParam, activeAt, number };
+}
+
+/** Appends a `ThreadCursor` to URL query parameters for the next page request. */
+export function appendThreadCursorParams(params: URLSearchParams, cursor: ThreadCursor): void {
+  params.set('cursorState', cursor.state);
+  params.set('cursorActiveAt', String(cursor.activeAt));
+  params.set('cursorNumber', String(cursor.number));
+  if (cursor.pinnedAt !== null) {
+    params.set('cursorPinnedAt', String(cursor.pinnedAt));
+  }
+}
+
 export type PostComment = {
   id: string;
   body: string;

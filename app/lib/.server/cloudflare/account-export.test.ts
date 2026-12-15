@@ -23,7 +23,7 @@ describe('control-plane account export', () => {
     const { database, db } = controlPlaneDatabase();
     seedAccount(database);
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.schemaVersion).toBe(ACCOUNT_EXPORT_SCHEMA_VERSION);
     expect(Date.parse(exported.exportedAt)).not.toBeNaN();
@@ -131,7 +131,7 @@ describe('control-plane account export', () => {
     const { database, db } = controlPlaneDatabase();
     seedUser(database, 'user-1');
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.status).toBe('complete');
     expect(exported.sections.cloudflareConnection).toEqual({ status: 'exported', connection: null });
@@ -148,7 +148,7 @@ describe('control-plane account export', () => {
       seedAuthSession(database, 'user-1', index);
     }
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.sections.authSessions).toMatchObject({
       status: 'exported',
@@ -163,12 +163,47 @@ describe('control-plane account export', () => {
     expect(exported.status).toBe('complete');
   });
 
+  it('reports showcase post and comment totals and truncation explicitly when exceeding the row limit', async () => {
+    const { database, db } = controlPlaneDatabase();
+    seedAccount(database);
+    const excess = ACCOUNT_EXPORT_ROW_LIMIT + 5;
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, name, artifact_repo, created_from, created_at)
+        VALUES ('p-export', 'connection-user-1', 'Export App', 't-export', 'zip', 1);
+      INSERT INTO posts (id, project_id, author_id, site_url, commit_sha, status, shown_at, created_at, updated_at)
+        VALUES ('post-0', 'p-export', 'user-1', 'https://p0.example', 'a', 'visible', 1, 1, 1);
+    `);
+    for (let i = 0; i < excess; i += 1) {
+      database
+        .prepare(
+          `INSERT INTO post_comments (id, post_id, author_id, body, status, created_at, active_at, number)
+           VALUES (?, 'post-0', 'user-1', ?, 'visible', ?, ?, ?)`,
+        )
+        .run(`c-${i}`, `Comment ${i}`, 100 + i, 100 + i, i + 1);
+    }
+
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
+    expect(exported.sections.showcase).toMatchObject({
+      status: 'exported',
+      showcase: {
+        postsTotal: 1,
+        postsTruncated: false,
+        commentsTotal: excess,
+        commentsTruncated: true,
+      },
+    });
+    if (exported.sections.showcase.status === 'exported') {
+      expect(exported.sections.showcase.showcase.comments).toHaveLength(ACCOUNT_EXPORT_ROW_LIMIT);
+      expect(exported.sections.showcase.showcase.comments[0]?.id).toBe(`c-${excess - 1}`);
+    }
+  });
+
   it('names a section it could not read and refuses to call the export complete', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { database, db } = controlPlaneDatabase({ failOn: /FROM cloudflare_auth_sessions/ });
     seedAccount(database);
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.status).toBe('incomplete');
     expect(exported.unavailableSections).toEqual(['authSessions']);
@@ -191,7 +226,7 @@ describe('control-plane account export', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { db } = controlPlaneDatabase({ failOn: /./ });
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.status).toBe('incomplete');
     expect(exported.unavailableSections).toEqual([
@@ -276,7 +311,7 @@ describe('control-plane account export', () => {
     const { database, db } = controlPlaneDatabase();
     seedAccount(database, 'user-2');
 
-    const exported = await exportControlPlaneAccount({ env: { DB: db } as Env, userId: 'user-1' });
+    const exported = await exportControlPlaneAccount({ env: envWith({ DB: db }), userId: 'user-1' });
 
     expect(exported.status).toBe('complete');
     expect(JSON.stringify(exported)).not.toContain('user-2');

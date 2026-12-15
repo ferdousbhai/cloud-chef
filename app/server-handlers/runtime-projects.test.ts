@@ -209,6 +209,78 @@ describe('a runtime opening a project', () => {
     expect((await open(SITE)).status).toBe(401);
   });
 
+  it('resolves a repository that went private via direct /repos lookup without listing installation repos, and paginates >500 repos in installationRepositories', async () => {
+    const { database, env, runtime, admin } = await setup();
+    const PRIVATE_LATER = '77777777-7777-4777-8777-777777777777';
+    database.exec(`
+      INSERT INTO org_projects (id, connection_id, org_id, name, import_repo_id, import_repo_full_name, import_branch, created_from, created_at)
+        VALUES ('${PRIVATE_LATER}', 'team-connection', '33333333-3333-4333-8333-333333333333', 'Repo 550', NULL, 'ada/repo-550', 'main', 'github', 1);
+    `);
+
+    const { privateKey } = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    );
+    const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', privateKey));
+    const requestedUrls: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith('/app/installations/7/access_tokens')) {
+        return Response.json({ token: 'inst-token', expires_at: 'soon' }, { status: 201 });
+      }
+      if (url === 'https://api.github.com/repos/ada/repo-550') {
+        return Response.json({ id: 550, full_name: 'ada/repo-550', default_branch: 'main', private: true });
+      }
+      if (url.startsWith('https://api.github.com/installation/repositories')) {
+        const page = Number(new URL(url).searchParams.get('page'));
+        const count = page <= 5 ? 100 : page === 6 ? 50 : 0;
+        const base = (page - 1) * 100;
+        return Response.json({
+          total_count: 550,
+          repositories: Array.from({ length: count }, (_, idx) => ({
+            id: base + idx + 1,
+            full_name: `ada/repo-${base + idx + 1}`,
+            default_branch: 'main',
+            private: true,
+          })),
+        });
+      }
+      return Response.json({ message: 'not found' }, { status: 404 });
+    });
+
+    const app = new GitHubApp({
+      clientId: 'Iv1.test',
+      clientSecret: 'secret',
+      privateKey: `-----BEGIN PRIVATE KEY-----\n${bytesToBase64(der)}\n-----END PRIVATE KEY-----`,
+      slug: 'cloudchef',
+    });
+
+    const opened = await runtimeOpenProjectAction({
+      request: await runtime(
+        '/api/cloudflare/runtime-projects/open',
+        { orgProjectId: PRIVATE_LATER },
+        { userId: admin.userId },
+      ),
+      env,
+      app,
+    });
+    expect(opened.status).toBe(200);
+    expect(await opened.json()).toMatchObject({
+      importSource: {
+        url: 'https://github.com/ada/repo-550.git',
+        authorization: expect.stringMatching(/^Basic /),
+      },
+    });
+    expect(requestedUrls).toContain('https://api.github.com/repos/ada/repo-550');
+    expect(requestedUrls.some((url) => url.includes('/installation/repositories'))).toBe(false);
+
+    const allRepos = await app.installationRepositories(7);
+    expect(allRepos).toHaveLength(550);
+    expect(allRepos.at(-1)?.full_name).toBe('ada/repo-550');
+  });
+
   it('says plainly that a deleted project was deleted, never one that exists', async () => {
     const { env, runtime } = await setup();
     const GONE = '77777777-7777-4777-8777-777777777777';

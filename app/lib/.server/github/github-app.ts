@@ -128,22 +128,46 @@ export class GitHubApp {
     return minted.token;
   }
 
-  /** The repositories an installation reaches, up to the first 500. */
+  /** Every repository an installation reaches across all pages. */
   async installationRepositories(installationId: number): Promise<GitHubRepository[]> {
     const token = await this.installationToken(installationId, { metadata: 'read' });
     const repositories: GitHubRepository[] = [];
-    for (let page = 1; page <= 5; page += 1) {
+    const seen = new Set<number>();
+    for (let page = 1; ; page += 1) {
       const result = await this.call(
         `/installation/repositories?per_page=100&page=${page}`,
         token,
         repositoriesPageSchema,
       );
-      repositories.push(...result.repositories);
-      if (repositories.length >= result.total_count || result.repositories.length < 100) {
+      let added = 0;
+      for (const repository of result.repositories) {
+        if (!seen.has(repository.id)) {
+          seen.add(repository.id);
+          repositories.push(repository);
+          added += 1;
+        }
+      }
+      if (repositories.length >= result.total_count || result.repositories.length < 100 || added === 0) {
         break;
       }
     }
     return repositories;
+  }
+
+  /** Looks up one repository by `owner/repo` using an installation token, or null if not visible to it. */
+  async installationRepository(installationId: number, fullName: string): Promise<GitHubRepository | null> {
+    const slash = fullName.indexOf('/');
+    if (slash <= 0 || slash === fullName.length - 1 || fullName.indexOf('/', slash + 1) !== -1) {
+      return null;
+    }
+    const owner = fullName.slice(0, slash);
+    const repo = fullName.slice(slash + 1);
+    const token = await this.installationToken(installationId, { metadata: 'read' });
+    return callGitHubOrNull(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+      token,
+      gitHubRepositorySchema,
+    );
   }
 
   private call<T>(path: string, token: string, schema: z.ZodMiniType<T>, init: GitHubRequestInit = {}): Promise<T> {

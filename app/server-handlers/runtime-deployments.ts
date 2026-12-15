@@ -13,6 +13,7 @@ import {
   claimDeployment,
   DEPLOYMENT_LEASE_MS,
   deployToWantedWorker,
+  MAX_DEPLOYMENT_REASON_CHARACTERS,
   reportDeployment,
   retryDeployment,
 } from '~/lib/cloudflare/data/project-deployments.server';
@@ -56,7 +57,7 @@ const reportSchema = z.strictObject({
   deploymentId: DEPLOYMENT,
   state: z.enum(['building', 'deploying', 'succeeded', 'failed', 'not_deployable']),
   failureStage: z.optional(z.enum(['config', 'install', 'build', 'migrations', 'deploy', 'interrupted'])),
-  reason: z.optional(z.string().check(z.maxLength(1_000))),
+  reason: z.optional(z.string().check(z.maxLength(MAX_DEPLOYMENT_REASON_CHARACTERS))),
   url: z.optional(z.url({ protocol: /^https$/ })),
   workerName: z.optional(WORKER_NAME),
   wantedWorkerName: z.optional(

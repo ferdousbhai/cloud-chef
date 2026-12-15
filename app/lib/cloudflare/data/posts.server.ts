@@ -291,7 +291,7 @@ export async function listExploreProjects(
   const pattern = searchLikePattern(args.query);
   const searchClause = (param: string) =>
     pattern
-      ? ` AND (projects.name LIKE ${param} ESCAPE '\\' OR projects.slug LIKE ${param} ESCAPE '\\' OR COALESCE(projects.description, posts.caption, '') LIKE ${param} ESCAPE '\\' OR owners.username LIKE ${param} ESCAPE '\\')`
+      ? ` AND (projects.name LIKE ${param} ESCAPE '\\' OR projects.slug LIKE ${param} ESCAPE '\\' OR (owners.username || '/' || projects.slug) LIKE ${param} ESCAPE '\\' OR COALESCE(projects.description, posts.caption, '') LIKE ${param} ESCAPE '\\' OR owners.username LIKE ${param} ESCAPE '\\')`
       : '';
 
   if (args.sort === 'following') {
@@ -1392,28 +1392,53 @@ type ExportedPostRow = {
   updated_at: number;
 };
 
-/** Everything of a person's public profile and comments, for their account export. */
-export async function exportShowcase(db: D1Database, userId: string) {
+type ExportedCommentRow = {
+  id: string;
+  post_id: string;
+  body: string;
+  status: string;
+  created_at: number;
+};
+
+/**
+ * Everything of a person's public profile and comments, for their account export. When `rowLimit` is passed (from
+ * `account-export.ts`), bounds each list to the newest page and reports `postsTotal`/`postsTruncated` and
+ * `commentsTotal`/`commentsTruncated` alongside so truncation is never silent.
+ */
+export async function exportShowcase(db: D1Database, userId: string, rowLimit?: number) {
+  const limitClause = rowLimit !== undefined ? ' LIMIT ?' : '';
+  const bindings: (string | number)[] = rowLimit !== undefined ? [userId, rowLimit] : [userId];
   const [profile, posts, comments] = await Promise.all([
     db.prepare('SELECT bio, showcase_paused_at FROM "user" WHERE id = ?').bind(userId).first(),
     db
       .prepare(
         `SELECT posts.id, posts.project_id, posts.site_url, posts.status, posts.hidden_reason,
-           posts.published_count, posts.comment_count, posts.copy_count, posts.created_at, posts.updated_at
-         FROM posts WHERE author_id = ? ORDER BY created_at LIMIT 200`,
+           posts.published_count, posts.comment_count, posts.copy_count, posts.created_at, posts.updated_at,
+           COUNT(*) OVER () AS total_rows
+         FROM posts WHERE author_id = ? ORDER BY created_at DESC${limitClause}`,
       )
-      .bind(userId)
-      .all<ExportedPostRow>(),
+      .bind(...bindings)
+      .all<ExportedPostRow & { total_rows: number }>(),
     db
       .prepare(
-        'SELECT id, post_id, COALESCE(long_body, body) AS body, status, created_at FROM post_comments WHERE author_id = ? ORDER BY created_at LIMIT 200',
+        `SELECT id, post_id, COALESCE(long_body, body) AS body, status, created_at,
+           COUNT(*) OVER () AS total_rows
+         FROM post_comments WHERE author_id = ? ORDER BY created_at DESC${limitClause}`,
       )
-      .bind(userId)
-      .all(),
+      .bind(...bindings)
+      .all<ExportedCommentRow & { total_rows: number }>(),
   ]);
+  const postsTotal = posts.results[0]?.total_rows ?? 0;
+  const exportedPosts: ExportedPostRow[] = posts.results.map(({ total_rows: _total, ...row }) => row);
+  const commentsTotal = comments.results[0]?.total_rows ?? 0;
+  const exportedComments: ExportedCommentRow[] = comments.results.map(({ total_rows: _total, ...row }) => row);
   return {
     profile,
-    posts: posts.results,
-    comments: comments.results,
+    posts: exportedPosts,
+    postsTotal,
+    postsTruncated: postsTotal > exportedPosts.length,
+    comments: exportedComments,
+    commentsTotal,
+    commentsTruncated: commentsTotal > exportedComments.length,
   };
 }

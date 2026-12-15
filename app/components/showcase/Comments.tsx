@@ -26,7 +26,7 @@ import {
   startProjectThread,
   type ThreadChange,
 } from '~/lib/showcase-api';
-import { COMMENT_MAX, timeAgo, type PostComment, type PostThread } from '~/lib/showcase';
+import { COMMENT_MAX, timeAgo, type PostComment, type PostThread, type ThreadCursor } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
 import { PersonLink } from './ShowcaseLinks';
@@ -59,6 +59,8 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
   const { viewer, signedIn } = useShowcaseViewer();
   const deferLoad = options?.deferLoad ?? false;
   const [threads, setThreads] = useState<PostThread[] | null>(() => (deferLoad ? [] : null));
+  const [nextCursor, setNextCursor] = useState<ThreadCursor | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -74,12 +76,32 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
       loadProjectThreads(projectId, signal)
         .then((page) => {
           setThreads((current) => keepExpandedReplies(current, page.threads));
+          setNextCursor(page.next ?? null);
           setOpen(page.open);
           setError(null);
         })
         .catch(() => !signal?.aborted && setError('Comments couldn’t be loaded.')),
     [projectId],
   );
+
+  const loadMore = useCallback(() => {
+    if (!nextCursor || loadingMore) {
+      return;
+    }
+    setLoadingMore(true);
+    void loadProjectThreads(projectId, undefined, nextCursor)
+      .then((page) => {
+        setThreads((current) => {
+          const existing = current ?? [];
+          const seen = new Set(existing.map((each) => each.id));
+          return [...existing, ...page.threads.filter((each) => !seen.has(each.id))];
+        });
+        setNextCursor(page.next ?? null);
+        setOpen(page.open);
+      })
+      .catch(() => lazyToast.error('More comments couldn’t be loaded.'))
+      .finally(() => setLoadingMore(false));
+  }, [loadingMore, nextCursor, projectId]);
 
   useEffect(() => {
     if (viewerAuth === undefined) {
@@ -220,6 +242,9 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
   return {
     projectId,
     threads,
+    hasMore: nextCursor !== null,
+    loadingMore,
+    loadMore,
     open,
     error,
     sending,
@@ -333,6 +358,18 @@ export function ThreadList({
             ),
           )}
         </ol>
+      ) : null}
+      {state.hasMore ? (
+        <div>
+          <button
+            type="button"
+            disabled={state.loadingMore}
+            onClick={() => state.loadMore()}
+            className="text-xs font-medium text-content-secondary hover:text-content-primary disabled:opacity-50"
+          >
+            {state.loadingMore ? 'Loading older comments…' : 'Load older comments'}
+          </button>
+        </div>
       ) : null}
       {reporting ? (
         <Suspense fallback={null}>

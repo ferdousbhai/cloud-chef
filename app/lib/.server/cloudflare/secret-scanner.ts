@@ -9,9 +9,15 @@ import { formatSecretFindingsSummary } from '~/lib/safety';
  * Security invariant: findings NEVER include the matched secret text — only path, line number, kind, and label.
  */
 
-const MAX_SCANNED_FILES = 200;
-const MAX_SCANNED_BYTES = 128 * 1024;
-const MAX_FINDINGS = 20;
+/** Shared HTTP timeout for control-plane safety scan calls. */
+export const SAFETY_SCAN_TIMEOUT_MS = 15_000;
+/**
+ * Worker execution budget for one commit scan, leaving headroom inside `SAFETY_SCAN_TIMEOUT_MS` so an incomplete
+ * scan returns an explicit fail-closed result instead of timing out silently.
+ */
+const DEFAULT_SCAN_BUDGET_MS = SAFETY_SCAN_TIMEOUT_MS - 3_000;
+/** Streaming UTF-8 decode chunk size so multi-megabyte text blobs scan with bounded peak string memory. */
+const DECODE_CHUNK_BYTES = 256 * 1024;
 
 const SKIPPED_PATH =
   /(^|\/)(node_modules|\.git|dist|build|\.cloudflare|\.next|coverage|vendor)\/|(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$|\.min\.(js|css)$/;
@@ -65,46 +71,46 @@ const PLACEHOLDER_HINT = /(example|placeholder|your[_-]|dummy|fake|sample|test[_
 const SECRET_RULES: readonly SecretRule[] = [
   {
     label: 'private key',
-    pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/,
+    pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/g,
   },
   {
     label: 'Anthropic API key',
-    pattern: /\bsk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,}\b/,
+    pattern: /\bsk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'OpenAI API key',
-    pattern: /\bsk-(?:proj-|svcacct-)[A-Za-z0-9_-]{20,}\b|\bsk-[A-Za-z0-9]{48}\b/,
+    pattern: /\bsk-(?:proj-|svcacct-)[A-Za-z0-9_-]{20,}\b|\bsk-[A-Za-z0-9]{48}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'Stripe live secret key',
-    pattern: /\b[sr]k_live_[0-9A-Za-z]{24,}\b/,
+    pattern: /\b[sr]k_live_[0-9A-Za-z]{24,}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'GitHub token',
-    pattern: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/,
+    pattern: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'AWS access key',
-    pattern: /\bAKIA[0-9A-Z]{16}\b/,
+    pattern: /\bAKIA[0-9A-Z]{16}\b/g,
     ignore: (match) => match === 'AKIAIOSFODNN7EXAMPLE' || PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'Google API key',
-    pattern: /\bAIza[0-9A-Za-z_-]{35}\b/,
+    pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'Slack token',
-    pattern: /\bxox[baprs]-[0-9A-Za-z-]{15,}\b/,
+    pattern: /\bxox[baprs]-[0-9A-Za-z-]{15,}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
   {
     label: 'SendGrid API key',
-    pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/,
+    pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g,
     ignore: (match) => PLACEHOLDER_HINT.test(match),
   },
 ];
@@ -154,34 +160,80 @@ function looksBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** Scans a single text file's contents and returns high-confidence secret findings (never echoing the secret value). */
-export function scanTextForSecrets(path: string, content: string): SecretFinding[] {
-  if (SKIPPED_PATH.test(path)) {
-    return [];
+function scanLineForSecrets(path: string, line: string, lineNumber: number, findings: SecretFinding[]): void {
+  if (line.length === 0) {
+    return;
   }
-  const findings: SecretFinding[] = [];
-  const lines = content.split(/\r?\n/);
-  for (let index = 0; index < lines.length && findings.length < MAX_FINDINGS; index += 1) {
-    const line = lines[index] ?? '';
-    if (line.length === 0 || line.length > 4096) {
-      continue;
-    }
-    for (const rule of SECRET_RULES) {
-      const match = rule.pattern.exec(line);
-      if (!match) {
-        continue;
-      }
+  for (const rule of SECRET_RULES) {
+    for (const match of line.matchAll(rule.pattern)) {
       if (rule.ignore?.(match[0], line)) {
         continue;
       }
       findings.push({
         path,
-        line: index + 1,
+        line: lineNumber,
         kind: 'secret_value',
         label: rule.label,
       });
       break;
     }
+  }
+}
+
+/** Scans a single text file's contents and returns all high-confidence secret findings (never echoing the secret value). */
+export function scanTextForSecrets(path: string, content: string): SecretFinding[] {
+  if (SKIPPED_PATH.test(path)) {
+    return [];
+  }
+  const findings: SecretFinding[] = [];
+  let lineNumber = 1;
+  let start = 0;
+  while (start <= content.length) {
+    const end = content.indexOf('\n', start);
+    const rawLine = end === -1 ? content.slice(start) : content.slice(start, end);
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    scanLineForSecrets(path, line, lineNumber, findings);
+    if (end === -1) {
+      break;
+    }
+    start = end + 1;
+    lineNumber += 1;
+  }
+  return findings;
+}
+
+/** Streams UTF-8 decoding in fixed slices so large text blobs are scanned completely without skipping lines or bytes. */
+function scanBytesForSecrets(path: string, bytes: Uint8Array): SecretFinding[] {
+  if (bytes.length === 0 || looksBinary(bytes) || SKIPPED_PATH.test(path)) {
+    return [];
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const findings: SecretFinding[] = [];
+  let lineNumber = 1;
+  let carry = '';
+
+  for (let offset = 0; offset < bytes.length; offset += DECODE_CHUNK_BYTES) {
+    const isLast = offset + DECODE_CHUNK_BYTES >= bytes.length;
+    const chunk = decoder.decode(bytes.subarray(offset, offset + DECODE_CHUNK_BYTES), { stream: !isLast });
+    const text = carry + chunk;
+    let start = 0;
+    for (;;) {
+      const end = text.indexOf('\n', start);
+      if (end === -1) {
+        carry = text.slice(start);
+        break;
+      }
+      const rawLine = text.slice(start, end);
+      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+      scanLineForSecrets(path, line, lineNumber, findings);
+      lineNumber += 1;
+      start = end + 1;
+    }
+  }
+
+  if (carry.length > 0) {
+    const line = carry.endsWith('\r') ? carry.slice(0, -1) : carry;
+    scanLineForSecrets(path, line, lineNumber, findings);
   }
   return findings;
 }
@@ -194,15 +246,32 @@ export type ScannableRepoStore = {
   readBlob(repo: string, oid: string): Promise<Uint8Array>;
 };
 
+export type SecretScanResult = {
+  commit: string | null;
+  findings: SecretFinding[];
+  /** False when any eligible text file could not be read or the Worker execution budget ran out before finishing. */
+  complete: boolean;
+  /** Number of eligible text files that were not scanned. */
+  skippedFiles: number;
+  /** Number of eligible text files scanned. */
+  scannedFiles: number;
+};
+
 /**
- * Scans a repository commit for committed secret files and hardcoded secret values directly against Artifacts blobs.
- * Bounded in file count and byte size so it completes in a few milliseconds inside a Worker request.
+ * Scans every eligible file in a repository commit for committed secret files and hardcoded secret values directly
+ * against Artifacts blobs. Reports explicit completeness metadata so callers fail closed if a blob is unreadable or
+ * the Worker execution budget expires instead of silently reporting clean.
  */
 export async function scanRepositoryCommit(
   store: ScannableRepoStore,
   repo: string,
   ref: string,
-): Promise<{ commit: string | null; findings: SecretFinding[] }> {
+  options?: { budgetMs?: number; now?: () => number },
+): Promise<SecretScanResult> {
+  const now = options?.now ?? (() => Date.now());
+  const budgetMs = options?.budgetMs ?? DEFAULT_SCAN_BUDGET_MS;
+  const deadline = now() + budgetMs;
+
   const tree = await store.readTreeAt(repo, ref);
   const findings: SecretFinding[] = [];
   const textCandidates: { path: string; oid: string }[] = [];
@@ -218,9 +287,6 @@ export async function scanRepositoryCommit(
         kind: 'secret_file',
         label: secretFileLabel(file.path),
       });
-      if (findings.length >= MAX_FINDINGS) {
-        return { commit: tree.commit.hash, findings };
-      }
       continue;
     }
     if (isScannableTextPath(file.path)) {
@@ -228,29 +294,52 @@ export async function scanRepositoryCommit(
     }
   }
 
-  const decoder = new TextDecoder('utf-8', { fatal: false });
-  const batch = textCandidates.slice(0, MAX_SCANNED_FILES);
-  for (const candidate of batch) {
-    if (findings.length >= MAX_FINDINGS) {
+  let scannedFiles = 0;
+  let skippedFiles = 0;
+  for (let index = 0; index < textCandidates.length; index += 1) {
+    if (now() >= deadline) {
+      skippedFiles += textCandidates.length - index;
       break;
     }
-    const bytes = await store.readBlob(repo, candidate.oid).catch(() => null);
-    if (!bytes || bytes.length === 0 || bytes.length > MAX_SCANNED_BYTES || looksBinary(bytes)) {
+    const candidate = textCandidates[index]!;
+    let bytes: Uint8Array;
+    try {
+      bytes = await store.readBlob(repo, candidate.oid);
+    } catch {
+      skippedFiles += 1;
       continue;
     }
-    const found = scanTextForSecrets(candidate.path, decoder.decode(bytes));
+    const found = scanBytesForSecrets(candidate.path, bytes);
     for (const item of found) {
       findings.push(item);
-      if (findings.length >= MAX_FINDINGS) {
-        break;
-      }
     }
+    scannedFiles += 1;
   }
 
-  return { commit: tree.commit.hash, findings };
+  return {
+    commit: tree.commit.hash,
+    findings,
+    complete: skippedFiles === 0,
+    skippedFiles,
+    scannedFiles,
+  };
+}
+
+/** Plain-English explanation when the safety scan could not cover every file in the commit. */
+export function formatIncompleteScanReason(skippedFiles: number): string {
+  if (skippedFiles > 0) {
+    return `Could not finish scanning ${skippedFiles === 1 ? '1 file' : `${skippedFiles} files`} for exposed secrets. Try again before publishing.`;
+  }
+  return 'Could not finish scanning the repository for exposed secrets. Try again before publishing.';
 }
 
 /** Plain-English deploy refusal reason when a public project fails the pre-deploy safety scan. */
-export function formatSecretBlockReason(findings: readonly SecretFinding[]): string {
-  return `Stopped before publishing: ${formatSecretFindingsSummary(findings)}`;
+export function formatSecretBlockReason(findings: readonly SecretFinding[], skippedFiles = 0): string {
+  if (findings.length === 0) {
+    return `Stopped before publishing: ${formatIncompleteScanReason(skippedFiles)}`;
+  }
+  const summary = formatSecretFindingsSummary(findings);
+  return skippedFiles > 0
+    ? `Stopped before publishing: ${summary} (${skippedFiles === 1 ? '1 file' : `${skippedFiles} files`} could not be scanned.)`
+    : `Stopped before publishing: ${summary}`;
 }

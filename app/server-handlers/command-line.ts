@@ -34,6 +34,7 @@ import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare
 import { sharedCapabilitySubject } from '~/lib/.server/cloudflare/shared-project';
 import { signedIn } from './signed-in';
 import { PERSONAL_WORKSPACE_NAME, workspaceName } from '~/lib/workspace-name';
+import { formatIncompleteScanReason, SAFETY_SCAN_TIMEOUT_MS } from '~/lib/.server/cloudflare/secret-scanner';
 import { formatSecretFindingsSummary, type SecretFinding } from '~/lib/safety';
 import { usernameProblem } from '~/lib/usernames';
 import { recordCopy } from '~/lib/cloudflare/data/posts.server';
@@ -923,6 +924,8 @@ async function creatableAccountNamed(_request: Request, env: Env, userId: string
 const safetyScanResponseSchema = z.object({
   commit: z.nullable(z.string()),
   ok: z.boolean(),
+  complete: z.optional(z.boolean()),
+  skippedFiles: z.optional(z.int().check(z.nonnegative())),
   findings: z.array(
     z.object({
       path: z.string(),
@@ -935,14 +938,19 @@ const safetyScanResponseSchema = z.object({
 
 /**
  * Runs the repository secret & `.env` scan in the project's account runtime. Returns `unavailable` if the project has
- * no repository yet or its account runtime cannot be reached.
+ * no repository yet or its account runtime cannot be reached, and `incomplete` when the scanner ran but could not
+ * cover every eligible file.
  */
 export async function scanProjectSafety(
   request: Request,
   env: Env,
   userId: string,
   project: { id: string; connectionId: string; repo: string | null },
-): Promise<{ status: 'ok' | 'warning' | 'unavailable'; findings: SecretFinding[] }> {
+): Promise<{
+  status: 'ok' | 'warning' | 'incomplete' | 'unavailable';
+  findings: SecretFinding[];
+  skippedFiles?: number;
+}> {
   if (!project.repo) {
     return { status: 'ok', findings: [] };
   }
@@ -955,7 +963,7 @@ export async function scanProjectSafety(
     target.searchParams.set('project', project.id);
     const answer = await fetch(target, {
       headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(SAFETY_SCAN_TIMEOUT_MS),
     });
     if (!answer.ok) {
       return { status: 'unavailable', findings: [] };
@@ -964,9 +972,31 @@ export async function scanProjectSafety(
     if (!parsed.success) {
       return { status: 'unavailable', findings: [] };
     }
+    const incomplete = parsed.data.complete === false || (!parsed.data.ok && parsed.data.findings.length === 0);
+    const skippedFiles = parsed.data.skippedFiles ?? 0;
+    if (parsed.data.findings.length > 0) {
+      if (incomplete) {
+        return {
+          status: 'warning',
+          findings: parsed.data.findings,
+          skippedFiles,
+        };
+      }
+      return {
+        status: 'warning',
+        findings: parsed.data.findings,
+      };
+    }
+    if (incomplete) {
+      return {
+        status: 'incomplete',
+        findings: [],
+        skippedFiles,
+      };
+    }
     return {
-      status: parsed.data.findings.length === 0 ? 'ok' : 'warning',
-      findings: parsed.data.findings,
+      status: 'ok',
+      findings: [],
     };
   } catch {
     return { status: 'unavailable', findings: [] };
@@ -1005,6 +1035,13 @@ async function setVisibility(
         return {
           kind: 'blocked',
           error: `Can’t make this project public yet: ${formatSecretFindingsSummary(scan.findings)}`,
+          findings: scan.findings,
+        };
+      }
+      if (scan.status === 'incomplete') {
+        return {
+          kind: 'blocked',
+          error: `Can’t make this project public yet: ${formatIncompleteScanReason(scan.skippedFiles ?? 0)}`,
           findings: scan.findings,
         };
       }

@@ -131,6 +131,35 @@ describe("a project's build plan", () => {
       deployable: false,
       reason: expect.stringContaining('entry'),
     });
+
+    const longBuild = `pnpm --filter @org/web --filter @org/shared ${'--define FOO=bar '.repeat(20)}build`;
+    const deepOutput = `packages/${'nested/'.repeat(35)}dist`;
+    expect(longBuild.length).toBeGreaterThan(240);
+    expect(deepOutput.length).toBeGreaterThan(200);
+    expect(
+      buildPlan({
+        'ghostbuild.json': JSON.stringify({
+          type: 'static',
+          build: longBuild,
+          output: deepOutput,
+        }),
+        'package.json': JSON.stringify({ scripts: { build: 'vite build' } }),
+      }),
+    ).toMatchObject({
+      deployable: true,
+      mode: 'static-build',
+      build: longBuild,
+      outputDir: deepOutput,
+    });
+
+    expect(
+      buildPlan({
+        'ghostbuild.json': JSON.stringify({ build: 'echo hi\necho bye', output: 'dist' }),
+      }),
+    ).toMatchObject({
+      deployable: false,
+      reason: expect.stringContaining('single line'),
+    });
   });
 
   it('keeps pure code-only projects (Python, Go, Node libraries) as code only', () => {

@@ -183,10 +183,13 @@ async function importSourceFor(
       return publicSource;
     }
     try {
-      const repositories = await app.installationRepositories(ownerInstallation.installationId);
-      repoId =
-        repositories.find((candidate) => candidate.full_name.toLowerCase() === source.fullName.toLowerCase())?.id ??
-        null;
+      const repository = await app.installationRepository(ownerInstallation.installationId, source.fullName);
+      // If the repository is still public (or not reachable by this installation), keep importing it publicly so an
+      // installation limited to selected repositories never fails trying to mint a repo-scoped token for a public repo.
+      if (!repository || !repository.private) {
+        return publicSource;
+      }
+      repoId = repository.id;
     } catch (error) {
       // Uninstalled there (404), or suspended (a 403 that isn't a rate limit): the App won't reach it, so the
       // repository is read as the public one it was.

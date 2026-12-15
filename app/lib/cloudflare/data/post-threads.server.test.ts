@@ -5,7 +5,9 @@ import {
   addReply,
   closeThread,
   deleteComment,
+  findThreadByNumber,
   listCopies,
+  listOwnSuggestableCopies,
   listThreads,
   mentionedUsernames,
   openThreadsOfProjects,
@@ -176,12 +178,63 @@ describe('copies', () => {
 });
 
 describe('openThreadsOfProjects', () => {
-  it('counts open threads per project, for its card', async () => {
+  it('counts open threads per project, including past 200 project ids', async () => {
     const { db, postId } = await seeded();
     await startThread(db, { userId: 'ben', postId, body: 'One' });
     const closed = await startThread(db, { userId: 'ben', postId, body: 'Two' });
     await closeThread(db, { userId: 'sara', threadId: closed.id, reason: 'not_planned' });
-    expect(await openThreadsOfProjects(db, ['recipes', 'ben-recipes'])).toEqual({ recipes: 1 });
+    const manyIds = [...Array.from({ length: 210 }, (_, index) => `missing-${index}`), 'recipes', 'ben-recipes'];
+    expect(await openThreadsOfProjects(db, manyIds)).toEqual({ recipes: 1 });
+  });
+});
+
+describe('listOwnSuggestableCopies', () => {
+  it('returns the viewer’s own editable remix even after >20 newer remixes by others', async () => {
+    const { database, db } = await seeded();
+    // 25 newer remixes by Sara (created_at 10..34) after Ben's remix (created_at 2).
+    for (let i = 0; i < 25; i += 1) {
+      database
+        .prepare(
+          `INSERT INTO org_projects (id, connection_id, org_id, name, slug, artifact_repo, created_from, copied_from, visibility, created_by, created_at)
+           VALUES (?, 'sara-account', 'sara-account', ?, ?, ?, 'copy', 'recipes', 'public', 'sara', ?)`,
+        )
+        .run(`other-copy-${i}`, `Other Copy ${i}`, `other-copy-${i}`, `t-other-${i}`, 10 + i);
+    }
+
+    expect(await listOwnSuggestableCopies(db, { userId: 'ben', projectId: 'recipes' })).toEqual([
+      { id: 'ben-recipes', name: "Ben's Recipe Box" },
+    ]);
+    expect(await listOwnSuggestableCopies(db, { userId: 'mira', projectId: 'recipes' })).toEqual([]);
+  });
+});
+
+describe('thread cursor pagination and direct lookup', () => {
+  it('paginates pinned, open, and closed threads without skips or duplicates and looks up any #number directly', async () => {
+    const { db, postId } = await seeded();
+    const t1 = await startThread(db, { userId: 'ben', postId, body: 'First', now: 100 });
+    const t2 = await startThread(db, { userId: 'ben', postId, body: 'Second', now: 200 });
+    const t3 = await startThread(db, { userId: 'ben', postId, body: 'Third', now: 300 });
+    const t4 = await startThread(db, { userId: 'ben', postId, body: 'Fourth', now: 400 });
+    const t5 = await startThread(db, { userId: 'ben', postId, body: 'Fifth', now: 500 });
+    await setThreadPinned(db, { userId: 'sara', threadId: t1.id, pinned: true, now: 600 });
+    await closeThread(db, { userId: 'sara', threadId: t2.id, reason: 'changed', now: 700 });
+
+    const seen: number[] = [];
+    let cursor = null;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await listThreads(db, postId, 'sara', { cursor, limit: 2 });
+      seen.push(...page.threads.map((item) => item.number));
+      cursor = page.next;
+      if (!cursor) {
+        break;
+      }
+    }
+    expect(seen).toEqual([t1.number, t5.number, t4.number, t3.number, t2.number]);
+    expect(await findThreadByNumber(db, postId, t2.number, 'sara')).toMatchObject({
+      id: t2.id,
+      number: t2.number,
+      state: 'closed',
+    });
   });
 });
 
@@ -196,8 +249,8 @@ describe('a private project’s post', () => {
     );
 
     await expect(startThread(db, { userId: 'mira', postId, body: 'Hello' })).rejects.toMatchObject({ status: 404 });
-    expect(await listThreads(db, postId, 'mira')).toEqual({ threads: [], open: 0 });
-    expect(await listThreads(db, postId, null)).toEqual({ threads: [], open: 0 });
+    expect(await listThreads(db, postId, 'mira')).toEqual({ threads: [], open: 0, next: null });
+    expect(await listThreads(db, postId, null)).toEqual({ threads: [], open: 0, next: null });
 
     const thread = await startThread(db, { userId: 'ben', postId, body: 'Ask @mira and @sara?' });
     expect((await listThreads(db, postId, 'sara')).threads.map((each) => each.id)).toEqual([thread.id]);

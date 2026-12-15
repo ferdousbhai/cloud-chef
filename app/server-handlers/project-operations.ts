@@ -5,6 +5,8 @@ import { CloudflareAuthorizationEndedError } from '~/lib/.server/cloudflare/clou
 import { getHostingProvider, isPlatformHostingAccount } from '~/lib/.server/hosting';
 import {
   CloudflareAccountApiError,
+  DEFAULT_WORKER_LOG_LIMIT,
+  MAX_WORKER_LOG_LIMIT,
   type AccountZone,
   type WorkerCustomDomain,
   type WorkerLogEntry,
@@ -22,11 +24,13 @@ import { OrganizationError } from '~/lib/cloudflare/data/organizations.server';
 import {
   addReply,
   closeThread,
+  findThreadByNumber,
   listReplies,
   listThreads,
   reopenThread,
   startThreadOnProject,
 } from '~/lib/cloudflare/data/post-threads.server';
+import { parseThreadCursorParams } from '~/lib/showcase';
 import { ShowcaseError } from '~/lib/cloudflare/data/posts.server';
 import { projectWorkerNames } from '~/lib/cloudflare/data/project-deployments.server';
 import {
@@ -234,9 +238,13 @@ async function requireCliQueryProject(
 // Worker Secrets (Browser + CLI)
 // ---------------------------------------------------------------------------------------------------------------
 
+const MAX_SECRET_VALUE_CHARS = 65_536;
+/** Covers worst-case multi-byte UTF-8 and JSON escaping overhead for `MAX_SECRET_VALUE_CHARS` plus metadata. */
+const MAX_SECRET_REQUEST_BYTES = MAX_SECRET_VALUE_CHARS * 4 + 1_024;
+
 const secretSetBodySchema = z.strictObject({
   name: z.string().check(z.trim(), z.regex(SECRET_NAME, 'Secret names use letters, digits, and underscores.')),
-  value: z.string().check(z.minLength(1, 'Provide a non-empty secret value.'), z.maxLength(65_536)),
+  value: z.string().check(z.minLength(1, 'Provide a non-empty secret value.'), z.maxLength(MAX_SECRET_VALUE_CHARS)),
 });
 
 const cliSecretSetSchema = z.extend(secretSetBodySchema, { project: z.uuid() });
@@ -321,7 +329,12 @@ export function projectSecretsAction({ request, env, openAccount = defaultOpenAc
 export function projectSecretsSetAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
-    const body = await readJsonRequest(request, secretSetBodySchema, 'Enter a valid secret name and value.');
+    const body = await readJsonRequest(
+      request,
+      secretSetBodySchema,
+      'Enter a valid secret name and value.',
+      MAX_SECRET_REQUEST_BYTES,
+    );
     if ('response' in body) {
       return body.response;
     }
@@ -362,7 +375,12 @@ export async function commandLineSecretsSetAction({
   if (userId instanceof Response) {
     return userId;
   }
-  const body = await readJsonRequest(request, cliSecretSetSchema, 'Provide a project, secret name, and value.');
+  const body = await readJsonRequest(
+    request,
+    cliSecretSetSchema,
+    'Provide a project, secret name, and value.',
+    MAX_SECRET_REQUEST_BYTES,
+  );
   if ('response' in body) {
     return body.response;
   }
@@ -626,8 +644,24 @@ async function readLogsFor(
     }
     const url = new URL(request.url);
     const sinceMs = parseSinceDurationMs(url.searchParams.get('since'));
-    const limitParam = Number.parseInt(url.searchParams.get('limit') ?? '50', 10);
-    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 50;
+    const rawLimit = url.searchParams.get('limit');
+    let limit = DEFAULT_WORKER_LOG_LIMIT;
+    if (rawLimit !== null) {
+      if (!/^\d+$/.test(rawLimit)) {
+        return Response.json(
+          { error: `Limit must be an integer between 1 and ${MAX_WORKER_LOG_LIMIT}.` },
+          { status: 400, headers: NO_STORE },
+        );
+      }
+      const parsedLimit = Number.parseInt(rawLimit, 10);
+      if (parsedLimit < 1 || parsedLimit > MAX_WORKER_LOG_LIMIT) {
+        return Response.json(
+          { error: `Limit must be an integer between 1 and ${MAX_WORKER_LOG_LIMIT}.` },
+          { status: 400, headers: NO_STORE },
+        );
+      }
+      limit = parsedLimit;
+    }
     const level = url.searchParams.get('level') === 'error' ? 'error' : 'all';
     const logs = await opened.api.queryWorkerLogs({
       scriptName: opened.workerName,
@@ -767,15 +801,19 @@ async function postIdForProject(db: D1Database, projectId: string): Promise<stri
   return row?.id ?? null;
 }
 
+const MAX_THREAD_BODY_CHARS = 4_000;
+/** Covers worst-case multi-byte UTF-8 and JSON escaping overhead for `MAX_THREAD_BODY_CHARS` plus metadata. */
+const MAX_THREAD_REQUEST_BYTES = MAX_THREAD_BODY_CHARS * 4 + 1_024;
+
 const cliThreadCreateSchema = z.strictObject({
   project: z.uuid(),
-  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
+  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(MAX_THREAD_BODY_CHARS)),
 });
 
 const cliThreadReplySchema = z.strictObject({
   project: z.uuid(),
   number: z.int().check(z.positive()),
-  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000)),
+  body: z.string().check(z.trim(), z.minLength(1), z.maxLength(MAX_THREAD_BODY_CHARS)),
 });
 
 const cliThreadStateSchema = z.strictObject({
@@ -800,8 +838,7 @@ async function findProjectThread(
   if (!postId) {
     return Response.json({ error: 'This project has no threads yet.' }, { status: 404, headers: NO_STORE });
   }
-  const listed = await listThreads(db, postId, userId);
-  const thread = listed.threads.find((item) => item.number === number);
+  const thread = await findThreadByNumber(db, postId, number, userId);
   if (!thread) {
     return Response.json({ error: `Thread #${number} not found.` }, { status: 404, headers: NO_STORE });
   }
@@ -829,12 +866,12 @@ export async function commandLineThreadsAction({ request, env }: { request: Requ
     if (format === 'tsv') {
       return tsvResponse([['number', 'state', 'author', 'replies', 'body']]);
     }
-    return Response.json({ threads: [], open: 0 }, { headers: NO_STORE });
+    return Response.json({ threads: [], open: 0, next: null }, { headers: NO_STORE });
   }
-  const listed = await listThreads(env.DB, postId, userId);
   if (numberParam) {
-    const wanted = Number.parseInt(numberParam, 10);
-    const thread = listed.threads.find((item) => item.number === wanted);
+    const wanted = /^\d+$/.test(numberParam) ? Number.parseInt(numberParam, 10) : Number.NaN;
+    const thread =
+      Number.isSafeInteger(wanted) && wanted > 0 ? await findThreadByNumber(env.DB, postId, wanted, userId) : null;
     if (!thread) {
       return Response.json({ error: `Thread #${numberParam} not found.` }, { status: 404, headers: NO_STORE });
     }
@@ -860,6 +897,12 @@ export async function commandLineThreadsAction({ request, env }: { request: Requ
     }
     return Response.json({ thread, replies }, { headers: NO_STORE });
   }
+  const limitRaw = url.searchParams.get('limit');
+  const parsedLimit = limitRaw && /^\d+$/.test(limitRaw) ? Number.parseInt(limitRaw, 10) : undefined;
+  const listed = await listThreads(env.DB, postId, userId, {
+    cursor: parseThreadCursorParams(url.searchParams),
+    limit: parsedLimit,
+  });
   if (format === 'tsv') {
     return tsvResponse([
       ['number', 'state', 'author', 'replies', 'body'],
@@ -886,7 +929,12 @@ export async function commandLineThreadCreateAction({
   if (userId instanceof Response) {
     return userId;
   }
-  const body = await readJsonRequest(request, cliThreadCreateSchema, 'Provide a project and thread text.');
+  const body = await readJsonRequest(
+    request,
+    cliThreadCreateSchema,
+    'Provide a project and thread text.',
+    MAX_THREAD_REQUEST_BYTES,
+  );
   if ('response' in body) {
     return body.response;
   }
@@ -913,7 +961,12 @@ export async function commandLineThreadReplyAction({
   if (userId instanceof Response) {
     return userId;
   }
-  const body = await readJsonRequest(request, cliThreadReplySchema, 'Provide a project, thread number, and reply.');
+  const body = await readJsonRequest(
+    request,
+    cliThreadReplySchema,
+    'Provide a project, thread number, and reply.',
+    MAX_THREAD_REQUEST_BYTES,
+  );
   if ('response' in body) {
     return body.response;
   }

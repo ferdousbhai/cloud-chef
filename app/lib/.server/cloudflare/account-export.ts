@@ -7,7 +7,7 @@ import { type OrganizationRole } from '~/lib/cloudflare/data/organization-access
  * Bumped whenever a field is added, removed, or reinterpreted, so a file a user
  * kept for years stays readable against the shape it was written in.
  */
-export const ACCOUNT_EXPORT_SCHEMA_VERSION = 15;
+export const ACCOUNT_EXPORT_SCHEMA_VERSION = 16;
 
 /**
  * Per-section ceiling on rows. A list section returns its most recent page and
@@ -201,7 +201,9 @@ export async function exportControlPlaneAccount(args: { env: Env; userId: string
     exportSection('emailSignInLinks', () => readEmailSignInLinks(db, args.userId)),
     exportSection('authSessions', () => readAuthSessions(db, args.userId)),
     exportSection('oauthStates', () => readOAuthStates(db, args.userId)),
-    exportSection('showcase', async () => ({ showcase: await exportShowcase(db, args.userId) })),
+    exportSection('showcase', async () => ({
+      showcase: await exportShowcase(db, args.userId, ACCOUNT_EXPORT_ROW_LIMIT),
+    })),
   ]);
   const sections: ControlPlaneExport['sections'] = {
     account,

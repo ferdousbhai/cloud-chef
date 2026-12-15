@@ -4,8 +4,10 @@ import {
   claimDeployment,
   DEPLOYMENT_LEASE_MS,
   deployToWantedWorker,
+  findProjectDeployment,
   latestDeployments,
   latestProductionDeployments,
+  MAX_DEPLOYMENT_REASON_CHARACTERS,
   reportDeployment,
   retryDeployment,
 } from './project-deployments.server';
@@ -88,17 +90,21 @@ describe('project deployments', () => {
     const { db } = setup();
     const main = (await claim(db, 'main', ONE, 1_000)).deployment;
     expect(await reportDeployment(db, { id: main.id, userId: 'someone-else', state: 'building' })).toBe('refused');
+    const longReason = `Build failed: ${'x'.repeat(MAX_DEPLOYMENT_REASON_CHARACTERS - 14)}`;
+    expect(longReason.length).toBe(MAX_DEPLOYMENT_REASON_CHARACTERS);
     expect(
       await reportDeployment(db, {
         id: main.id,
         userId: 'ada',
         state: 'failed',
         failureStage: 'build',
-        reason: 'The build script failed: tsc found 3 errors.',
+        reason: longReason,
       }),
     ).toBe('recorded');
     const [failed] = await latestDeployments(db, PROJECT);
-    expect(failed).toMatchObject({ state: 'failed', failureStage: 'build' });
+    expect(failed).toMatchObject({ state: 'failed', failureStage: 'build', reason: longReason });
+    expect(await findProjectDeployment(db, PROJECT, main.id)).toMatchObject({ id: main.id, reason: longReason });
+    expect(await findProjectDeployment(db, 'other-project', main.id)).toBeNull();
 
     const retried = await retryDeployment(db, { id: main.id, userId: 'ada' });
     expect(retried).toMatchObject({ state: 'queued', attempt: 2, failureStage: null, reason: null });

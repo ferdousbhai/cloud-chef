@@ -42,8 +42,9 @@ export const DEPLOYMENT_LEASE_MS = 3 * 60_000;
  */
 const QUEUED_TAKEOVER_MS = 2 * 60 * 60_000;
 /** Rows kept per project; older finished ones are pruned as new ones arrive. */
-const KEPT_DEPLOYMENTS = 20;
-const MAX_REASON_CHARACTERS = 300;
+export const KEPT_DEPLOYMENTS = 20;
+/** Shared deployment failure/status reason ceiling between runtime report validation and D1 persistence. */
+export const MAX_DEPLOYMENT_REASON_CHARACTERS = 1_000;
 
 const UNFINISHED: readonly DeploymentState[] = ['queued', 'building', 'deploying'];
 
@@ -359,7 +360,7 @@ export async function reportDeployment(
     .bind(
       args.state,
       args.state === 'failed' ? (args.failureStage ?? 'interrupted') : null,
-      args.reason?.slice(0, MAX_REASON_CHARACTERS) ?? null,
+      args.reason?.slice(0, MAX_DEPLOYMENT_REASON_CHARACTERS) ?? null,
       args.url ?? null,
       args.workerName ?? null,
       args.wantedWorkerName ?? null,
@@ -408,6 +409,19 @@ export async function latestDeployments(db: D1Database, projectId: string, limit
     .bind(projectId, limit)
     .all<DeploymentRow>();
   return results.map(toDeployment);
+}
+
+/** One deployment row belonging to `projectId`, by id, regardless of how many newer runs exist. */
+export async function findProjectDeployment(
+  db: D1Database,
+  projectId: string,
+  deploymentId: string,
+): Promise<ProjectDeployment | null> {
+  const row = await db
+    .prepare(`SELECT ${COLUMNS} FROM project_deployments WHERE id = ? AND project_id = ?`)
+    .bind(deploymentId, projectId)
+    .first<DeploymentRow>();
+  return row ? toDeployment(row) : null;
 }
 
 /** Each project's newest production deployment, by project id: one query across every listed project. */

@@ -31,3 +31,10 @@ export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
 export function bytesToBase64Url(bytes: Uint8Array): string {
   return bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
+
+/** The bytes a URL-safe base64 string encodes; throws on invalid base64url. */
+export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const padded = value.replaceAll('-', '+').replaceAll('_', '/');
+  const padding = padded.length % 4 === 0 ? '' : '='.repeat(4 - (padded.length % 4));
+  return base64ToBytes(`${padded}${padding}`);
+}

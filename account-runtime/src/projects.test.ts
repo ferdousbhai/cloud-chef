@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeArtifacts } from '../../app/test/fake-artifacts';
+import { ACCOUNT_RUNTIME_MAX_FILES, ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from './protocol';
+import { accountProjectCommitAction, accountProjectSafetyScanAction, type AccountProjectsEnv } from './projects';
+
+const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
+
+function envWithBindings(bindings: Partial<AccountProjectsEnv>): AccountProjectsEnv {
+  // SAFETY: tests supply every binding the handler reads (no deployable files are committed, so PROJECT_BUILDER is unread).
+  return bindings as AccountProjectsEnv;
+}
+
+function fakeEnv(artifacts: Artifacts): AccountProjectsEnv {
+  return envWithBindings({
+    ARTIFACTS: artifacts,
+    CONTROL_PLANE_SECRET: 's'.repeat(32),
+    CLOUDCHEF_CONTROL_PLANE_ENDPOINT: 'https://ghostbuild.dev',
+    CLOUDFLARE_ACCOUNT_ID: 'acct-1',
+    CLOUDCHEF_CONNECTION_ID: 'conn-1',
+    CLOUDCHEF_CONNECTION_GENERATION: '1',
+    CLOUDCHEF_ACCOUNT_RUNTIME: '1',
+  });
+}
+
+function stubFetchWith(artifactsFetch: (input: string, init?: RequestInit) => Promise<Response>) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith('https://artifacts.test/')) {
+        return artifactsFetch(url, init);
+      }
+      if (url.endsWith('/api/cloudflare/runtime-projects/open')) {
+        return Response.json({
+          orgProjectId: PROJECT_ID,
+          name: 'Large Repo',
+          repo: 't-large',
+          defaultBranch: 'main',
+          role: 'edit',
+          member: { name: 'Ada', email: 'ada@example.com' },
+        });
+      }
+      if (url.endsWith('/api/cloudflare/runtime-projects/push')) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response('unexpected', { status: 500 });
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('account-runtime projects limits', { timeout: 30_000 }, () => {
+  it('commits edits to repos with >1,000 existing files and accepts >200 files, >300-char paths, and >500-char messages', async () => {
+    const artifacts = fakeArtifacts();
+    await artifacts.create('t-large');
+    const initialFiles: Record<string, string> = {};
+    for (let index = 0; index < ACCOUNT_RUNTIME_MAX_FILES + 50; index += 1) {
+      initialFiles[`src/existing/file-${index}.ts`] = `export const existing = ${index};\n`;
+    }
+    await artifacts.commitDirect('t-large', 'main', initialFiles);
+    stubFetchWith(artifacts.fetch);
+
+    const deepPath = `packages/${'nested/'.repeat(50)}module.ts`;
+    expect(deepPath.length).toBeGreaterThan(300);
+    expect(deepPath.length).toBeLessThan(ACCOUNT_RUNTIME_MAX_PATH_LENGTH);
+
+    const newFiles = [
+      { path: deepPath, content: 'export const deep = true;\n' },
+      ...Array.from({ length: 205 }, (_, index) => ({
+        path: `src/batch/item-${index}.ts`,
+        content: `export const n = ${index};\n`,
+      })),
+    ];
+    const longMessage = `Bulk update\n\n${'Explain change in detail. '.repeat(30)}`;
+    expect(longMessage.length).toBeGreaterThan(500);
+
+    const response = await accountProjectCommitAction({
+      request: new Request('https://runtime.test/v1/projects/commit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          branch: 'main',
+          message: longMessage,
+          files: newFiles,
+        }),
+      }),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+    });
+
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body).toMatchObject({ branch: 'main', unchanged: false });
+    const filesAfter = await artifacts.filesAt('t-large', 'main');
+    expect(Object.keys(filesAfter)).toHaveLength(ACCOUNT_RUNTIME_MAX_FILES + 50 + 206);
+    expect(filesAfter[deepPath]).toBe('export const deep = true;\n');
+  });
+
+  it('reports ok: false and complete: false from /v1/projects/safety-scan when a blob cannot be read', async () => {
+    const artifacts = fakeArtifacts();
+    await artifacts.create('t-large');
+    const head = await artifacts.commitDirect('t-large', 'main', { 'src/app.ts': 'export const ok = true;\n' });
+    stubFetchWith(artifacts.fetch);
+
+    const brokenArtifacts: Artifacts = {
+      ...artifacts,
+      async get(name: string) {
+        const handle = await artifacts.get(name);
+        return {
+          ...handle,
+          readBlob: async () => {
+            throw new Error('blob read failed');
+          },
+        };
+      },
+    };
+
+    const response = await accountProjectSafetyScanAction({
+      url: new URL(`https://runtime.test/v1/projects/safety-scan?project=${PROJECT_ID}`),
+      env: fakeEnv(brokenArtifacts),
+      userId: 'ada',
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      commit: head,
+      ok: false,
+      complete: false,
+      skippedFiles: 1,
+      findings: [],
+    });
+  });
+});

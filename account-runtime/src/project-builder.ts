@@ -35,7 +35,12 @@ import {
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
 import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
-import { formatSecretBlockReason, scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
+import {
+  formatIncompleteScanReason,
+  formatSecretBlockReason,
+  scanRepositoryCommit,
+  type SecretScanResult,
+} from '../../app/lib/.server/cloudflare/secret-scanner';
 import { formatSecretFindingsSummary } from '../../app/lib/safety';
 import {
   ACCOUNT_COORDINATOR_SINGLETON_NAME,
@@ -723,16 +728,33 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!job.allowAddons && (plan.addons?.database || plan.addons?.storage || plan.addons?.kv)) {
       throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
     }
-    const scan = await scanRepositoryCommit(new ProjectRepositories(this.env.ARTIFACTS), job.repo, job.commit).catch(
-      () => ({ commit: job.commit, findings: [] }),
-    );
-    if (scan.findings.length > 0) {
+    let scan: SecretScanResult | null = null;
+    try {
+      scan = await scanRepositoryCommit(new ProjectRepositories(this.env.ARTIFACTS), job.repo, job.commit);
+    } catch {
+      scan = null;
+    }
+    if (scan === null) {
+      const reason = 'Stopped before publishing: the pre-publish secret scan could not be completed. Try again.';
       if (job.isPublic) {
-        const reason = formatSecretBlockReason(scan.findings);
+        this.appendLog(job, `[safety check] ${reason}\n`);
+        throw new StepFailure('config', reason);
+      }
+      this.appendLog(job, `[safety warning] ${reason}\n`);
+    } else if (scan.findings.length > 0) {
+      if (job.isPublic) {
+        const reason = formatSecretBlockReason(scan.findings, scan.skippedFiles);
         this.appendLog(job, `[safety check] ${reason}\n`);
         throw new StepFailure('config', reason);
       }
       this.appendLog(job, `[safety warning] ${formatSecretFindingsSummary(scan.findings)}\n`);
+    } else if (!scan.complete) {
+      const reason = `Stopped before publishing: ${formatIncompleteScanReason(scan.skippedFiles)}`;
+      if (job.isPublic) {
+        this.appendLog(job, `[safety check] ${reason}\n`);
+        throw new StepFailure('config', reason);
+      }
+      this.appendLog(job, `[safety warning] ${reason}\n`);
     }
     await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
     this.ctx.storage.sql.exec(

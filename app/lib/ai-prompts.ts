@@ -74,7 +74,6 @@ export function fixSecretLeakPrompt(args: {
   origin?: string;
 }): string {
   const items = args.findings
-    .slice(0, 5)
     .map((item) => (item.line ? `${item.path}:${item.line} (${item.label})` : `${item.path} (${item.label})`))
     .join(', ');
   return `GhostBuild flagged possible secrets in ${args.projectRef}: ${items}. Using ${normalizedOrigin(args.origin)}/cli/SKILL.md, remove hardcoded keys or secret files, read them from environment bindings, save each with ghostbuild secret set -R ${args.projectRef}, add secret files to .gitignore, and push to main.`;

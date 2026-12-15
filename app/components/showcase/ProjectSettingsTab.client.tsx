@@ -99,6 +99,7 @@ export function ProjectSettingsTab({
   const [renameError, setRenameError] = useState<string | null>(null);
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [visibilityBlock, setVisibilityBlock] = useState<{ message: string; findings: SecretFinding[] } | null>(null);
+  const [showAllVisibilityFindings, setShowAllVisibilityFindings] = useState(false);
   const [copiedSecretFix, setCopiedSecretFix] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -193,6 +194,7 @@ export function ProjectSettingsTab({
     }
     setVisibilityBusy(true);
     setVisibilityBlock(null);
+    setShowAllVisibilityFindings(false);
     try {
       const saved = await setProjectVisibility(projectId, target);
       onVisibilityChanged(saved);
@@ -393,23 +395,41 @@ export function ProjectSettingsTab({
             className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-content-primary"
           >
             <p className="font-medium">{visibilityBlock.message}</p>
-            <ul className="list-disc pl-4 text-content-secondary">
-              {visibilityBlock.findings.slice(0, 5).map((item) => (
-                <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
-                  <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code>: {item.label}
-                </li>
-              ))}
-            </ul>
-            <div>
-              <Button
-                size="xs"
-                variant="neutral"
-                icon={copiedSecretFix ? <CheckIcon /> : <CopyIcon />}
-                onClick={() => void copySecretFixPrompt()}
-              >
-                {copiedSecretFix ? 'Copied' : 'Copy fix prompt'}
-              </Button>
-            </div>
+            {visibilityBlock.findings.length > 0 ? (
+              <>
+                <ul className="list-disc pl-4 text-content-secondary">
+                  {(showAllVisibilityFindings ? visibilityBlock.findings : visibilityBlock.findings.slice(0, 5)).map(
+                    (item) => (
+                      <li key={`${item.path}:${item.line ?? 'file'}:${item.label}`}>
+                        <code className="font-mono">{item.line ? `${item.path}:${item.line}` : item.path}</code>:{' '}
+                        {item.label}
+                      </li>
+                    ),
+                  )}
+                </ul>
+                {visibilityBlock.findings.length > 5 ? (
+                  <div>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      onClick={() => setShowAllVisibilityFindings((current) => !current)}
+                    >
+                      {showAllVisibilityFindings ? 'Show fewer' : `Show ${visibilityBlock.findings.length - 5} more`}
+                    </Button>
+                  </div>
+                ) : null}
+                <div>
+                  <Button
+                    size="xs"
+                    variant="neutral"
+                    icon={copiedSecretFix ? <CheckIcon /> : <CopyIcon />}
+                    onClick={() => void copySecretFixPrompt()}
+                  >
+                    {copiedSecretFix ? 'Copied' : 'Copy fix prompt'}
+                  </Button>
+                </div>
+              </>
+            ) : null}
           </div>
         ) : null}
       </section>

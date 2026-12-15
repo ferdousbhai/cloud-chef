@@ -346,6 +346,180 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     expect(delRes.status).toBe(204);
   });
 
+  it('supports SQL search + cursor pagination on public list_projects, deep paths, full build logs, older deploymentId lookup, and >200 log limits', async () => {
+    const { db, env: baseEnv, alice } = await setupWorld();
+    const env = { ...baseEnv, CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa('0'.repeat(32)) };
+    // Mint a bearer token via command-line tokens for MCP calls.
+    const { createCommandLineToken } = await import('~/lib/cloudflare/data/command-line-tokens.server');
+    const accessToken = (await createCommandLineToken(db, alice.id, 'mcp-test')).token;
+
+    type TestToolArgs = {
+      public?: boolean;
+      query?: string;
+      cursor?: string;
+      project?: string;
+      path?: string;
+      includeLog?: boolean;
+      deploymentId?: string;
+      files?: Array<{ path: string; content: string }>;
+      message?: string;
+      limit?: number;
+    };
+
+    const callTool = async (name: string, args: TestToolArgs) => {
+      const response = await mcpAction({
+        request: new Request(`${ORIGIN}/mcp`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        env,
+      });
+      return z
+        .object({
+          result: z.object({
+            isError: z.optional(z.boolean()),
+            content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+          }),
+        })
+        .parse(await response.json()).result;
+    };
+
+    const publicListSchema = z.object({
+      count: z.number(),
+      projects: z.array(z.looseObject({ project: z.string() })),
+      nextCursor: z.nullable(z.string()),
+    });
+    const deployStatusSchema = z.object({
+      deployments: z.array(z.looseObject({ id: z.string() })),
+      buildLog: z.string(),
+    });
+
+    // Seed 65 newer public projects so Palette Studio (created_at=1) sits past the old 60-row cap.
+    for (let i = 0; i < 65; i += 1) {
+      const id = `22222222-2222-4222-8222-${String(i).padStart(12, '0')}`;
+      await db
+        .prepare(
+          `INSERT INTO org_projects
+            (id, org_id, connection_id, name, slug, artifact_repo, created_from, visibility, default_branch, created_by, created_at)
+           VALUES (?, 'org-alice', 'conn-alice', ?, ?, ?, 'zip', 'public', 'main', ?, ?)`,
+        )
+        .bind(id, `Public App ${i}`, `public-app-${i}`, `t-pub-${i}`, alice.id, 100 + i)
+        .run();
+    }
+
+    // 1. list_projects(public: true, query) searches D1 directly and finds Palette Studio past #60.
+    const searchResult = await callTool('list_projects', { public: true, query: 'alice/palette-studio' });
+    expect(searchResult.isError).toBeUndefined();
+    const searchPayload = publicListSchema.parse(JSON.parse(searchResult.content[0]!.text));
+    expect(searchPayload.projects.map((item) => item.project)).toEqual(['alice/palette-studio']);
+
+    // 2. list_projects(public: true) paginates with nextCursor across pages without silently stopping at 50/60.
+    const page1 = publicListSchema.parse(
+      JSON.parse((await callTool('list_projects', { public: true })).content[0]!.text),
+    );
+    expect(page1.nextCursor).toBeTruthy();
+    const page2 = publicListSchema.parse(
+      JSON.parse((await callTool('list_projects', { public: true, cursor: page1.nextCursor! })).content[0]!.text),
+    );
+    expect(page2.projects.length).toBeGreaterThan(0);
+    expect(new Set([...page1.projects, ...page2.projects].map((item) => item.project)).size).toBe(
+      page1.projects.length + page2.projects.length,
+    );
+
+    // 3. Seed 10 more deployments (total 11) so the oldest deployment is outside the old limit=8 window, and return full >16 KB log.
+    const oldestRuns = await db
+      .prepare('SELECT id FROM project_deployments WHERE project_id = ? ORDER BY created_at ASC LIMIT 1')
+      .bind('11111111-1111-4111-8111-111111111111')
+      .first<{ id: string }>();
+    for (let i = 0; i < 10; i += 1) {
+      const dep = await claimDeployment(db, {
+        projectId: '11111111-1111-4111-8111-111111111111',
+        userId: alice.id,
+        defaultBranch: 'main',
+        branch: 'main',
+        commit: `${String(i).padStart(2, '0')}${'b'.repeat(38)}`,
+        now: 10_000 + i * 1_000,
+      });
+      await reportDeployment(db, {
+        id: dep.deployment.id,
+        userId: alice.id,
+        state: 'succeeded',
+        now: 10_500 + i * 1_000,
+      });
+    }
+    const longBuildLog = `HEAD_MARKER\n${'log-line\n'.repeat(3_000)}TAIL_MARKER`;
+    expect(longBuildLog.length).toBeGreaterThan(16_000);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/v1/projects/deploy-log')) {
+          return new Response(longBuildLog, { status: 200 });
+        }
+        if (url.includes('/v1/projects/blob')) {
+          return Response.json({
+            path: new URL(url).searchParams.get('path'),
+            binary: false,
+            text: 'ok',
+            truncated: false,
+          });
+        }
+        if (url.includes('/v1/projects/commit')) {
+          return Response.json(
+            { commit: 'c'.repeat(40), branch: 'main', unchanged: false, deployable: false },
+            { status: 201 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      }),
+    );
+
+    const oldLogRes = await callTool('get_deploy_status', {
+      project: 'alice/palette-studio',
+      includeLog: true,
+      deploymentId: oldestRuns!.id,
+    });
+    expect(oldLogRes.isError).toBeUndefined();
+    const oldLogPayload = deployStatusSchema.parse(JSON.parse(oldLogRes.content[0]!.text));
+    expect(oldLogPayload.deployments.length).toBe(11);
+    expect(oldLogPayload.buildLog).toContain('HEAD_MARKER');
+    expect(oldLogPayload.buildLog).toContain('TAIL_MARKER');
+    expect(oldLogPayload.buildLog.length).toBe(longBuildLog.length);
+
+    // Unknown deploymentId fails visibly instead of silently omitting buildLog.
+    const missingDepRes = await callTool('get_deploy_status', {
+      project: 'alice/palette-studio',
+      includeLog: true,
+      deploymentId: '99999999-9999-4999-8999-999999999999',
+    });
+    expect(missingDepRes.isError).toBe(true);
+
+    // 4. read_file and push_files accept >300-char paths, >200 files, and >500-char commit messages.
+    const deepPath = `packages/${'nested/'.repeat(50)}file.ts`;
+    expect(deepPath.length).toBeGreaterThan(300);
+    const readDeep = await callTool('read_file', { project: 'alice/palette-studio', path: deepPath });
+    expect(readDeep.isError).toBeUndefined();
+
+    const manyFiles = Array.from({ length: 210 }, (_, idx) => ({
+      path: `src/generated/item-${idx}.ts`,
+      content: `export const n = ${idx};\n`,
+    }));
+    const longMessage = `Refactor\n\n${'Detailed explanation of changes. '.repeat(25)}`;
+    expect(longMessage.length).toBeGreaterThan(500);
+    const pushMany = await callTool('push_files', {
+      project: 'alice/palette-studio',
+      files: manyFiles,
+      message: longMessage,
+    });
+    expect(pushMany.isError).toBeUndefined();
+
+    // 5. get_runtime_logs rejects out-of-range limits explicitly instead of silently clamping to 200.
+    const badLogs = await callTool('get_runtime_logs', { project: 'alice/palette-studio', limit: 2_001 });
+    expect(badLogs.isError).toBe(true);
+    expect(badLogs.content[0]!.text).toContain('2000');
+  });
+
   it('resolves Claude CIMD metadata even if upstream WAF blocks Worker fetch (403 fallback)', async () => {
     const { env, cookie } = await setupWorld();
     vi.stubGlobal(

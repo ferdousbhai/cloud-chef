@@ -1,16 +1,25 @@
 import * as z from 'zod/mini';
+import { ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from '@cloudchef/account-runtime/protocol';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { isSecretFilePath } from '~/lib/.server/cloudflare/secret-scanner';
 import { secretFileRefusal } from '~/lib/.server/cloudflare/git-proxy';
+import { DEFAULT_WORKER_LOG_LIMIT, MAX_WORKER_LOG_LIMIT } from '~/lib/.server/cloudflare/user-account-api';
 import { listWorkspaceContexts } from '~/lib/cloudflare/data/organization-access.server';
 import {
   findAccessibleProject,
   findReadableProject,
   listAccessibleProjects,
-  listPublicProjects,
   type Project,
 } from '~/lib/cloudflare/data/org-projects.server';
-import { latestDeployments, latestProductionDeployments } from '~/lib/cloudflare/data/project-deployments.server';
+import { listExploreProjects } from '~/lib/cloudflare/data/posts.server';
+import {
+  findProjectDeployment,
+  KEPT_DEPLOYMENTS,
+  latestDeployments,
+  latestProductionDeployments,
+} from '~/lib/cloudflare/data/project-deployments.server';
+import { bytesToBase64Url, base64UrlToBytes } from '~/lib/hex-digest';
+import type { ShowcaseCursor } from '~/lib/showcase';
 import { zipStream } from '~/lib/zip-archive';
 import {
   accountRuntimeFor,
@@ -94,6 +103,10 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         query: {
           type: 'string',
           description: 'Optional case-insensitive filter by project name or owner/slug.',
+        },
+        cursor: {
+          type: 'string',
+          description: 'Optional pagination cursor returned as nextCursor when listing public projects.',
         },
       },
     },
@@ -264,7 +277,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         limit: {
           type: 'integer',
-          description: 'Maximum number of log lines (1-200, default 50).',
+          description: `Maximum number of log lines (1-${MAX_WORKER_LOG_LIMIT}, default ${DEFAULT_WORKER_LOG_LIMIT}).`,
         },
       },
       required: ['project'],
@@ -345,19 +358,18 @@ const toolCallParamsSchema = z.looseObject({
 const listProjectsArgsSchema = z.looseObject({
   public: z.optional(z.boolean()),
   query: z.optional(z.string()),
+  cursor: z.optional(z.string()),
 });
 
 const createProjectArgsSchema = z.looseObject({
   name: z.string().check(z.trim(), z.minLength(1), z.maxLength(80)),
   files: z.optional(
-    z
-      .array(
-        z.strictObject({
-          path: z.string().check(z.trim(), z.minLength(1), z.maxLength(300)),
-          content: z.string(),
-        }),
-      )
-      .check(z.maxLength(200)),
+    z.array(
+      z.strictObject({
+        path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
+        content: z.string(),
+      }),
+    ),
   ),
   visibility: z.optional(z.enum(['private', 'public'])),
 });
@@ -369,28 +381,26 @@ const listFilesArgsSchema = z.looseObject({
 
 const readFileArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
-  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(300)),
+  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
   ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
 });
 
 const pushFilesArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
   files: z.optional(
-    z
-      .array(
-        z.strictObject({
-          path: z.string().check(z.trim(), z.minLength(1), z.maxLength(300)),
-          content: z.string(),
-          encoding: z.optional(z.enum(['utf8', 'base64'])),
-        }),
-      )
-      .check(z.maxLength(200)),
+    z.array(
+      z.strictObject({
+        path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
+        content: z.string(),
+        encoding: z.optional(z.enum(['utf8', 'base64'])),
+      }),
+    ),
   ),
   deletePaths: z.optional(
-    z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(300))).check(z.maxLength(200)),
+    z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
   ),
   branch: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
-  message: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(500))),
+  message: z.optional(z.string().check(z.trim(), z.minLength(1))),
 });
 
 const deployStatusArgsSchema = z.looseObject({
@@ -505,6 +515,24 @@ function bearerHeaderOf(request: Request): string {
   return request.headers.get('authorization') ?? '';
 }
 
+const exploreCursorSchema = z.strictObject({
+  updatedAt: z.int().check(z.nonnegative()),
+  id: z.string().check(z.minLength(1), z.maxLength(128)),
+});
+
+function encodeExploreCursor(cursor: ShowcaseCursor): string {
+  return bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ updatedAt: cursor.updatedAt, id: cursor.id })));
+}
+
+function decodeExploreCursor(raw: string): ShowcaseCursor | null {
+  try {
+    const parsed = exploreCursorSchema.safeParse(JSON.parse(new TextDecoder().decode(base64UrlToBytes(raw))));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 async function handleListProjects(
   args: z.infer<typeof listProjectsArgsSchema>,
   context: { request: Request; env: Env; userId: string },
@@ -512,24 +540,33 @@ async function handleListProjects(
   const origin = publicOrigin(context.request);
   const needle = args.query?.trim().toLowerCase() ?? '';
   if (args.public) {
-    const listed = (await listPublicProjects(context.env.DB))
-      .filter(
-        (project) =>
-          !needle ||
-          project.name.toLowerCase().includes(needle) ||
-          (project.fullName?.toLowerCase().includes(needle) ?? false),
-      )
-      .slice(0, 50)
-      .map((project) => ({
-        project: project.fullName ?? project.id,
+    const cursor = args.cursor ? decodeExploreCursor(args.cursor) : null;
+    if (args.cursor && !cursor) {
+      return toolError('Invalid cursor. Pass the nextCursor value returned by a previous list_projects call.');
+    }
+    const page = await listExploreProjects(context.env.DB, {
+      sort: 'latest',
+      viewerId: context.userId,
+      query: args.query ?? null,
+      cursor,
+    });
+    const listed = page.projects.map((project) => {
+      const fullName = project.path.replace(/^\/+/, '');
+      return {
+        project: fullName || project.id,
         id: project.id,
         name: project.name,
         visibility: 'public',
         liveUrl: project.siteUrl,
-        projectUrl: projectPageUrl(origin, project),
-        gitUrl: projectGitUrl(origin, project),
-      }));
-    return toolOk({ count: listed.length, projects: listed });
+        projectUrl: `${origin}${project.path}`,
+        gitUrl: `${origin}${project.path}.git`,
+      };
+    });
+    return toolOk({
+      count: listed.length,
+      projects: listed,
+      nextCursor: page.next ? encodeExploreCursor(page.next) : null,
+    });
   }
 
   const contexts = await listWorkspaceContexts(context.env.DB, context.userId);
@@ -827,9 +864,18 @@ async function handleGetDeployStatus(
   }
   const { project } = resolved;
   const origin = publicOrigin(context.request);
-  const runs = await latestDeployments(context.env.DB, project.id, 8);
+  const runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
   let buildLog: string | null = null;
-  const logTarget = (args.deploymentId ? runs.find((run) => run.id === args.deploymentId) : runs[0]) ?? null;
+  let logTarget = runs[0] ?? null;
+  if (args.deploymentId) {
+    const requested =
+      runs.find((run) => run.id === args.deploymentId) ??
+      (await findProjectDeployment(context.env.DB, project.id, args.deploymentId));
+    if (!requested) {
+      return toolError(`Deployment "${args.deploymentId}" was not found for this project.`);
+    }
+    logTarget = requested;
+  }
   if (args.includeLog && logTarget && project.role !== 'public') {
     const runtime = await accountRuntimeFor(context.request, context.env, context.userId, project.connectionId);
     if (!('refusal' in runtime)) {
@@ -839,8 +885,7 @@ async function handleGetDeployStatus(
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (logRes.ok) {
-        const text = await logRes.text();
-        buildLog = text.length > 16_000 ? `${text.slice(-16_000)}` : text;
+        buildLog = await logRes.text();
       }
     }
   }
@@ -882,7 +927,10 @@ async function handleGetRuntimeLogs(
     logsUrl.searchParams.set('level', 'error');
   }
   if (args.limit !== undefined) {
-    logsUrl.searchParams.set('limit', String(Math.max(1, Math.min(200, Math.floor(args.limit)))));
+    if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > MAX_WORKER_LOG_LIMIT) {
+      return toolError(`Limit must be an integer between 1 and ${MAX_WORKER_LOG_LIMIT}.`);
+    }
+    logsUrl.searchParams.set('limit', String(args.limit));
   }
   const res = await commandLineLogsAction({
     request: new Request(logsUrl.toString(), {

@@ -41,6 +41,7 @@ import {
   ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES,
   ACCOUNT_RUNTIME_MAX_FILE_BYTES,
   ACCOUNT_RUNTIME_MAX_FILES,
+  ACCOUNT_RUNTIME_MAX_PATH_LENGTH,
   ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES,
   ACCOUNT_RUNTIME_MAX_UPLOADED_FILES_BYTES,
   type AccountRuntimeBlob,
@@ -851,7 +852,12 @@ export async function accountProjectBlobAction(args: {
   const orgProjectId = args.url.searchParams.get('project') ?? '';
   const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
   const path = args.url.searchParams.get('path') ?? '';
-  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref) || !path || path.length > 1_024) {
+  if (
+    !z.uuid().safeParse(orgProjectId).success ||
+    !isSafeRef(ref) ||
+    !path ||
+    path.length > ACCOUNT_RUNTIME_MAX_PATH_LENGTH
+  ) {
     return jsonError('Name a project, a branch or version, and a file path.', 400);
   }
   if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
@@ -915,15 +921,27 @@ export async function accountProjectSafetyScanAction(args: {
     }
     const project = await openProject(args.env, identity, orgProjectId, { readOnly: true });
     if (!project.repo) {
-      return Response.json({ commit: null, ok: true, findings: [] }, { headers: NO_STORE });
+      return Response.json(
+        { commit: null, ok: true, complete: true, skippedFiles: 0, findings: [] },
+        { headers: NO_STORE },
+      );
     }
     const store = new ProjectRepositories(args.env.ARTIFACTS);
     if (!(await store.head(project.repo))) {
-      return Response.json({ commit: null, ok: true, findings: [] }, { headers: NO_STORE });
+      return Response.json(
+        { commit: null, ok: true, complete: true, skippedFiles: 0, findings: [] },
+        { headers: NO_STORE },
+      );
     }
     const result = await scanRepositoryCommit(store, project.repo, ref);
     return Response.json(
-      { commit: result.commit, ok: result.findings.length === 0, findings: result.findings },
+      {
+        commit: result.commit,
+        ok: result.complete && result.findings.length === 0,
+        complete: result.complete,
+        skippedFiles: result.skippedFiles,
+        findings: result.findings,
+      },
       { headers: NO_STORE },
     );
   } catch (error) {
@@ -1213,7 +1231,7 @@ export async function accountProjectCommitDiffAction(args: {
 const MAX_COMMIT_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
 const commitFileEntrySchema = z.strictObject({
-  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(300)),
+  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
   content: z.string(),
   encoding: z.optional(z.enum(['utf8', 'base64'])),
 });
@@ -1221,10 +1239,10 @@ const commitFileEntrySchema = z.strictObject({
 const commitFilesBodySchema = z.strictObject({
   orgProjectId: z.uuid(),
   branch: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
-  message: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(500))),
-  files: z.optional(z.array(commitFileEntrySchema).check(z.maxLength(200))),
+  message: z.optional(z.string().check(z.trim(), z.minLength(1))),
+  files: z.optional(z.array(commitFileEntrySchema)),
   deletePaths: z.optional(
-    z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(300))).check(z.maxLength(200)),
+    z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
   ),
   replaceAll: z.optional(z.boolean()),
 });
@@ -1355,9 +1373,6 @@ export async function accountProjectCommitAction(args: {
     }
     if (treeMap.size === 0) {
       return jsonError('A commit must leave at least one file in the project.', 400);
-    }
-    if (treeMap.size > ACCOUNT_RUNTIME_MAX_FILES) {
-      return jsonError(`Projects can contain up to ${ACCOUNT_RUNTIME_MAX_FILES} files.`, 413);
     }
 
     const author = await commitAuthorFor(args.env, identity);

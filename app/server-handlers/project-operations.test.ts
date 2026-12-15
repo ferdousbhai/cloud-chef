@@ -458,4 +458,138 @@ describe('project operations (secrets, domains, logs, threads, shares)', () => {
       runtime: { status: 'errors', errorCount24h: 1 },
     });
   });
+
+  it('accepts large secrets (>4 KB) and multi-byte UTF-8 CLI threads (>4 KB bytes) without HTTP 413', async () => {
+    const { env, admin, adminToken, browser } = await setup();
+    const fake = makeFakeApi();
+    const largePem = `-----BEGIN CERTIFICATE-----\n${'A'.repeat(16_000)}\n-----END CERTIFICATE-----`;
+
+    const webSet = await projectSecretsSetAction({
+      request: browser(admin.cookie, `/api/projects/${SITE}/secrets`, { name: 'TLS_CERT', value: largePem }),
+      env,
+      openAccount: fake.openAccount,
+    });
+    expect(webSet.status).toBe(200);
+    expect(fake.secrets.get('TLS_CERT')).toBe(largePem);
+
+    const cliSet = await commandLineSecretsSetAction({
+      request: new Request('https://cloudchef.build/api/command-line/secrets/set', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ project: SITE, name: 'SERVICE_JSON', value: 'x'.repeat(65_536) }),
+      }),
+      env,
+      openAccount: fake.openAccount,
+    });
+    expect(cliSet.status).toBe(200);
+    expect(fake.secrets.get('SERVICE_JSON')?.length).toBe(65_536);
+
+    await recordPublication(env.DB, {
+      projectId: SITE,
+      commit: 'a'.repeat(40),
+      by: admin.userId,
+      siteUrl: 'https://storefront.example.workers.dev',
+    });
+    // 1,000 3-byte UTF-8 characters + surrounding whitespace => >4,096 JSON bytes (previously 413), while trimmed <= COMMENT_MAX (1,000).
+    const unicodeBody = `${' '.repeat(1_200)}${'漢'.repeat(1_000)}`;
+    const payload = JSON.stringify({ project: SITE, body: unicodeBody });
+    expect(new TextEncoder().encode(payload).byteLength).toBeGreaterThan(4_096);
+    const created = await commandLineThreadCreateAction({
+      request: new Request('https://cloudchef.build/api/command-line/threads/create', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+        body: payload,
+      }),
+      env,
+    });
+    expect(created.status).toBe(201);
+    const createdNumber = z.object({ thread: z.object({ number: z.number() }) }).parse(await created.json())
+      .thread.number;
+
+    const replyPayload = JSON.stringify({ project: SITE, number: createdNumber, body: unicodeBody });
+    expect(new TextEncoder().encode(replyPayload).byteLength).toBeGreaterThan(4_096);
+    const replied = await commandLineThreadReplyAction({
+      request: new Request('https://cloudchef.build/api/command-line/threads/reply', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+        body: replyPayload,
+      }),
+      env,
+    });
+    expect(replied.status).toBe(201);
+  });
+
+  it('finds and replies to threads beyond #200 directly without depending on listThreads pagination', async () => {
+    const { env, database, admin, adminToken } = await setup();
+    await recordPublication(env.DB, {
+      projectId: SITE,
+      commit: 'a'.repeat(40),
+      by: admin.userId,
+      siteUrl: 'https://storefront.example.workers.dev',
+    });
+    const post = z
+      .object({ id: z.string() })
+      .parse(database.prepare('SELECT id FROM posts WHERE project_id = ?').get(SITE));
+    // Seed 205 threads so thread #1 (oldest, closed) sits outside the first 200 threads returned by listThreads.
+    for (let num = 1; num <= 205; num += 1) {
+      database
+        .prepare(
+          `INSERT INTO post_comments (id, post_id, author_id, body, status, state, created_at, active_at, number)
+           VALUES (?, ?, ?, ?, 'visible', ?, ?, ?, ?)`,
+        )
+        .run(`t-${num}`, post.id, admin.userId, `Thread ${num}`, num === 1 ? 'closed' : 'open', num, num, num);
+    }
+
+    const viewed = await commandLineThreadsAction({
+      request: new Request(`https://cloudchef.build/api/command-line/threads?project=${SITE}&number=1`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+    });
+    expect(viewed.status).toBe(200);
+    expect(await viewed.json()).toMatchObject({ thread: { number: 1, state: 'closed' } });
+
+    const replied = await commandLineThreadReplyAction({
+      request: new Request('https://cloudchef.build/api/command-line/threads/reply', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ project: SITE, number: 1, body: 'Replied to thread #1.' }),
+      }),
+      env,
+    });
+    expect(replied.status).toBe(201);
+
+    const listed = await commandLineThreadsAction({
+      request: new Request(`https://cloudchef.build/api/command-line/threads?project=${SITE}`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+    });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ next: expect.objectContaining({ number: expect.any(Number) }) });
+  });
+
+  it('passes runtime log limits up to 2,000 without clamping at 200 and rejects out-of-range limits', async () => {
+    const { env, adminToken } = await setup();
+    const fake = makeFakeApi();
+
+    const ok = await commandLineLogsAction({
+      request: new Request(`https://cloudchef.build/api/command-line/logs?project=${SITE}&limit=500`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+      openAccount: fake.openAccount,
+    });
+    expect(ok.status).toBe(200);
+    expect(fake.logsCalls[0]?.limit).toBe(500);
+
+    const tooHigh = await commandLineLogsAction({
+      request: new Request(`https://cloudchef.build/api/command-line/logs?project=${SITE}&limit=2001`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      }),
+      env,
+      openAccount: fake.openAccount,
+    });
+    expect(tooHigh.status).toBe(400);
+  });
 });

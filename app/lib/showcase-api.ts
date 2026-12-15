@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import * as z from 'zod/mini';
 import { getJson, postJson } from '~/lib/json-request';
-import type {
-  CloseReason,
-  ExploreSort,
-  NotificationView,
-  PostComment,
-  PostThread,
-  PublicProjectView,
-  ReportReason,
-  ShowcaseCursor,
+import {
+  appendThreadCursorParams,
+  type CloseReason,
+  type ExploreSort,
+  type NotificationView,
+  type PostComment,
+  type PostThread,
+  type PublicProjectView,
+  type ReportReason,
+  type ShowcaseCursor,
+  type ThreadCursor,
 } from '~/lib/showcase';
 
 /** The browser's side of the profile, project-page, comment-thread, notification, and report routes. */
@@ -130,11 +132,26 @@ export function toggleFollowUser(username: string): Promise<{ following: boolean
 
 const commentSchema = z.custom<PostComment>((value) => recordWith('id').safeParse(value).success);
 const threadSchema = z.custom<PostThread>((value) => recordWith('id').safeParse(value).success);
+const threadCursorSchema = z.object({
+  pinnedAt: z.nullable(z.number()),
+  state: z.enum(['open', 'on_its_way', 'closed']),
+  activeAt: z.number(),
+  number: z.number(),
+});
 
-export function loadProjectThreads(projectId: string, signal?: AbortSignal) {
+export function loadProjectThreads(projectId: string, signal?: AbortSignal, cursor?: ThreadCursor | null) {
+  const params = new URLSearchParams({ projectId });
+  if (cursor) {
+    appendThreadCursorParams(params, cursor);
+  }
   return getJson(
-    `/api/showcase/threads?projectId=${encodeURIComponent(projectId)}`,
-    z.object({ postId: z.nullable(z.string()), threads: z.array(threadSchema), open: z.number() }),
+    `/api/showcase/threads?${params}`,
+    z.object({
+      postId: z.nullable(z.string()),
+      threads: z.array(threadSchema),
+      open: z.number(),
+      next: z.optional(z.nullable(threadCursorSchema)),
+    }),
     undefined,
     signal,
   );

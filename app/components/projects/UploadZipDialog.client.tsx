@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES } from '@cloudchef/account-runtime/protocol';
 import { Button } from '@ui/Button';
 import { Modal } from '@ui/Modal';
 import { Spinner } from '@ui/Spinner';
@@ -6,8 +7,8 @@ import { TextInput } from '@ui/TextInput';
 import { uploadProject } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
 
-/** The largest ZIP the runtime takes (`MAX_UPLOAD_BYTES` in projects.server.ts), checked before it is sent. */
-const MAX_ZIP_BYTES = 24 * 1024 * 1024;
+/** Displayed megabyte ceiling derived directly from `ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES`. */
+const MAX_ZIP_MB = ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES / (1024 * 1024);
 
 /**
  * Makes a new project, in the account the person is working in (theirs, or the team's), from a ZIP of its
@@ -27,7 +28,7 @@ export function UploadZipDialog({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const suggestedName = file ? file.name.replace(/\.zip$/i, '') : '';
-  const tooLarge = file !== null && file.size > MAX_ZIP_BYTES;
+  const tooLarge = file !== null && file.size > ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -77,7 +78,7 @@ export function UploadZipDialog({
         </label>
         {tooLarge ? (
           <p className="text-xs text-bolt-elements-icon-error">
-            This ZIP is larger than 24 MB. Leave out folders that can be made again, such as node_modules.
+            This ZIP is larger than {MAX_ZIP_MB} MB. Leave out folders that can be made again, such as node_modules.
           </p>
         ) : null}
         <label className="grid gap-1">
@@ -89,7 +90,7 @@ export function UploadZipDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <p className="text-xs text-content-tertiary">Up to 24 MB.</p>
+        <p className="text-xs text-content-tertiary">Up to {MAX_ZIP_MB} MB.</p>
         {error !== null ? (
           <p role="alert" className="text-sm text-bolt-elements-icon-error wrap-anywhere">
             {error}

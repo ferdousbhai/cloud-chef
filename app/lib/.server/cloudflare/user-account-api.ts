@@ -22,6 +22,12 @@ const CLOUDFLARE_API_TIMEOUT_MS = 30_000;
 const MAX_CLOUDFLARE_RESPONSE_BYTES = 1024 * 1024;
 /** Page size for whole-account listings; providers are free to return fewer. */
 const ACCOUNT_LIST_PAGE_SIZE = 1000;
+/** Documented Cloudflare `/zones` API maximum `per_page` value. */
+const ZONES_LIST_PAGE_SIZE = 50;
+/** Default number of Workers Observability events returned when a caller omits `limit`. */
+export const DEFAULT_WORKER_LOG_LIMIT = 50;
+/** Documented Cloudflare Workers Observability Telemetry API event ceiling per query. */
+export const MAX_WORKER_LOG_LIMIT = 2_000;
 /** Refuse rather than walk forever if a listing never signals its end. */
 const MAX_ACCOUNT_LIST_PAGES = 50;
 const ACCOUNT_LIST_TOO_LONG = 'Cloudflare returned more pages than one account listing may read.';
@@ -46,12 +52,12 @@ const CREDENTIAL_REDACTION_PATTERNS: readonly RegExp[] = [
   /[?&](?:key|token|secret|password|api_key|access_token)=[^\s&#]*/gi,
 ];
 
-type DurableObjectNamespaceReadback = {
-  id?: string;
-  class?: string;
-  script?: string;
-  use_sqlite?: boolean;
-};
+const durableObjectNamespaceSchema = z.looseObject({
+  id: z.optional(z.string()),
+  class: z.optional(z.string()),
+  script: z.optional(z.string()),
+  use_sqlite: z.optional(z.boolean()),
+});
 
 /**
  * Whether the connected account may run Cloudflare Containers. `undetermined` is deliberately not a
@@ -332,10 +338,15 @@ export class UserCloudflareAccountApi {
     path: string,
     invalidMessage: string,
     pageSize: number = ACCOUNT_LIST_PAGE_SIZE,
+    options?: { root?: boolean },
   ): Promise<unknown[]> {
     const listed: unknown[] = [];
+    const separator = path.includes('?') ? '&' : '?';
     for (let page = 1; page <= MAX_ACCOUNT_LIST_PAGES; page += 1) {
-      const { result, resultInfo } = await this.callPage<unknown>(`${path}?page=${page}&per_page=${pageSize}`);
+      const pagePath = `${path}${separator}page=${page}&per_page=${pageSize}`;
+      const { result, resultInfo } = options?.root
+        ? await this.callRootPage<unknown>(pagePath)
+        : await this.callPage<unknown>(pagePath);
       if (!Array.isArray(result)) {
         throw new CloudflareAccountApiError(invalidMessage);
       }
@@ -466,19 +477,19 @@ export class UserCloudflareAccountApi {
       }));
   }
 
-  /** Lists active zones in the user's Cloudflare account so a custom domain can be matched to its zone. */
+  /** Lists all active zones in the user's Cloudflare account across every page so custom domains match reliably. */
   async listAccountZones(): Promise<AccountZone[]> {
     const query = new URLSearchParams({
       'account.id': this.accountId,
       status: 'active',
-      per_page: '50',
     });
-    const response = await this.callRootRaw(`/zones?${query}`, {
-      method: 'GET',
-      headers: { 'content-type': 'application/json' },
-    });
-    const result = requireEnvelopeResult(await readBoundedJson<CloudflareEnvelope<unknown>>(response), response).result;
-    const parsed = z.array(accountZoneSchema).safeParse(result);
+    const listed = await this.listAllPages(
+      `/zones?${query}`,
+      'Cloudflare returned an invalid zones list.',
+      ZONES_LIST_PAGE_SIZE,
+      { root: true },
+    );
+    const parsed = z.array(accountZoneSchema).safeParse(listed);
     if (!parsed.success) {
       throw new CloudflareAccountApiError('Cloudflare returned an invalid zones list.');
     }
@@ -530,7 +541,10 @@ export class UserCloudflareAccountApi {
   }): Promise<WorkerLogEntry[]> {
     requireWorkerName(args.scriptName);
     const now = args.now ?? Date.now();
-    const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
+    const limit = args.limit ?? DEFAULT_WORKER_LOG_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_WORKER_LOG_LIMIT) {
+      throw new CloudflareAccountApiError(`Worker log limit must be an integer between 1 and ${MAX_WORKER_LOG_LIMIT}.`);
+    }
     const filters: Array<{ key: string; operation: string; type: string; value: string }> = [
       { key: '$workers.scriptName', operation: 'eq', type: 'string', value: args.scriptName },
     ];
@@ -636,11 +650,18 @@ export class UserCloudflareAccountApi {
       'account-runtime.mjs',
     );
     await this.uploadWorkerDirectly(args.workerName, form);
-    const namespaces = await this.call<DurableObjectNamespaceReadback[]>(
-      '/workers/durable_objects/namespaces?per_page=1000',
-      { method: 'GET' },
-    );
-    const builderNamespaceId = namespaces.find(
+    const listedNamespaces = z
+      .array(durableObjectNamespaceSchema)
+      .safeParse(
+        await this.listAllPages(
+          '/workers/durable_objects/namespaces',
+          'Cloudflare returned invalid Durable Object namespaces.',
+        ),
+      );
+    if (!listedNamespaces.success) {
+      throw new CloudflareAccountApiError('Cloudflare returned invalid Durable Object namespaces.');
+    }
+    const builderNamespaceId = listedNamespaces.data.find(
       (candidate) =>
         candidate.script === args.workerName &&
         candidate.class === 'ProjectBuilder' &&
@@ -954,6 +975,11 @@ export class UserCloudflareAccountApi {
    */
   private async callPage<T>(path: string): Promise<{ result: T; resultInfo: CloudflareResultInfo | undefined }> {
     const response = await this.callRaw(path, { method: 'GET', headers: { 'content-type': 'application/json' } });
+    return requireEnvelopeResult(await readBoundedJson<CloudflareEnvelope<T>>(response), response);
+  }
+
+  private async callRootPage<T>(path: string): Promise<{ result: T; resultInfo: CloudflareResultInfo | undefined }> {
+    const response = await this.callRootRaw(path, { method: 'GET', headers: { 'content-type': 'application/json' } });
     return requireEnvelopeResult(await readBoundedJson<CloudflareEnvelope<T>>(response), response);
   }
 

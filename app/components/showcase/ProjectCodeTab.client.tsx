@@ -733,8 +733,14 @@ function CommitDiffView({ diff }: { diff: ProjectCommitDiff }) {
   );
 }
 
+/** Number of diff lines shown before the user expands the rest of the file diff. */
+const INITIAL_DIFF_LINES = 200;
+
 function DiffFileCard({ file }: { file: ProjectCommitDiffFile }) {
+  const [expanded, setExpanded] = useState(false);
   const rows = useMemo(() => computeSimpleLineDiff(file.before, file.after), [file.before, file.after]);
+  const hiddenLineCount = expanded ? 0 : Math.max(0, rows.length - INITIAL_DIFF_LINES);
+  const visibleRows = hiddenLineCount > 0 ? rows.slice(0, INITIAL_DIFF_LINES) : rows;
   const badge =
     file.status === 'added'
       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -754,30 +760,56 @@ function DiffFileCard({ file }: { file: ProjectCommitDiffFile }) {
       ) : file.truncated && file.before === null && file.after === null ? (
         <p className="px-3 py-2 text-xs text-content-secondary">Diff omitted because this save is very large.</p>
       ) : (
-        <pre className="m-0 max-h-72 overflow-auto p-2 font-mono text-[11px] leading-5">
-          {rows.map((row, index) => (
-            <div
-              key={index}
-              className={classNames(
-                'whitespace-pre px-2',
-                row.kind === 'add'
-                  ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-                  : row.kind === 'del'
-                    ? 'bg-red-500/10 text-red-800 dark:text-red-300'
-                    : 'text-content-secondary',
-              )}
-            >
-              {row.kind === 'add' ? '+ ' : row.kind === 'del' ? '- ' : '  '}
-              {row.text}
+        <>
+          {file.truncated ? (
+            <p className="border-b border-bolt-elements-borderColor bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+              Preview truncated because this file exceeds the inline diff size budget. Download or clone the project to
+              view the full file.
+            </p>
+          ) : null}
+          <pre
+            className={classNames('m-0 overflow-auto p-2 font-mono text-[11px] leading-5', expanded ? '' : 'max-h-72')}
+          >
+            {visibleRows.map((row, index) => (
+              <div
+                key={index}
+                className={classNames(
+                  'whitespace-pre px-2',
+                  row.kind === 'add'
+                    ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                    : row.kind === 'del'
+                      ? 'bg-red-500/10 text-red-800 dark:text-red-300'
+                      : 'text-content-secondary',
+                )}
+              >
+                {row.kind === 'add' ? '+ ' : row.kind === 'del' ? '- ' : '  '}
+                {row.text}
+              </div>
+            ))}
+          </pre>
+          {rows.length > INITIAL_DIFF_LINES ? (
+            <div className="flex items-center justify-between gap-2 border-t border-bolt-elements-borderColor px-3 py-1.5 text-xs text-content-secondary">
+              <span>
+                {hiddenLineCount > 0
+                  ? `Showing ${visibleRows.length} of ${rows.length} lines (+${hiddenLineCount} hidden)`
+                  : `Showing all ${rows.length} lines`}
+              </span>
+              <button
+                type="button"
+                className="font-medium text-content-primary underline-offset-2 hover:underline"
+                onClick={() => setExpanded((current) => !current)}
+              >
+                {hiddenLineCount > 0 ? `Show all ${rows.length} lines` : 'Show fewer lines'}
+              </button>
             </div>
-          ))}
-        </pre>
+          ) : null}
+        </>
       )}
     </div>
   );
 }
 
-/** Compact line diff bounded for browser rendering (shows added/removed lines plus 2 lines of context). */
+/** Line diff showing all added/removed lines plus 2 lines of surrounding context. */
 function computeSimpleLineDiff(
   before: string | null,
   after: string | null,
@@ -785,10 +817,10 @@ function computeSimpleLineDiff(
   const a = before === null ? [] : before.split('\n');
   const b = after === null ? [] : after.split('\n');
   if (a.length === 0) {
-    return b.slice(0, 200).map((text) => ({ kind: 'add', text }));
+    return b.map((text) => ({ kind: 'add', text }));
   }
   if (b.length === 0) {
-    return a.slice(0, 200).map((text) => ({ kind: 'del', text }));
+    return a.map((text) => ({ kind: 'del', text }));
   }
   let prefix = 0;
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
@@ -806,10 +838,10 @@ function computeSimpleLineDiff(
   for (let i = Math.max(0, prefix - 2); i < prefix; i += 1) {
     out.push({ kind: 'ctx', text: a[i]! });
   }
-  for (let i = prefix; i < a.length - suffix && out.length < 220; i += 1) {
+  for (let i = prefix; i < a.length - suffix; i += 1) {
     out.push({ kind: 'del', text: a[i]! });
   }
-  for (let i = prefix; i < b.length - suffix && out.length < 240; i += 1) {
+  for (let i = prefix; i < b.length - suffix; i += 1) {
     out.push({ kind: 'add', text: b[i]! });
   }
   for (let i = a.length - suffix; i < Math.min(a.length, a.length - suffix + 2); i += 1) {

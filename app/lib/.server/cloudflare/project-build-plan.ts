@@ -1,4 +1,5 @@
 import * as z from 'zod/mini';
+import { ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from '@cloudchef/account-runtime/protocol';
 
 /**
  * Provider-agnostic build planning for GhostBuild projects, evaluated in the trusted Worker before any build
@@ -141,10 +142,13 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
+/** POSIX minimum `_POSIX_ARG_MAX` ceiling for single-line build commands in `ghostbuild.json`. */
+const MAX_BUILD_COMMAND_LENGTH = 4_096;
+
 const SAFE_RELATIVE_PATH = z.string().check(
   z.trim(),
   z.minLength(1),
-  z.maxLength(200),
+  z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH),
   z.refine(
     (value) =>
       !value.startsWith('/') &&
@@ -159,7 +163,7 @@ const SAFE_RELATIVE_PATH = z.string().check(
 const SAFE_COMMAND = z.string().check(
   z.trim(),
   z.minLength(1),
-  z.maxLength(240),
+  z.maxLength(MAX_BUILD_COMMAND_LENGTH),
   z.refine(
     (value) => !value.includes('\r') && !value.includes('\n') && !hasControlChar(value),
     'Build command must be a single line.',
@@ -245,15 +249,28 @@ export function buildPlan(files: Partial<Record<BuildPlanFile, string>>): BuildP
 
   // 1. Optional provider-agnostic `ghostbuild.json` takes explicit precedence when present.
   if (files[GHOSTBUILD_CONFIG_FILE] !== undefined) {
-    let config: z.infer<typeof ghostbuildConfigSchema>;
+    let rawConfig: unknown;
     try {
-      config = ghostbuildConfigSchema.parse(JSON.parse(files[GHOSTBUILD_CONFIG_FILE]));
+      rawConfig = JSON.parse(files[GHOSTBUILD_CONFIG_FILE]);
     } catch {
       return {
         deployable: false,
-        reason: 'GhostBuild couldn’t read ghostbuild.json. Check that it is valid JSON with safe relative paths.',
+        reason: 'GhostBuild couldn’t read ghostbuild.json. Check that it is valid JSON.',
       };
     }
+    const parsedConfig = ghostbuildConfigSchema.safeParse(rawConfig);
+    if (!parsedConfig.success) {
+      const issue = parsedConfig.error.issues[0];
+      const field = issue && issue.path.length > 0 ? `"${issue.path.join('.')}"` : null;
+      const detail = issue?.message ? (field ? `${field}: ${issue.message}` : issue.message) : null;
+      return {
+        deployable: false,
+        reason: detail
+          ? `GhostBuild couldn’t use ghostbuild.json (${detail}).`
+          : 'GhostBuild couldn’t read ghostbuild.json. Check that it is valid JSON with safe relative paths.',
+      };
+    }
+    const config = parsedConfig.data;
     if (config.deploy === false || config.type === 'none') {
       return {
         deployable: false,

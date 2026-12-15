@@ -40,7 +40,7 @@ import {
   startThread,
   startThreadOnProject,
 } from '~/lib/cloudflare/data/post-threads.server';
-import { BIO_MAX, COMMENT_MAX, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
+import { BIO_MAX, COMMENT_MAX, parseThreadCursorParams, REPORT_REASONS, type ShowcaseCursor } from '~/lib/showcase';
 import { SENDER } from '~/lib/.server/email-sender';
 import { copyProjectFor } from './command-line';
 import { answeringOrganizationErrors } from './signed-in';
@@ -210,18 +210,25 @@ export const personPageAction: Handler = async ({ request, env }) => {
   return json(await listPersonProjects(env.DB, username.data, cursorFrom(url), session?.user.id ?? null));
 };
 
-/** `GET /api/showcase/threads?projectId=<id>` (or legacy `postId=<id>`): a project's comment threads. */
+/** `GET /api/showcase/threads?projectId=<id>` (or legacy `postId=<id>`): a project's paginated comment threads. */
 export const threadsAction: Handler = ({ request, env }) =>
   answering(async () => {
     const url = new URL(request.url);
     const session = await getAuthSession(env, request);
+    const cursor = parseThreadCursorParams(url.searchParams);
+    const limitRaw = url.searchParams.get('limit');
+    const limit = limitRaw && /^\d+$/.test(limitRaw) ? Number.parseInt(limitRaw, 10) : undefined;
+    const options = { cursor, limit };
     const projectId = ID.safeParse(url.searchParams.get('projectId'));
     if (projectId.success) {
-      return json(await listThreadsByProject(env.DB, projectId.data, session?.user.id ?? null));
+      return json(await listThreadsByProject(env.DB, projectId.data, session?.user.id ?? null, options));
     }
     const postId = ID.safeParse(url.searchParams.get('postId'));
     if (postId.success) {
-      return json({ postId: postId.data, ...(await listThreads(env.DB, postId.data, session?.user.id ?? null)) });
+      return json({
+        postId: postId.data,
+        ...(await listThreads(env.DB, postId.data, session?.user.id ?? null, options)),
+      });
     }
     return json({ error: 'Name a project.' }, 400);
   });

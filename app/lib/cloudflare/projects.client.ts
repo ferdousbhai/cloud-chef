@@ -101,8 +101,9 @@ const projectHealthResponseSchema = z.object({
   secretsCount: z.nullable(z.int().check(z.nonnegative())),
   domains: z.array(z.string()),
   safety: z.object({
-    status: z.enum(['ok', 'warning', 'unavailable']),
+    status: z.enum(['ok', 'warning', 'incomplete', 'unavailable']),
     findings: z.array(secretFindingSchema),
+    skippedFiles: z.optional(z.int().check(z.nonnegative())),
   }),
   runtime: z.object({
     status: z.enum(['ok', 'errors', 'unavailable']),
