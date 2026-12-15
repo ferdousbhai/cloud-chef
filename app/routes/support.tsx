@@ -66,6 +66,27 @@ function SupportPage() {
           ]}
         />
       </TrustSection>
+      <TrustSection title="MCP and agent directories">
+        <p>
+          Connect directly to <code>https://ghostbuild.dev/mcp</code>, or view GhostBuild in the{' '}
+          <a href="https://claude.ai/directory/ghostbuild" rel="noreferrer" target="_blank">
+            Claude Connectors directory
+          </a>
+          ,{' '}
+          <a href="https://glama.ai/mcp/connectors/dev.ghostbuild/mcp" rel="noreferrer" target="_blank">
+            Glama MCP connectors directory
+          </a>
+          , and the{' '}
+          <a
+            href="https://registry.modelcontextprotocol.io/v0.1/servers?search=ghostbuild"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Official MCP Registry
+          </a>
+          .
+        </p>
+      </TrustSection>
     </TrustPage>
   );
 }
