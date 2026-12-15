@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ghostbuild": {
+      "type": "http",
+      "url": "https://ghostbuild.dev/mcp"
+    }
+  }
+}

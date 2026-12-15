@@ -2014,16 +2014,12 @@ skill_text() {
   cat <<'GHOSTBUILD_SKILL_END'
 ---
 name: ghostbuild
-description: Work on GhostBuild (ghostbuild.dev) projects from Antigravity or any other AI coding agent via the `ghostbuild` CLI: build projects, store code (any language), and ship live on GhostBuild's managed hosting (zero-config static/web apps or optional `ghostbuild.json`), list, open, create, remix, delete, manage branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants to save or ship a project on GhostBuild, or when the current folder has a git remote on ghostbuild.dev.
+description: Personal software hosting with GhostBuild (ghostbuild.dev) via the `ghostbuild` CLI and familiar git; one place to store code (any language) and deploy live web apps on managed hosting (zero-config static/Vite/React/Astro/Vue/Svelte or optional `ghostbuild.json`), plus branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants one place to store and deploy personal software or a web app built with AI, or when the current folder has a git remote on ghostbuild.dev.
 ---
 
 # GhostBuild (`ghostbuild` CLI)
 
-GhostBuild (`ghostbuild.dev`) is a place to store code and ship live apps on managed hosting with no cloud account setup. Users sign in with Google, build locally with their AI
-coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps
-(Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and go live
-automatically on every push (`main` live, other branches as previews). Run `ghostbuild help` for every command, and pass
-`--json` on list/view commands when you want machine-readable JSON.
+GhostBuild (`ghostbuild.dev`) is built for personal software: one place to both store the code and deploy the app live on managed hosting using familiar git or remote MCP, with no cloud account setup. Users sign in with Google, build locally with their own AI coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps (Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and go live automatically on every push (`main` live, other branches as previews). Run `ghostbuild help` for every command, and pass `--json` on list/view commands when you want machine-readable JSON.
 
 ## How to talk to the user
 
@@ -2036,7 +2032,7 @@ automatically on every push (`main` live, other branches as previews). Run `ghos
 
 - If `ghostbuild` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`ghostbuild auth status` fails), run `ghostbuild auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.
-- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for up to 3 static/lightweight apps, Pro $20/mo for up to 20 projects with database/storage/KV add-ons; manage in Settings or `/pricing`). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
+- Hosting on GhostBuild requires an invited account or a hosting plan (Starter $5/mo for 3 projects, Pro $20/mo for 20 projects with database/storage/KV add-ons, Scale $50/mo for 50 projects; manage in Settings or `/pricing`). Anyone signed in with Google can explore, like, follow, comment, and collaborate on shared projects.
 
 ## Storing code projects & shipping live
 

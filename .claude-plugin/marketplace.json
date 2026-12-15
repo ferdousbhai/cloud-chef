@@ -1,0 +1,15 @@
+{
+  "name": "ghostbuild",
+  "description": "Personal software hosting: one place to store code and deploy live web apps with familiar git or remote MCP.",
+  "owner": {
+    "name": "ferdousbhai",
+    "url": "https://github.com/ferdousbhai"
+  },
+  "plugins": [
+    {
+      "name": "ghostbuild",
+      "source": "./plugin",
+      "description": "Store code and deploy personal software live on ghostbuild.dev with familiar git or remote MCP"
+    }
+  ]
+}

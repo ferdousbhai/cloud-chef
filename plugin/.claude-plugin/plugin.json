@@ -1,0 +1,12 @@
+{
+  "name": "ghostbuild",
+  "description": "Personal software hosting: store code and deploy live web apps on ghostbuild.dev with familiar git or remote MCP",
+  "author": {
+    "name": "SummonGhost, Inc.",
+    "url": "https://ghostbuild.dev"
+  },
+  "homepage": "https://ghostbuild.dev",
+  "repository": "https://github.com/ferdousbhai/ghostbuild",
+  "license": "Apache-2.0",
+  "keywords": ["personal-software", "hosting", "deploy", "git", "mcp", "web-apps"]
+}

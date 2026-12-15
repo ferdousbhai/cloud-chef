@@ -11,6 +11,11 @@
       "src": "/ghostbuild-logo.svg?v=1",
       "sizes": "any",
       "type": "image/svg+xml"
+    },
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
     }
   ]
 }

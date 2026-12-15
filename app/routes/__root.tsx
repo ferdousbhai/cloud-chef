@@ -55,18 +55,21 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'The Replit & Lovable alternative: bring your own Claude, Codex, or Gemini subscription and ship live apps from $5/mo.',
+          'Personal software hosting: one place to store your code and deploy live apps with familiar git or MCP. Bring your own AI from $5/mo.',
       },
       { name: 'application-name', content: 'GhostBuild' },
       { name: 'color-scheme', content: 'light dark' },
       { name: 'theme-color', content: '#1a1b26' },
     ],
     links: [
+      { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
       {
         rel: 'icon',
         href: '/ghostbuild-logo.svg?v=1',
         type: 'image/svg+xml',
       },
+      { rel: 'icon', href: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
       { rel: 'manifest', href: '/site.webmanifest' },
       {
         rel: 'preload',

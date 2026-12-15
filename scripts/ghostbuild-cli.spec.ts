@@ -1300,6 +1300,9 @@ describe('ghostbuild install and skill', () => {
     expect(readFileSync(join(home, 'skills/ghostbuild/SKILL.md'), 'utf8')).toBe(
       readFileSync(join(rootDir, 'public/cli/SKILL.md'), 'utf8'),
     );
+    expect(readFileSync(join(rootDir, 'plugin/skills/ghostbuild/SKILL.md'), 'utf8')).toBe(
+      readFileSync(join(rootDir, 'public/cli/SKILL.md'), 'utf8'),
+    );
     // Marked as ghostbuild's own, so a tool syncing a person's skills leaves it to each computer's ghostbuild.
     expect(readFileSync(join(home, 'skills/ghostbuild/.managed-by-ghostbuild'), 'utf8')).toBe('');
   });
