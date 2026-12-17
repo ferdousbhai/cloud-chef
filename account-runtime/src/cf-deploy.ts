@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { isProjectScopedResourceName, projectResourcePrefix } from '../../app/lib/.server/cloudflare/deploy-api-policy';
+import { projectResourcePrefix } from '../../app/lib/.server/cloudflare/deploy-api-policy';
 import type { ManagedAddons } from '../../app/lib/.server/cloudflare/project-build-plan';
 import {
   builtVersionLines,
@@ -113,6 +113,9 @@ const builtWorkerSchema = z.looseObject({
         worker: z.optional(z.string()),
       }),
     ),
+  ),
+  exports: z.optional(
+    z.record(z.string(), z.looseObject({ type: z.optional(z.string()), name: z.optional(z.string()) })),
   ),
 });
 type BuiltWorkerConfig = z.infer<typeof builtWorkerSchema>;
@@ -459,56 +462,6 @@ const OWN_SETTINGS = new Set(['text', 'json', 'secret', 'assets', 'version-metad
 /** Whether a Worker uses anything that comes with a plan: a database, storage, KV and the like. */
 export function usesAddons(config: SealedWorkerConfig): boolean {
   return Object.values(config.env ?? {}).some((binding) => !OWN_SETTINGS.has(binding.type));
-}
-
-/**
- * Prefixes auto-provisioned (ID-less) D1/KV/R2/Queue/Workflow resource names in a compatibility `worker.config.json`
- * with this project's `p-<id12>-` isolation prefix unless already prefixed or already bound on the live Worker.
- */
-export function scopeConfigResourcesForProject(
-  config: SealedWorkerConfig,
-  projectId: string,
-  liveBindingNames?: ReadonlySet<string>,
-): SealedWorkerConfig {
-  if (!config.env) {
-    return config;
-  }
-  const prefix = projectResourcePrefix(projectId);
-  const scopedName = (raw: string | undefined, fallback: string) => {
-    const candidate =
-      (raw || fallback)
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]+/g, '-')
-        .replace(/^-+|-+$/g, '') || fallback;
-    if (isProjectScopedResourceName(candidate, projectId)) {
-      return candidate.slice(0, 63);
-    }
-    return `${prefix}${candidate}`.slice(0, 63);
-  };
-  const nextEnv = Object.fromEntries(
-    Object.entries(config.env).map(([bindingName, binding]) => {
-      if (liveBindingNames?.has(bindingName)) {
-        return [bindingName, binding];
-      }
-      if (binding.type === 'd1' && !binding.id) {
-        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
-      }
-      if ((binding.type === 'kv' || binding.type === 'kv_namespace') && !binding.id) {
-        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
-      }
-      if (binding.type === 'r2' || binding.type === 'r2_bucket') {
-        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
-      }
-      if (binding.type === 'queue') {
-        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
-      }
-      if (binding.type === 'workflow') {
-        return [bindingName, { ...binding, name: scopedName(binding.name, bindingName.toLowerCase()) }];
-      }
-      return [bindingName, binding];
-    }),
-  );
-  return { ...config, env: nextEnv };
 }
 
 /** `cf`'s arguments for a D1 database's migrations, by its id, from the project's folder of them. */

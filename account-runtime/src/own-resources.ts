@@ -1,6 +1,10 @@
 import * as z from 'zod/mini';
-import type { workerSettingsSchema } from '../../app/lib/.server/cloudflare/deploy-api-policy';
-import { scopeConfigResourcesForProject, type SealedWorkerConfig } from './cf-deploy';
+import {
+  isProjectScopedResourceName,
+  projectResourcePrefix,
+  type workerSettingsSchema,
+} from '../../app/lib/.server/cloudflare/deploy-api-policy';
+import type { SealedWorkerConfig } from './cf-deploy';
 import { parseJson } from './parse-json';
 
 /**
@@ -34,6 +38,18 @@ const LIVE_TYPES = new Map([
   ['queue', 'queue'],
   ['workflow', 'workflow'],
 ]);
+
+/** `name`, or what its variable is called, as one of the project's own: under its `p-<id12>-` prefix. */
+function ownName(name: string | undefined, variable: string, projectId: string): string {
+  const fallback = variable.toLowerCase();
+  const plain =
+    (name || fallback)
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || fallback;
+  const own = isProjectScopedResourceName(plain, projectId) ? plain : `${projectResourcePrefix(projectId)}${plain}`;
+  return own.slice(0, 63);
+}
 
 async function answered<T>(what: string, schema: z.ZodMiniType<T>, response: Response): Promise<T> {
   const text = await response.text();
@@ -87,33 +103,50 @@ export async function withOwnResources(args: {
   live: z.infer<typeof workerSettingsSchema> | null;
   send: Send;
 }): Promise<SealedWorkerConfig> {
-  const bound = new Map(
-    (args.live?.bindings ?? []).flatMap((binding) => {
-      const { name = '', type } = binding;
-      return LIVE_TYPES.get(args.config.env?.[name]?.type ?? '') === type ? [[name, binding]] : [];
-    }),
-  );
-  const config = scopeConfigResourcesForProject(args.config, args.projectId, new Set(bound.keys()));
+  const { config, projectId, send } = args;
   const env: NonNullable<SealedWorkerConfig['env']> = {};
   for (const [variable, binding] of Object.entries(config.env ?? {})) {
-    const now = bound.get(variable);
-    const { name = '', ...settings } = binding;
-    if (binding.type === 'd1' && !binding.id) {
-      const id = now?.id ?? now?.database_id;
-      env[variable] = { ...binding, id: id ?? (await ownId('d1', name, args.send)) };
-    } else if (binding.type === 'kv' && !binding.id) {
-      const id = now?.namespace_id;
-      // Build Output has no place for a KV store's name.
-      env[variable] = { ...settings, id: id ?? (await ownId('kv', name, args.send)) };
-    } else if (binding.type === 'r2') {
-      const bucket = name || (now?.bucket_name ?? '');
-      env[variable] = { ...binding, name: bucket };
-      if (bucket !== now?.bucket_name) {
-        await makeBucket(bucket, args.send);
-      }
-    } else {
-      env[variable] = binding;
+    const live = args.live?.bindings?.find(
+      ({ name, type }) => name === variable && type === LIVE_TYPES.get(binding.type),
+    );
+    const { name, ...settings } = binding;
+    // A project from before these names keeps what its live Worker has under another.
+    const liveName = live?.bucket_name ?? live?.queue_name ?? live?.workflow_name;
+    const own = liveName && (!name || name === liveName) ? liveName : ownName(name, variable, projectId);
+    switch (binding.type) {
+      case 'd1':
+        env[variable] = binding.id
+          ? binding
+          : { ...binding, name: own, id: live?.id ?? live?.database_id ?? (await ownId('d1', own, send)) };
+        break;
+      case 'kv':
+        // Build Output has no place for a KV store's name.
+        env[variable] = { ...settings, id: binding.id ?? live?.namespace_id ?? (await ownId('kv', own, send)) };
+        break;
+      case 'r2':
+        if (own !== liveName) {
+          await makeBucket(own, send);
+        }
+        env[variable] = { ...binding, name: own };
+        break;
+      case 'queue':
+      case 'workflow':
+        env[variable] = { ...binding, name: own };
+        break;
+      default:
+        env[variable] = binding;
     }
   }
-  return config.env ? { ...config, env } : config;
+  const liveWorkflows = new Set(args.live?.bindings?.map((binding) => binding.workflow_name));
+  // A Workflow goes by one name where it is bound and where its class is exported.
+  const exports = Object.entries(config.exports ?? {}).map(([variable, declared]) => {
+    const { name, type } = declared;
+    const isNew = type === 'workflow' && name && !liveWorkflows.has(name);
+    return [variable, isNew ? { ...declared, name: ownName(name, variable, projectId) } : declared];
+  });
+  return {
+    ...config,
+    ...(config.env && { env }),
+    ...(config.exports && { exports: Object.fromEntries(exports) }),
+  };
 }
