@@ -16,7 +16,7 @@ import { TAB_ASKS_MS, TAB_BUILD_TOOLS, type FrameStart, type FromBuild, type ToB
 
 /** As long as a build waits for a tab. */
 const BUILD_TIMEOUT_MS = 2 * 60_000;
-/** A connection that takes longer than this for the tools leaves the build to the build machine. */
+/** When the tools take longer than this, the build machine does this build; they go on loading for the next. */
 const TOOLS_TIMEOUT_MS = 20_000;
 /** A tab nobody has looked at for this long stops asking. */
 const FORGOTTEN_MS = 30 * 60_000;
@@ -135,13 +135,19 @@ async function buildSite(
   try {
     const [project, tools] = await Promise.all([
       loadProjectArchive(projectId, commit, ended),
-      loadTools(AbortSignal.any([ended, AbortSignal.timeout(TOOLS_TIMEOUT_MS)])),
+      Promise.race([loadTools(signal), toolsAreLate()]),
     ]);
     return await runInFrame({ kind: 'build', project, outputDir }, tools, ended);
   } catch (error) {
     const late = error instanceof DOMException && error.name === 'TimeoutError';
     return { log: late ? 'The tab took too long.' : messageOf(error, 'The tab could not build it.'), site: null };
   }
+}
+
+function toolsAreLate(): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error('The build tools are still downloading to the tab.')), TOOLS_TIMEOUT_MS);
+  });
 }
 
 async function loadTools(signal: AbortSignal): Promise<FrameStart['tools']> {
