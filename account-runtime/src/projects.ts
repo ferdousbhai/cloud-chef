@@ -28,7 +28,7 @@ import {
   type RepositoryFileInput,
 } from '../../app/lib/.server/cloudflare/project-repository';
 import { extractZip, ZipReadError } from '../../app/lib/.server/cloudflare/zip-extract';
-import { isSecretFilePath, scanRepositoryCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
+import { isSecretFilePath, scanCommit } from '../../app/lib/.server/cloudflare/secret-scanner';
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '../../app/lib/bounded-body';
 import { base64ToBytes } from '../../app/lib/hex-digest';
 import { IMPORT_DIALOG_ACCESS_FIX } from '../../app/lib/github-return-messages';
@@ -919,7 +919,7 @@ export async function accountProjectSafetyScanAction(args: {
         { headers: NO_STORE },
       );
     }
-    const result = await scanRepositoryCommit(store, project.repo, ref);
+    const result = await store.withCommit(project.repo, ref, (opened) => scanCommit(opened));
     return Response.json(
       {
         commit: result.commit,

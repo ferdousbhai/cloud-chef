@@ -19,12 +19,13 @@ CloudChef's own hosts (`git.internal`, `cloudflare-api.internal`) intercepted.
 Plain HTML sites use no container (2026-12-17): there is nothing to install or build, so the runtime Worker uploads
 their files itself with the requests `cf deploy --prebuilt` sends for an assets-only Worker.
 
-## Reading a repository side by side
+## Reading a whole commit in one request
 
-Each Artifacts read is a round trip of up to half a second. On 2026-12-14 publishing spent 55 to 170 seconds reading
-files one at a time for the secret scan before its build began. Folders and files are therefore read 24 at once
-(`REPOSITORY_READS_AT_ONCE`), within Artifacts' 2,000 requests per 10 seconds. A time limit on the scan must leave room for
-every file: an incomplete scan stops a public project from publishing.
+Each read through the Artifacts binding is a round trip of up to half a second, and a Worker has six requests waiting at
+most. On 2026-12-14 publishing spent 55 to 170 seconds reading files one at a time for the secret scan before its build
+began; six at once still took 22 seconds for 319 files. `ProjectRepositories.withCommit` therefore fetches the commit as
+git does, at a depth of one, and reads it from memory. A commit over 24 MB packed is read file by file, so a time limit
+on the scan must leave room for that: an incomplete scan stops a public project from publishing.
 
 ## Publishing with ProjectBuilder instead of Workers Builds
 

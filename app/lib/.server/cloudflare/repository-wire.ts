@@ -20,7 +20,7 @@ export type GitRemote = { url: string; secret: string };
 type RefUpdateResult = { ok: true } | { ok: false; reason: string };
 
 /** HTTP Basic credentials git sends: any user name, the token's secret as the password. */
-function gitBasicAuthorization(secret: string): string {
+export function gitBasicAuthorization(secret: string): string {
   return `Basic ${btoa(`x:${secret}`)}`;
 }
 

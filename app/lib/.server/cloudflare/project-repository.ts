@@ -8,6 +8,7 @@ import { bytesToHex } from '~/lib/hex-digest';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
 import {
   concatBytes,
+  gitBasicAuthorization,
   readRemoteAdvertisement,
   readRemoteRefs,
   tokenSecret,
@@ -34,6 +35,7 @@ const MAIN_REF = `refs/heads/${MAIN_BRANCH}`;
 const PUSH_TOKEN_TTL_SECONDS = 10 * 60;
 /** An import's push is one request, as long as the whole history takes to copy; its token lasts as long. */
 const IMPORT_TIMEOUT_MS = 30 * 60_000;
+const COMMIT_FETCH_TIMEOUT_MS = 60_000;
 const IMPORT_TOKEN_TTL_SECONDS = 35 * 60;
 /** The most history an import copies: what a repository in Artifacts may hold. */
 const IMPORT_MAX_PACK_BYTES = 1024 * 1024 * 1024;
@@ -42,14 +44,14 @@ const READY_WAIT_MS = 5 * 60_000;
 const READY_POLL_MS = 1_000;
 /** Commit times drift between machines: an ancestor's history is walked this far before it, in seconds. */
 const DAY_SECONDS = 24 * 60 * 60;
-/**
- * How many files or folders of a repository are read at once. Each read is a round trip of up to half a second, so
- * one at a time a project of a hundred files took a minute; Artifacts takes 2,000 requests per 10 seconds.
- */
-export const REPOSITORY_READS_AT_ONCE = 24;
+/** The largest commit, packed, that is fetched whole into memory to be read there (`withCommit`). */
+const COMMIT_MAX_PACK_BYTES = 24 * 1024 * 1024;
 
 /** Reads one file of a repository, by its blob. */
 export type BlobReader = (oid: string) => Promise<Uint8Array<ArrayBuffer>>;
+
+/** One commit with its files, and a reader of them. */
+export type OpenCommit = { commit: RepositoryCommit; files: RepositoryTreeFile[]; read: BlobReader };
 
 export type RepositoryAuthor = { name: string; email: string };
 
@@ -465,14 +467,78 @@ export class ProjectRepositories {
 
   /** Every file in `ref`'s tree, with its mode and blob, without reading any blob. */
   async readTreeAt(repo: string, ref: string): Promise<{ commit: RepositoryCommit; files: RepositoryTreeFile[] }> {
+    const commit = await this.#existing(repo, ref);
+    const files = await this.#withRepo(repo, async (handle) => [
+      ...(await flattenTree((hash) => handle.readTree(hash), commit.treeHash)).files.values(),
+    ]);
+    return { commit, files };
+  }
+
+  /**
+   * Opens the commit `ref` names, for an operation that reads most of its files: they come in one request, held in
+   * memory until it ends. A commit too large for that is read file by file.
+   */
+  async withCommit<T>(repo: string, ref: string, operation: (opened: OpenCommit) => Promise<T>): Promise<T> {
+    const commit = await this.#existing(repo, ref);
+    const packed = await this.#fetchCommit(repo, commit).catch((error: Error) => {
+      console.warn({ event: 'project_commit_read_by_file', error: error.name, message: error.message.slice(0, 200) });
+      return null;
+    });
+    if (packed) {
+      return operation({ commit, ...packed });
+    }
+    const { files } = await this.readTreeAt(repo, commit.hash);
+    return this.withBlobReader(repo, (read) => operation({ commit, files, read }));
+  }
+
+  /** A commit's files fetched as git does, without its history, and read from the pack that brings. */
+  async #fetchCommit(repo: string, commit: RepositoryCommit): Promise<Pick<OpenCommit, 'files' | 'read'>> {
+    const bytes = await this.#withRepo(repo, async (handle) => {
+      const [info, token] = await Promise.all([handle.info(), handle.createToken('read', PUSH_TOKEN_TTL_SECONDS)]);
+      try {
+        const source = {
+          url: info.remote.replace(/\/$/, ''),
+          authorization: gitBasicAuthorization(tokenSecret(token.plaintext)),
+        };
+        const { stream } = await fetchSourcePack(this.#fetch, source, commit.hash, {
+          ofsDelta: true,
+          tipOnly: true,
+          maxBytes: COMMIT_MAX_PACK_BYTES,
+          timeoutMs: COMMIT_FETCH_TIMEOUT_MS,
+        });
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      } finally {
+        await handle.revokeToken(token.id).catch(() => undefined);
+      }
+    });
+    const store = { ...(await objectStore()), cache: {} };
+    const filepath = 'objects/pack/pack-commit.pack';
+    await store.fs.promises.mkdir(`${store.gitdir}/objects/pack`, { recursive: true });
+    await store.fs.promises.writeFile(`${store.gitdir}/${filepath}`, bytes);
+    await isogit.indexPack({ ...store, dir: store.gitdir, filepath });
+    const tree = await flattenTree(
+      async (oid) =>
+        (await isogit.readTree({ ...store, oid })).tree.map(({ path, oid: hash, mode, type }) => ({
+          name: path,
+          hash,
+          mode,
+          type: type === 'commit' ? 'gitlink' : type,
+        })),
+      commit.treeHash,
+    );
+    return {
+      files: [...tree.files.values()],
+      read: async (oid) => new Uint8Array((await isogit.readBlob({ ...store, oid })).blob),
+    };
+  }
+
+  /** The commit `ref` names, which must be there. */
+  async #existing(repo: string, ref: string): Promise<RepositoryCommit> {
     const commit = await this.resolve(repo, ref);
     if (!commit) {
       throw new ProjectRepositoryError(`The repository has no commit ${ref.slice(0, 64)}.`, 'not_found');
     }
-    const files = await this.#withRepo(repo, async (handle) => [
-      ...(await flattenTree(handle, commit.treeHash)).files.values(),
-    ]);
-    return { commit, files };
+    return commit;
   }
 
   async readBlob(repo: string, oid: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -524,7 +590,7 @@ export class ProjectRepositories {
                 'not_found',
               );
             }
-            return flattenTree(handle, parent.treeHash);
+            return flattenTree((hash) => handle.readTree(hash), parent.treeHash);
           })
         : null;
       const store = await objectStore();
@@ -622,9 +688,9 @@ export class ProjectRepositories {
       if (!base || !shared) {
         return { kind: 'unrelated' };
       }
-      const from = await flattenTree(handle, shared.treeHash);
-      const theirTree = await flattenTree(handle, theirs.treeHash);
-      const ourTree = base === head ? from : await flattenTree(handle, ours.treeHash);
+      const from = await flattenTree((hash) => handle.readTree(hash), shared.treeHash);
+      const theirTree = await flattenTree((hash) => handle.readTree(hash), theirs.treeHash);
+      const ourTree = base === head ? from : await flattenTree((hash) => handle.readTree(hash), ours.treeHash);
       const same = (a: RepositoryTreeFile | undefined, b: RepositoryTreeFile | undefined) =>
         a?.oid === b?.oid && a?.mode === b?.mode;
       const changed: MergeChange[] = [];
@@ -813,7 +879,9 @@ export class ProjectRepositories {
         throw new ProjectRepositoryError(`Refused to commit secret file ${change.path}.`, 'refused');
       }
     }
-    const flat = await this.#withRepo(args.repo, (handle) => flattenTree(handle, base.treeHash));
+    const flat = await this.#withRepo(args.repo, (handle) =>
+      flattenTree((hash) => handle.readTree(hash), base.treeHash),
+    );
     const files = new Map<string, { mode: string; oid: string }>();
     for (const [path, file] of flat.files) {
       files.set(path, { mode: file.mode, oid: file.oid });
@@ -1221,6 +1289,9 @@ function toCommit(commit: ArtifactsCommitMetadata): RepositoryCommit {
   };
 }
 
+/** One entry of a folder, as the binding and a fetched commit both give it. */
+type TreeEntry = Pick<ArtifactsTreeEntry, 'name' | 'hash' | 'mode' | 'type'>;
+
 type FlatTree = {
   root: string;
   files: Map<string, RepositoryTreeFile>;
@@ -1228,13 +1299,13 @@ type FlatTree = {
   trees: Set<string>;
 };
 
-async function flattenTree(handle: ArtifactsRepo, root: string): Promise<FlatTree> {
+async function flattenTree(readTree: (hash: string) => Promise<TreeEntry[] | null>, root: string): Promise<FlatTree> {
   // Every folder of one depth is read together, then the files are listed in the tree's own order.
-  const folders = new Map<string, ArtifactsTreeEntry[]>();
+  const folders = new Map<string, TreeEntry[]>();
   for (let depth = [root]; depth.length > 0;) {
     const deeper = new Set<string>();
-    await forEachConcurrently(depth, REPOSITORY_READS_AT_ONCE, async (hash) => {
-      const entries = await handle.readTree(hash);
+    await forEachConcurrently(depth, async (hash) => {
+      const entries = await readTree(hash);
       if (!entries) {
         throw new ProjectRepositoryError('A folder in the repository could not be read.', 'not_found');
       }

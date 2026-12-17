@@ -1,7 +1,9 @@
-/** Runs `run` over every item, at most `limit` at once. The first failure is thrown, and no further item starts. */
+/** A Worker has at most six requests waiting for an answer; any more only queue. */
+const AT_ONCE = 6;
+
+/** Runs `run` over every item, six at a time. The first failure is thrown, and no further item starts. */
 export async function forEachConcurrently<T>(
   items: readonly T[],
-  limit: number,
   run: (item: T, index: number) => Promise<void>,
 ): Promise<void> {
   let next = 0;
@@ -17,5 +19,5 @@ export async function forEachConcurrently<T>(
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runNext));
+  await Promise.all(Array.from({ length: AT_ONCE }, runNext));
 }

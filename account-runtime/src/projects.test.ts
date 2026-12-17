@@ -105,7 +105,8 @@ describe('account-runtime projects limits', { timeout: 30_000 }, () => {
     const artifacts = fakeArtifacts();
     await artifacts.create('t-large');
     const head = await artifacts.commitDirect('t-large', 'main', { 'src/app.ts': 'export const ok = true;\n' });
-    stubFetchWith(artifacts.fetch);
+    // The commit can't be fetched whole, so it is read file by file.
+    stubFetchWith(async () => new Response('busy', { status: 503 }));
 
     const brokenArtifacts: Artifacts = {
       ...artifacts,

@@ -466,12 +466,17 @@ export function fakeArtifacts(): FakeArtifacts {
         }
         return service[2] === 'info/refs' ? uploadPackAdvertisement() : uploadPack(source, request);
       }
-      const match = /^\/git\/cloudchef\/([^/]+)\.git\/(info\/refs|git-receive-pack)$/.exec(url.pathname);
+      const match = /^\/git\/cloudchef\/([^/]+)\.git\/(info\/refs|git-receive-pack|git-upload-pack)$/.exec(
+        url.pathname,
+      );
       if (url.origin !== HOST || !match) {
         return new Response('Not found', { status: 404 });
       }
       if (request.headers.get('authorization') !== `Basic ${btoa(`x:${SECRET}`)}`) {
         return new Response('Unauthorized', { status: 401 });
+      }
+      if (match[2] === 'git-upload-pack') {
+        return uploadPack({ repo: lookup(match[1]!), branch: 'main', cutAfter: null }, request);
       }
       return match[2] === 'info/refs'
         ? advertise(match[1]!)
@@ -480,8 +485,8 @@ export function fakeArtifacts(): FakeArtifacts {
     streamedPushes,
   };
 
-  /** Every object `oid` (a commit) reaches: its history, their trees and blobs. */
-  async function reachable(repo: FakeRepo, oid: string): Promise<string[]> {
+  /** Every object `oid` (a commit) reaches: its history (unless `tipOnly`), their trees and blobs. */
+  async function reachable(repo: FakeRepo, oid: string, tipOnly: boolean): Promise<string[]> {
     const seen = new Set<string>();
     const walkTree = async (tree: string) => {
       if (seen.has(tree)) {
@@ -505,12 +510,12 @@ export function fakeArtifacts(): FakeArtifacts {
       seen.add(next);
       const { commit } = await isogit.readCommit({ fs: repo.fs, gitdir: repo.gitdir, oid: next });
       await walkTree(commit.tree);
-      commits.push(...commit.parent);
+      commits.push(...(tipOnly ? [] : commit.parent));
     }
     return [...seen];
   }
 
-  /** Git's upload-pack, protocol version 2: `ls-refs`, and `fetch` answered with the whole history. */
+  /** Git's upload-pack, protocol version 2: `ls-refs`, and `fetch` answered with the whole history, or one commit. */
   async function uploadPack(
     source: { repo: FakeRepo; branch: string; cutAfter: number | null },
     request: Request,
@@ -528,10 +533,11 @@ export function fakeArtifacts(): FakeArtifacts {
     if (lines[0] !== 'command=fetch' || !want || !lines.includes('done')) {
       return new Response(`${pkt('ERR unexpected request\n')}0000`);
     }
+    const tipOnly = lines.includes('deepen 1');
     const { packfile } = await isogit.packObjects({
       fs: repo.fs,
       gitdir: repo.gitdir,
-      oids: await reachable(repo, want),
+      oids: await reachable(repo, want, tipOnly),
     });
     const pack = packfile!;
     const cut = source.cutAfter;
@@ -539,6 +545,9 @@ export function fakeArtifacts(): FakeArtifacts {
     return new Response(
       new ReadableStream<Uint8Array>({
         start(controller) {
+          if (tipOnly) {
+            controller.enqueue(encoder.encode(`${pkt('shallow-info\n')}${pkt(`shallow ${want}\n`)}0001`));
+          }
           controller.enqueue(encoder.encode(pkt('packfile\n')));
           controller.enqueue(encoder.encode(pkt('\u0002Counting objects\n')));
           // Small bands, so a pkt-line is split across reads as the network splits it.

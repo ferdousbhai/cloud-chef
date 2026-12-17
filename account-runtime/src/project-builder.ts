@@ -33,12 +33,11 @@ import {
   unpublishedPreviewRefusal,
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
-import { ProjectRepositories } from '../../app/lib/.server/cloudflare/project-repository';
+import { ProjectRepositories, type OpenCommit } from '../../app/lib/.server/cloudflare/project-repository';
 import {
   formatIncompleteScanReason,
   formatSecretBlockReason,
-  scanRepositoryCommit,
-  type SecretScanResult,
+  scanCommit,
 } from '../../app/lib/.server/cloudflare/secret-scanner';
 import { formatSecretFindingsSummary } from '../../app/lib/safety';
 import {
@@ -727,68 +726,15 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 
   /**
-   * How the commit builds and the safety scan, read in the Worker; then, unless it is a static site this publishes
-   * itself, a fresh container with the commit fetched into it.
+   * Reads the commit in the Worker: how it builds, the safety scan, and whether it is a static site this publishes
+   * itself. Anything else gets a fresh container with the commit fetched into it.
    */
   private async prepare(job: Job): Promise<StepOutcome> {
-    const readFrom = Date.now();
-    const repositories = new ProjectRepositories(this.env.ARTIFACTS);
-    const tree = await repositories.readTreeAt(job.repo, job.commit);
-    const plan = await repositories.withBlobReader(job.repo, (read) => readBuildPlan(tree.files, read));
-    if (!plan.deployable) {
-      await this.report(job, { state: 'not_deployable', reason: plan.reason });
-      return 'done';
-    }
-    if (!job.allowAddons && (plan.addons?.database || plan.addons?.storage || plan.addons?.kv)) {
-      throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
-    }
-    let scan: SecretScanResult | null = null;
-    try {
-      scan = await scanRepositoryCommit(repositories, job.repo, job.commit, { budgetMs: SCAN_BUDGET_MS, tree });
-    } catch {
-      scan = null;
-    }
-    if (scan === null) {
-      const reason = 'Stopped before publishing: the pre-publish secret scan could not be completed. Try again.';
-      if (job.isPublic) {
-        this.appendLog(job, `[safety check] ${reason}\n`);
-        throw new StepFailure('config', reason);
-      }
-      this.appendLog(job, `[safety warning] ${reason}\n`);
-    } else if (scan.findings.length > 0) {
-      if (job.isPublic) {
-        const reason = formatSecretBlockReason(scan.findings, scan.skippedFiles);
-        this.appendLog(job, `[safety check] ${reason}\n`);
-        throw new StepFailure('config', reason);
-      }
-      this.appendLog(job, `[safety warning] ${formatSecretFindingsSummary(scan.findings)}\n`);
-    } else if (!scan.complete) {
-      const reason = `Stopped before publishing: ${formatIncompleteScanReason(scan.skippedFiles)}`;
-      if (job.isPublic) {
-        this.appendLog(job, `[safety check] ${reason}\n`);
-        throw new StepFailure('config', reason);
-      }
-      this.appendLog(job, `[safety warning] ${reason}\n`);
-    }
-    this.appendLog(job, `[code read and checked, ${tree.files.length} files: ${seconds(Date.now() - readFrom)}]\n`);
-    await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
-    this.ctx.storage.sql.exec(
-      `UPDATE builder_jobs SET plan = ?, worker_name = NULL, name_taken = 0, deploy_config = NULL, migrated = 0
-       WHERE deployment_id = ?`,
-      JSON.stringify(plan),
-      job.deploymentId,
+    const plan = await new ProjectRepositories(this.env.ARTIFACTS).withCommit(job.repo, job.commit, (opened) =>
+      this.readCommit(job, opened),
     );
-    if (plan.mode === 'static-raw') {
-      const site = await repositories.withBlobReader(job.repo, (read) =>
-        readStaticSite({ files: tree.files, outputDir: plan.outputDir ?? '.', spa: plan.spa ?? false, read }),
-      );
-      if (site && 'refusal' in site) {
-        throw new StepFailure('config', site.refusal);
-      }
-      if (site) {
-        this.settle(job, { ...plan, workerName: defaultWorkerName(job), migrations: [] }, JSON.stringify(site));
-        return { next: 'migrate' };
-      }
+    if ('outcome' in plan) {
+      return plan.outcome;
     }
     await this.whileReporting(job, 'building', async () => {
       const started = Date.now();
@@ -798,6 +744,56 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       await this.command(`touch ${jobMarker(job)}`, SHORT_TIMEOUT_MS);
     });
     return { next: plan.install ? 'install' : plan.build ? 'build' : 'seal' };
+  }
+
+  /** What the commit's own files decide: the plan to build it by, or how this step ends with no container. */
+  private async readCommit(job: Job, opened: OpenCommit): Promise<DeployablePlan | { outcome: StepOutcome }> {
+    const started = Date.now();
+    const plan = await readBuildPlan(opened.files, opened.read);
+    if (!plan.deployable) {
+      await this.report(job, { state: 'not_deployable', reason: plan.reason });
+      return { outcome: 'done' };
+    }
+    if (!job.allowAddons && (plan.addons?.database || plan.addons?.storage || plan.addons?.kv)) {
+      throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
+    }
+    const scan = await scanCommit(opened, { budgetMs: SCAN_BUDGET_MS });
+    if (scan.findings.length > 0 || !scan.complete) {
+      if (job.isPublic) {
+        const reason = formatSecretBlockReason(scan.findings, scan.skippedFiles);
+        this.appendLog(job, `[safety check] ${reason}\n`);
+        throw new StepFailure('config', reason);
+      }
+      const warning =
+        scan.findings.length > 0
+          ? formatSecretFindingsSummary(scan.findings)
+          : formatIncompleteScanReason(scan.skippedFiles);
+      this.appendLog(job, `[safety warning] ${warning}\n`);
+    }
+    this.appendLog(job, `[${opened.files.length} files checked: ${seconds(Date.now() - started)}]\n`);
+    await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
+    this.ctx.storage.sql.exec(
+      `UPDATE builder_jobs SET plan = ?, worker_name = NULL, name_taken = 0, deploy_config = NULL, migrated = 0
+       WHERE deployment_id = ?`,
+      JSON.stringify(plan),
+      job.deploymentId,
+    );
+    if (plan.mode === 'static-raw') {
+      const site = await readStaticSite({
+        files: opened.files,
+        outputDir: plan.outputDir ?? '.',
+        spa: plan.spa ?? false,
+        read: opened.read,
+      });
+      if (site && 'refusal' in site) {
+        throw new StepFailure('config', site.refusal);
+      }
+      if (site) {
+        this.settle(job, { ...plan, workerName: defaultWorkerName(job), migrations: [] }, JSON.stringify(site));
+        return { outcome: { next: 'migrate' } };
+      }
+    }
+    return plan;
   }
 
   /**
@@ -1021,7 +1017,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   /** Publishes a static site from the repository, with no container, unless a newer commit took its place meanwhile. */
   private async publishStatic(job: Job, site: StaticSite, workerName: string, alias: string): Promise<void> {
     const fresh = await new ProjectRepositories(this.env.ARTIFACTS)
-      .withBlobReader(job.repo, (read) =>
+      .withCommit(job.repo, job.commit, ({ read }) =>
         publishStaticSite({
           site,
           workerName,

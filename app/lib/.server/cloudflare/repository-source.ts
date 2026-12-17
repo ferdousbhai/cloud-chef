@@ -71,7 +71,7 @@ async function sourceBytes(response: Response, maxBytes: number): Promise<Uint8A
 type SourcePack = { stream: ReadableStream<Uint8Array>; failure: () => GitSourceError | null };
 
 /**
- * Everything `oid` reaches, as the pack the source sends, read only as fast as it is passed on. The stream
+ * Everything `oid` reaches (with `tipOnly`, that commit alone with its files), as the pack the source sends, read only as fast as it is passed on. The stream
  * fails, and `failure()` says why, when the source reports an error, stops before the pack ends, or sends
  * more than `maxBytes`.
  */
@@ -79,13 +79,14 @@ export async function fetchSourcePack(
   fetchGit: GitFetch,
   source: GitSource,
   oid: string,
-  options: { ofsDelta: boolean; maxBytes: number; timeoutMs: number },
+  options: { ofsDelta: boolean; tipOnly?: boolean; maxBytes: number; timeoutMs: number },
 ): Promise<SourcePack> {
   const body = concatBytes([
     pktLine('command=fetch\n'),
     delimiter(),
     pktLine(`want ${oid}\n`),
     ...(options.ofsDelta ? [pktLine('ofs-delta\n')] : []),
+    ...(options.tipOnly ? [pktLine('deepen 1\n')] : []),
     pktLine('no-progress\n'),
     pktLine('done\n'),
     flush(),

@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeArtifacts } from '~/test/fake-artifacts';
 import { crc32 } from '~/lib/zip-archive';
 import { updateRemoteRef, ZERO_OID } from './repository-wire';
@@ -39,19 +39,36 @@ describe('ProjectRepositories', { timeout: 30_000 }, () => {
     expect(await repositories.isAncestor('p-history', unrelated, second, 1)).toBeNull();
   });
 
-  it('lists every file of nested folders in the tree’s order, and reads them over one handle', async () => {
+  it('opens a commit with its files in the tree’s order, from one fetch or, failing that, file by file', async () => {
     const { artifacts, repositories } = setup();
     await artifacts.create('p-tree');
     // `one` and `two` are the same folder to git.
     const files = { 'a.txt': '1', 'one/x/y.txt': 'same', 'two/x/y.txt': 'same', 'z/deep/er/b.txt': '2', 'zz.txt': '3' };
-    await artifacts.commitDirect('p-tree', 'main', files);
+    await artifacts.commitDirect('p-tree', 'main', { 'old.txt': 'gone' });
+    const hash = await artifacts.commitDirect('p-tree', 'main', files);
 
-    const tree = await repositories.readTreeAt('p-tree', 'main');
-    expect(tree.files.map((file) => file.path)).toEqual(Object.keys(files));
-    const contents = await repositories.withBlobReader('p-tree', (read) =>
-      Promise.all(tree.files.map(async (file) => new TextDecoder().decode(await read(file.oid)))),
-    );
-    expect(contents).toEqual(Object.values(files));
+    const open = async (from: ProjectRepositories) =>
+      from.withCommit('p-tree', 'main', async (opened) => {
+        expect(opened.commit.hash).toBe(hash);
+        return Promise.all(
+          opened.files.map(async ({ path, mode, oid }) => [
+            path,
+            mode,
+            new TextDecoder().decode(await opened.read(oid)),
+          ]),
+        );
+      });
+    const expected = Object.entries(files).map(([path, text]) => [path, '100644', text]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await open(repositories)).toEqual(expected);
+    expect(warn).not.toHaveBeenCalled();
+
+    const unfetchable = new ProjectRepositories(artifacts, {
+      fetch: async () => new Response('busy', { status: 503 }),
+    });
+    expect(await open(unfetchable)).toEqual(expected);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it('finds the secret files any commit a push brings holds that its base does not', async () => {

@@ -1,6 +1,5 @@
 import * as z from 'zod/mini';
 import type { BlobReader } from '../../app/lib/.server/cloudflare/project-repository';
-import { REPOSITORY_READS_AT_ONCE } from '../../app/lib/.server/cloudflare/project-repository';
 import { abortableSleep } from '../../app/lib/abortable-sleep';
 import { forEachConcurrently } from '../../app/lib/for-each-concurrently';
 import { bytesToBase64, sha256Hex } from '../../app/lib/hex-digest';
@@ -131,7 +130,7 @@ export async function readStaticSite(args: {
   const files: (StaticSite['files'][number] | undefined)[] = published.map(() => undefined);
   let total = 0;
   let tooLarge: string | null = null;
-  await forEachConcurrently(published, REPOSITORY_READS_AT_ONCE, async (file, index) => {
+  await forEachConcurrently(published, async (file, index) => {
     if (total > MAX_TOTAL_BYTES) {
       return;
     }
@@ -222,7 +221,7 @@ export async function publishStaticSite(args: {
   let finished: string | null = buckets.length === 0 ? session.jwt : null;
   for (const bucket of buckets) {
     const form = new FormData();
-    await forEachConcurrently([...new Set(bucket)], REPOSITORY_READS_AT_ONCE, async (hash) => {
+    await forEachConcurrently([...new Set(bucket)], async (hash) => {
       const file = byHash.get(hash);
       if (!file) {
         throw new StaticPublishError('The hosting service asked for a file the site doesn’t have.');

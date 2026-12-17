@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   formatSecretBlockReason,
   isSecretFilePath,
-  scanRepositoryCommit,
+  scanCommit,
   scanTextForSecrets,
-  type ScannableRepoStore,
+  type ScannableCommit,
 } from './secret-scanner';
 
 describe('secret scanner', () => {
@@ -53,21 +53,19 @@ describe('secret scanner', () => {
       ['oid-bin', new Uint8Array([0, 1, 2, ...new TextEncoder().encode(fakeAnthropic)])],
       ['oid-real', new TextEncoder().encode(`export const KEY = "${fakeAnthropic}";`)],
     ]);
-    const store: ScannableRepoStore = {
-      readTreeAt: async () => ({
-        commit: { hash: 'a'.repeat(40) },
-        files: [
-          { path: 'README.md', mode: '100644', oid: 'oid-example' },
-          { path: 'pnpm-lock.yaml', mode: '100644', oid: 'oid-lock' },
-          { path: 'public/icon.png', mode: '100644', oid: 'oid-bin' },
-          { path: 'src/ai.ts', mode: '100644', oid: 'oid-real' },
-          { path: '.env.local', mode: '100644', oid: 'oid-env' },
-        ],
-      }),
-      withBlobReader: (_repo, operation) => operation(async (oid) => blobs.get(oid) ?? new Uint8Array()),
+    const commit: ScannableCommit = {
+      commit: { hash: 'a'.repeat(40) },
+      files: [
+        { path: 'README.md', mode: '100644', oid: 'oid-example' },
+        { path: 'pnpm-lock.yaml', mode: '100644', oid: 'oid-lock' },
+        { path: 'public/icon.png', mode: '100644', oid: 'oid-bin' },
+        { path: 'src/ai.ts', mode: '100644', oid: 'oid-real' },
+        { path: '.env.local', mode: '100644', oid: 'oid-env' },
+      ],
+      read: async (oid) => blobs.get(oid) ?? new Uint8Array(),
     };
 
-    const result = await scanRepositoryCommit(store, 'p-demo', 'main');
+    const result = await scanCommit(commit);
     expect(result.commit).toBe('a'.repeat(40));
     expect(result.complete).toBe(true);
     expect(result.skippedFiles).toBe(0);
@@ -106,12 +104,13 @@ describe('secret scanner', () => {
     blobs.set('oid-large', encoder.encode(largeLines));
     files.push({ path: 'src/large-bundle.ts', mode: '100644', oid: 'oid-large' });
 
-    const store: ScannableRepoStore = {
-      readTreeAt: async () => ({ commit: { hash: 'b'.repeat(40) }, files }),
-      withBlobReader: (_repo, operation) => operation(async (oid) => blobs.get(oid) ?? new Uint8Array()),
+    const commit: ScannableCommit = {
+      commit: { hash: 'b'.repeat(40) },
+      files,
+      read: async (oid) => blobs.get(oid) ?? new Uint8Array(),
     };
 
-    const result = await scanRepositoryCommit(store, 'p-big', 'main');
+    const result = await scanCommit(commit);
     expect(result.complete).toBe(true);
     expect(result.skippedFiles).toBe(0);
     expect(result.scannedFiles).toBe(files.length);
@@ -131,31 +130,28 @@ describe('secret scanner', () => {
   });
 
   it('fails closed with explicit skippedFiles when blobs cannot be read or execution budget expires', async () => {
-    const store: ScannableRepoStore = {
-      readTreeAt: async () => ({
-        commit: { hash: 'c'.repeat(40) },
-        files: [
-          { path: 'src/a.ts', mode: '100644', oid: 'oid-a' },
-          { path: 'src/b.ts', mode: '100644', oid: 'oid-b' },
-          { path: 'src/c.ts', mode: '100644', oid: 'oid-c' },
-        ],
-      }),
-      withBlobReader: (_repo, operation) =>
-        operation(async (oid) => {
-          if (oid === 'oid-b') {
-            throw new Error('storage read failed');
-          }
-          return new TextEncoder().encode('export const ok = true;\n');
-        }),
+    const commit: ScannableCommit = {
+      commit: { hash: 'c'.repeat(40) },
+      files: [
+        { path: 'src/a.ts', mode: '100644', oid: 'oid-a' },
+        { path: 'src/b.ts', mode: '100644', oid: 'oid-b' },
+        { path: 'src/c.ts', mode: '100644', oid: 'oid-c' },
+      ],
+      read: async (oid) => {
+        if (oid === 'oid-b') {
+          throw new Error('storage read failed');
+        }
+        return new TextEncoder().encode('export const ok = true;\n');
+      },
     };
 
-    const unreadable = await scanRepositoryCommit(store, 'p-err', 'main');
+    const unreadable = await scanCommit(commit);
     expect(unreadable.complete).toBe(false);
     expect(unreadable.skippedFiles).toBe(1);
     expect(unreadable.scannedFiles).toBe(2);
 
     let tick = 1_000;
-    const timedOut = await scanRepositoryCommit(store, 'p-err', 'main', {
+    const timedOut = await scanCommit(commit, {
       budgetMs: 5,
       now: () => {
         const current = tick;
@@ -176,25 +172,20 @@ describe('secret scanner', () => {
     }));
     let reading = 0;
     let most = 0;
-    const store: ScannableRepoStore = {
-      readTreeAt: async () => {
-        throw new Error('The tree was given.');
+    const commit: ScannableCommit = {
+      commit: { hash: 'd'.repeat(40) },
+      files,
+      read: async () => {
+        reading += 1;
+        most = Math.max(most, reading);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        reading -= 1;
+        return new TextEncoder().encode('export const ok = true;\n');
       },
-      withBlobReader: (_repo, operation) =>
-        operation(async () => {
-          reading += 1;
-          most = Math.max(most, reading);
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          reading -= 1;
-          return new TextEncoder().encode('export const ok = true;\n');
-        }),
     };
 
-    const result = await scanRepositoryCommit(store, 'p-many', 'main', {
-      budgetMs: 1_000,
-      tree: { commit: { hash: 'd'.repeat(40) }, files },
-    });
+    const result = await scanCommit(commit);
     expect(result).toMatchObject({ complete: true, scannedFiles: 300, skippedFiles: 0 });
-    expect(most).toBe(24);
+    expect(most).toBe(6);
   });
 });
