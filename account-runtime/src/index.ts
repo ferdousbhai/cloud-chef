@@ -22,6 +22,7 @@ import {
   accountProjectReadAccessAction,
   accountProjectRestoreAction,
   accountProjectSafetyScanAction,
+  accountProjectTabBuildAction,
   accountProjectTreeAction,
   accountProjectUploadAction,
   accountRevokeReadAccessAction,
@@ -210,6 +211,9 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/v1/projects/deploy') {
       return accountProjectDeployRetryAction({ request, env, userId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/tab-build') {
+      return accountProjectTabBuildAction({ request, url, env, userId });
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/deploy-log') {
       return accountProjectDeployLogAction({ url, env });

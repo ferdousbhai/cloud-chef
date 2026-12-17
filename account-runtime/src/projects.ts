@@ -666,6 +666,53 @@ export async function accountProjectDeployRetryAction(args: {
   }
 }
 
+const tabBuildSchema = z.object({ project: z.uuid(), tab: z.uuid(), deployment: z.optional(z.uuid()) });
+
+/**
+ * `POST /v1/projects/tab-build?project=<id>&tab=<id>`: the build a member's open tab should do now, if any. With
+ * `&deployment=<id>`, what it made of one: a form with its `log` and, when it succeeded, the `site` as a ZIP.
+ */
+export async function accountProjectTabBuildAction(args: {
+  request: Request;
+  url: URL;
+  env: AccountProjectsEnv;
+  userId: string;
+}): Promise<Response> {
+  const parsed = tabBuildSchema.safeParse(Object.fromEntries(args.url.searchParams));
+  if (!parsed.success) {
+    return jsonError('Name the project and the tab.', 400);
+  }
+  const { project, tab, deployment } = parsed.data;
+  const builder = args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(project));
+  if (!deployment) {
+    return Response.json({ build: await builder.tabBuild(tab) }, { headers: NO_STORE });
+  }
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to GhostBuild.', 503);
+    }
+    if ((await openProject(args.env, identity, project)).role !== 'edit') {
+      return jsonError('You can view this project but not change it.', 403);
+    }
+    const body = await readBodyBytesWithLimit(args.request, ACCOUNT_RUNTIME_MAX_UPLOAD_BYTES, 'The site');
+    const form = await new Response(body, { headers: args.request.headers }).formData();
+    const site = form.get('site');
+    const accepted = await builder.finishTabBuild({
+      deploymentId: deployment,
+      log: String(form.get('log') ?? ''),
+      site: site instanceof Blob ? new Uint8Array(await site.arrayBuffer()) : null,
+    });
+    return Response.json({ accepted }, { headers: NO_STORE });
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return jsonError(error.message, 413);
+    }
+    const unread = 'The built site couldn’t be read.';
+    return error instanceof Error ? mapErrorResponse(error, unread) : jsonError(unread, 400);
+  }
+}
+
 /** `GET /v1/projects/deploy-log?project=<id>&deployment=<id>` */
 export async function accountProjectDeployLogAction(args: { url: URL; env: AccountProjectsEnv }): Promise<Response> {
   const parsed = deployRetrySchema.safeParse({

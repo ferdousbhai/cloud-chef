@@ -480,19 +480,24 @@ export class ProjectRepositories {
    */
   async withCommit<T>(repo: string, ref: string, operation: (opened: OpenCommit) => Promise<T>): Promise<T> {
     const commit = await this.#existing(repo, ref);
-    const packed = await this.#fetchCommit(repo, commit).catch((error: Error) => {
-      console.warn({ event: 'project_commit_read_by_file', error: error.name, message: error.message.slice(0, 200) });
-      return null;
-    });
-    if (packed) {
-      return operation({ commit, ...packed });
+    const fetched = await this.#fetchCommit(repo, commit);
+    if (fetched) {
+      return operation({ commit, ...fetched });
     }
     const { files } = await this.readTreeAt(repo, commit.hash);
     return this.withBlobReader(repo, (read) => operation({ commit, files, read }));
   }
 
+  /** A commit's files in memory, or null when it can't be fetched whole and has to be read file by file. */
+  #fetchCommit(repo: string, commit: RepositoryCommit): Promise<Pick<OpenCommit, 'files' | 'read'> | null> {
+    return this.#fetchPacked(repo, commit).catch((error: Error) => {
+      console.warn({ event: 'project_commit_read_by_file', error: error.name, message: error.message.slice(0, 200) });
+      return null;
+    });
+  }
+
   /** A commit's files fetched as git does, without its history, and read from the pack that brings. */
-  async #fetchCommit(repo: string, commit: RepositoryCommit): Promise<Pick<OpenCommit, 'files' | 'read'>> {
+  async #fetchPacked(repo: string, commit: RepositoryCommit): Promise<Pick<OpenCommit, 'files' | 'read'>> {
     const bytes = await this.#withRepo(repo, async (handle) => {
       const [info, token] = await Promise.all([handle.info(), handle.createToken('read', PUSH_TOKEN_TTL_SECONDS)]);
       try {
@@ -1019,13 +1024,17 @@ export class ProjectRepositories {
     ref: string,
     folder: string,
   ): Promise<{ commit: RepositoryCommit; stream: ReadableStream<Uint8Array> }> {
-    const { commit, files } = await this.readTreeAt(repo, ref);
+    const commit = await this.#existing(repo, ref);
+    const { files, read } = (await this.#fetchCommit(repo, commit)) ?? {
+      files: (await this.readTreeAt(repo, commit.hash)).files,
+      read: (oid: string) => this.readBlob(repo, oid),
+    };
     const entries: ZipEntry[] = files
       .filter((file) => file.mode === '100644' || file.mode === '100755')
       .map((file) => ({
         path: `${folder}/${file.path}`,
         mode: workspaceFileMode(file.mode),
-        read: () => this.readBlob(repo, file.oid),
+        read: () => read(file.oid),
       }));
     return { commit, stream: zipStream(entries, new Date(commit.committedAt * 1000)) };
   }

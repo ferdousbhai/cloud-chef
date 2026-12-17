@@ -33,7 +33,11 @@ import {
   unpublishedPreviewRefusal,
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
-import { ProjectRepositories, type OpenCommit } from '../../app/lib/.server/cloudflare/project-repository';
+import {
+  ProjectRepositories,
+  type BlobReader,
+  type OpenCommit,
+} from '../../app/lib/.server/cloudflare/project-repository';
 import {
   formatIncompleteScanReason,
   formatSecretBlockReason,
@@ -75,6 +79,7 @@ import {
   writeWorkerConfigCommand,
 } from './cf-deploy';
 import { parseJson } from './parse-json';
+import { TAB_SITE_FOLDER, TabBuilds, type TabBuildRequest, type TabBuildResult } from './tab-build';
 import { lookedUpField, sentPastRefusals } from './resource-lookup';
 import { keptStaticSite, publishStaticSite, readStaticSite, type StaticSite } from './static-publish';
 import { failedCommandLog, runTrackedSandboxCommand, type SandboxCommand } from './tracked-command';
@@ -108,8 +113,9 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  *      deploy of this one Worker may make (`deployApiDecision`): the token never leaves this object;
  *   5. report how it went, keeping the log here, in the account's own runtime.
  *
- * A plain static site has nothing to build, so it skips the container: its files go from the repository to Cloudflare
- * (`static-publish.ts`), between the same reports.
+ * Two kinds of site skip the container, between the same reports: a plain static one has nothing to build, so its files
+ * go from the repository to Cloudflare (`static-publish.ts`); and one that Vite builds is built by a member's own open
+ * tab when there is one (`tab-build.ts`).
  *
  * Each step runs in a scheduled call of its own, so none outlasts the time one may run; between them the job's
  * step is kept here, and a job whose container was lost starts over, a few times at most. While a step runs, a
@@ -135,6 +141,8 @@ const MAX_BUSY_WAITS = 40;
 /** How often a job whose container was lost starts over before it counts as failed. */
 const MAX_RESTARTS = 2;
 const UPGRADE_WAIT_SECONDS = 60;
+/** How often a build that waits for a browser tab looks whether the tab is still there. */
+const TAB_WAIT_SECONDS = 10;
 /**
  * A step that starts this soon into a scheduled call runs in the same call; the longest step's timeout and this
  * stay within the time one call may run.
@@ -159,7 +167,7 @@ type BuilderEnv = {
   CLOUDCHEF_ACCOUNT_RUNTIME: string;
 };
 
-type Step = 'prepare' | 'install' | 'build' | 'seal' | 'migrate' | 'deploy';
+type Step = 'prepare' | 'tab' | 'install' | 'build' | 'seal' | 'migrate' | 'deploy';
 type DeployablePlan = Extract<BuildPlan, { deployable: true }>;
 type WorkerSettings = z.infer<typeof workerSettingsSchema>;
 type ReportFields = Omit<Parameters<typeof reportProjectDeployment>[2], 'orgProjectId' | 'deploymentId'>;
@@ -258,6 +266,7 @@ const planSchema = z.looseObject({
       kv: z.optional(z.boolean()),
     }),
   ),
+  inTab: z.optional(z.boolean()),
   workerName: z.string(),
   migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.optional(z.string()) })),
 });
@@ -297,6 +306,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   #lastStepEndedAt = 0;
   /** The deploy proxy's requests in the running `cf` or Wrangler command, summed up in the log when it ends. */
   #requests: RequestTally = emptyRequestTally();
+  /** The builds members' open tabs do, and what they sent: only in memory, so a fresh instance starts them over. */
+  readonly #tabs = new TabBuilds();
   /** When the scheduled call the next step runs in started, if a step just ended in it. */
   #callStartedAt: number | null = null;
 
@@ -528,6 +539,20 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return { deploymentId: retried.deploymentId };
   }
 
+  /** The build a member's open tab should do now, if any. */
+  tabBuild(tab: string): TabBuildRequest | null {
+    return this.#tabs.ask(tab);
+  }
+
+  /** Takes a tab's build, or that it failed, and carries on with the deploy; false when it is no longer wanted. */
+  async finishTabBuild(result: TabBuildResult): Promise<boolean> {
+    const taken = await this.#tabs.finish(result);
+    if (taken) {
+      await this.schedule(0, 'runNext', {});
+    }
+    return taken;
+  }
+
   /** The end of a deploy's log, as this runtime kept it; none for one another runtime ran. */
   log(deploymentId: string): string | null {
     return (
@@ -637,7 +662,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       }
       const started = Date.now();
       outcome = await this.runStep(job);
-      this.appendLog(job, `[${job.step}: ${seconds(Date.now() - started)}]\n`);
+      if (outcome === 'done' || 'next' in outcome) {
+        this.appendLog(job, `[${job.step}: ${seconds(Date.now() - started)}]\n`);
+      }
     } catch (error) {
       await this.endJob(
         job,
@@ -651,6 +678,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       this.#lastStepEndedAt = Date.now();
     }
     if (outcome === 'done') {
+      this.#tabs.forget(job.deploymentId);
       this.ctx.storage.sql.exec("UPDATE builder_jobs SET status = 'done' WHERE deployment_id = ?", job.deploymentId);
       this.ctx.storage.sql.exec(
         `DELETE FROM builder_logs WHERE deployment_id NOT IN (
@@ -673,7 +701,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return;
     }
     this.ctx.storage.sql.exec(
-      "UPDATE builder_jobs SET status = 'pending', step = ? WHERE deployment_id = ?",
+      "UPDATE builder_jobs SET status = 'pending', step = ?, waits = 0 WHERE deployment_id = ?",
       outcome.next,
       job.deploymentId,
     );
@@ -699,6 +727,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return { next: 'prepare' };
     }
     switch (job.step) {
+      case 'tab':
+        return this.awaitTab(job, plan);
       case 'install':
         if (plan.install) {
           await this.expectRecorded(this.report(job, { state: 'building', step: 'installing' }));
@@ -793,7 +823,48 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return { outcome: { next: 'migrate' } };
       }
     }
+    if (plan.inTab && this.#tabs.available()) {
+      this.#tabs.wait({
+        deploymentId: job.deploymentId,
+        commit: job.commit,
+        outputDir: plan.outputDir ?? null,
+      });
+      this.settle(job, plan, null);
+      return { outcome: { next: 'tab' } };
+    }
     return plan;
+  }
+
+  /** Waits for a member's open tab to build the site; the build machine does it when the tab doesn't. */
+  private async awaitTab(job: Job, plan: DeployablePlan): Promise<StepOutcome> {
+    const outcome = this.#tabs.outcome(job.deploymentId);
+    if (outcome === 'waiting') {
+      await this.expectRecorded(this.report(job, { state: 'building', step: 'building' }));
+      return { waitSeconds: TAB_WAIT_SECONDS };
+    }
+    this.appendLog(job, `\n${outcome.log.trim()}\n`);
+    const read = this.#tabs.reader(job.deploymentId);
+    const site =
+      outcome.files &&
+      read &&
+      (await readStaticSite({
+        files: outcome.files.map((path) => ({ path, mode: '100644', oid: path })),
+        outputDir: TAB_SITE_FOLDER,
+        spa: plan.spa ?? false,
+        read,
+      }));
+    if (!site || 'refusal' in site) {
+      this.#tabs.giveUp(job.deploymentId);
+      this.appendLog(job, '[not built in a browser tab: using a build machine]\n');
+      return { next: 'prepare' };
+    }
+    this.appendLog(job, '[built in a browser tab]\n');
+    this.settle(
+      job,
+      { ...plan, workerName: defaultWorkerName(job), migrations: [] },
+      JSON.stringify({ ...site, fromTab: true }),
+    );
+    return { next: 'migrate' };
   }
 
   /**
@@ -883,8 +954,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     this.settle(job, { ...plan, workerName: defaultWorker, migrations: [] }, PUBLISH_WORKER_CONFIG);
   }
 
-  /** Keeps what the deploy steps publish, once the project's part is over. */
-  private settle(job: Job, plan: DeployablePlan, deployConfig: string): void {
+  /** Keeps the plan, and what the deploy steps publish once the project's part is over. */
+  private settle(job: Job, plan: DeployablePlan, deployConfig: string | null): void {
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
       JSON.stringify(plan),
@@ -1014,27 +1085,29 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return 'done';
   }
 
-  /** Publishes a static site from the repository, with no container, unless a newer commit took its place meanwhile. */
+  /** Publishes a static site with no container, unless a newer commit took its place meanwhile. */
   private async publishStatic(job: Job, site: StaticSite, workerName: string, alias: string): Promise<void> {
-    const fresh = await new ProjectRepositories(this.env.ARTIFACTS)
-      .withCommit(job.repo, job.commit, ({ read }) =>
-        publishStaticSite({
-          site,
-          workerName,
-          kind: job.kind,
-          alias,
-          read,
-          send: (path, init) => this.cloudflare(job, path, init),
-          beforeLive: () => this.expectRecorded(this.report(job, { state: 'deploying', workerName })),
-        }),
-      )
-      .catch((error: Error) => {
-        if (error instanceof StepAbandoned) {
-          throw error;
-        }
-        this.appendLog(job, `\n${error.message}\n`);
-        throw new StepFailure('deploy', failureSentence('deploy'));
+    const publish = (read: BlobReader) =>
+      publishStaticSite({
+        site,
+        workerName,
+        kind: job.kind,
+        alias,
+        read,
+        send: (path, init) => this.cloudflare(job, path, init),
+        beforeLive: () => this.expectRecorded(this.report(job, { state: 'deploying', workerName })),
       });
+    const fromTab = site.fromTab ? this.#tabs.reader(job.deploymentId) : null;
+    const published = fromTab
+      ? publish(fromTab)
+      : new ProjectRepositories(this.env.ARTIFACTS).withCommit(job.repo, job.commit, ({ read }) => publish(read));
+    const fresh = await published.catch((error: Error) => {
+      if (error instanceof StepAbandoned) {
+        throw error;
+      }
+      this.appendLog(job, `\n${error.message}\n`);
+      throw new StepFailure('deploy', failureSentence('deploy'));
+    });
     this.appendLog(job, `\n[published ${site.files.length} files, ${fresh} of them new]\n`);
   }
 
@@ -1229,8 +1302,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
 
   /** Whether what the job's earlier steps made is still there: in this object, or in the container they ran in. */
   private async stillHasJob(job: Job): Promise<boolean> {
-    if (keptStaticSite(job.deployConfig)) {
+    if (job.step === 'tab') {
       return true;
+    }
+    const site = keptStaticSite(job.deployConfig);
+    if (site) {
+      return !site.fromTab || this.#tabs.reader(job.deploymentId) !== null;
     }
     try {
       await this.command(`test -f ${jobMarker(job)}`, SHORT_TIMEOUT_MS);

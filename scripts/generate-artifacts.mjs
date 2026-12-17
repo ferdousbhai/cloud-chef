@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-await run(process.execPath, ['scripts/build-account-runtime.mjs']);
+await Promise.all([
+  run(process.execPath, ['scripts/build-account-runtime.mjs']),
+  run(process.execPath, ['scripts/build-tab-build.mjs']),
+]);
 
 function run(command, args) {
   return new Promise((resolveRun, reject) => {

@@ -19,6 +19,25 @@ CloudChef's own hosts (`git.internal`, `cloudflare-api.internal`) intercepted.
 Plain HTML sites use no container (2026-12-17): there is nothing to install or build, so the runtime Worker uploads
 their files itself with the requests `cf deploy --prebuilt` sends for an assets-only Worker.
 
+## Building in the member's browser tab
+
+Owner, 2026-12-17: build web apps in the browser where possible, with no container on our side; the container stays for
+the rest. A site that Vite alone builds is built in the open project page of someone who may publish it
+(`buildsInTab` in `project-build-plan.ts` says which). Choices that are easy to undo by mistake:
+
+- **The project's code is untrusted in the member's own browser.** It runs in an `<iframe sandbox="allow-scripts">`
+  whose own policy lets it load nothing but blobs, so it has no cookies, no stored data, and no network. The page
+  fetches packages for it, through a worker that can reach only the npm registry. `Document-Isolation-Policy` gives
+  that frame the shared memory the WebAssembly tools need without isolating the whole site; only Chromium has it.
+- **The tab is never waited for on trust.** A build waits only while the tab keeps asking, two minutes at most, and after
+  a tab failed, the project's next builds skip tabs for an hour.
+- **The output is compared, not assumed.** On 2026-12-17 Vue, Svelte, and React with Tailwind came out byte for byte as
+  from Vite on Linux with the same Rolldown. The tab always uses the Rolldown version in our `package.json`, whatever the
+  project's lockfile says.
+- **Type checks are left out** (`tsc -b && vite build`), and the publish log says so.
+- **Server apps still use the container**: TanStack Start built in a tab in a prototype, but packaging its Worker there
+  is not done.
+
 ## Reading a whole commit in one request
 
 Each read through the Artifacts binding is a round trip of up to half a second, and a Worker has six requests waiting at

@@ -1,6 +1,14 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Builds in a browser tab (tab-build/): the frame has an origin of its own and no network, the fetcher only npm's.
+/tab-build/frame
+  Document-Isolation-Policy: isolate-and-credentialless
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self' blob: 'unsafe-eval' 'wasm-unsafe-eval'; worker-src blob:; connect-src blob:; frame-ancestors 'self'
+
+/tab-build/fetcher.js
+  Content-Security-Policy: default-src 'none'; connect-src https://registry.npmjs.org
+
 /ghostbuild-logo.svg
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 

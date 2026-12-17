@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-08-09",
+  "reviewedAt": "2026-12-17",
   "allowedLicenseExpressions": [
     "(AFL-2.1 OR BSD-3-Clause)",
     "(Apache-2.0 AND BSD-3-Clause)",
@@ -33,9 +33,12 @@
   "missingLicenseMetadataOverrides": {},
   "metadataOnlyPackageAllowlist": [
     "@jsonjoy.com/json-pointer",
+    "@napi-rs/wasm-runtime",
+    "@tailwindcss/oxide-wasm32-wasi",
     "clean-git-ref",
     "diff3",
     "glob-to-regex.js",
+    "lightningcss-wasm",
     "minimisted",
     "react-remove-scroll-bar"
   ]

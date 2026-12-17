@@ -67,6 +67,8 @@ export type BuildPlan =
       spa?: boolean;
       /** Abstract provider-agnostic add-ons declared in `ghostbuild.json`. */
       addons?: ManagedAddons;
+      /** Whether a member's open tab can build it (`tab-build/`), with no build machine. */
+      inTab?: boolean;
       /** Empty until sealed; populated with the deterministic Worker/service name at seal/deploy time. */
       workerName: string;
       /**
@@ -225,7 +227,58 @@ export async function readBuildPlan(
       }
     }),
   );
-  return buildPlan(contents);
+  const plan = buildPlan(contents);
+  const manifest = parsePackageManifest(contents['package.json']).manifest;
+  if (plan.deployable && manifest && buildsInTab(plan, manifest, files)) {
+    plan.inTab = true;
+  }
+  return plan;
+}
+
+/** Lockfiles a tab's installer doesn't read, and settings that change what an install does. */
+const NOT_IN_TAB = /^(yarn\.lock|bun\.lockb?|npm-shrinkwrap\.json|\.npmrc|\.yarnrc\.yml|\.pnpmfile\.c?js)$/;
+const LOCKFILES_IN_TAB = /^(pnpm-lock\.yaml|package-lock\.json)$/;
+
+/** Frameworks whose Vite build makes a server too. */
+const SERVER_FRAMEWORKS: ReadonlySet<string> = new Set([
+  '@cloudflare/vite-plugin',
+  '@react-router/dev',
+  '@solidjs/start',
+  '@sveltejs/kit',
+  '@tanstack/react-start',
+  'nitro',
+  'vinext',
+]);
+
+/**
+ * Whether the build is Vite's alone, with every package from the npm registry: what a tab can do. Type checks before
+ * it (`tsc -b && vite build`, as Vite's own templates have it) are left out there.
+ */
+function buildsInTab(
+  plan: Extract<BuildPlan, { deployable: true }>,
+  manifest: z.infer<typeof packageSchema>,
+  files: readonly { path: string }[],
+): boolean {
+  const scripts = manifest.scripts ?? {};
+  const commands = (scripts.build ?? '').split('&&').map((command) => command.trim());
+  const versions = Object.values({ ...manifest.dependencies, ...manifest.devDependencies });
+  const locked = files.some((file) => LOCKFILES_IN_TAB.test(file.path));
+  return (
+    plan.mode === 'static-build' &&
+    plan.build === `${plan.packageManager} run build` &&
+    !hasAnyDependency(manifest, SERVER_FRAMEWORKS) &&
+    commands.includes('vite build') &&
+    commands.every((command) => command === 'vite build' || /^tsc( -b| --build| --noEmit)*$/.test(command)) &&
+    !['prebuild', 'postbuild', 'preinstall', 'install', 'postinstall'].some((name) => scripts[name]) &&
+    /^[\^~]?8\./.test(manifest.devDependencies?.vite ?? manifest.dependencies?.vite ?? '') &&
+    versions.every((version) => version.startsWith('npm:') || !/[:/]/.test(version)) &&
+    !('workspaces' in manifest) &&
+    // A lockfile has already settled what these change.
+    (locked ||
+      (!['overrides', 'resolutions', 'pnpm'].some((field) => field in manifest) &&
+        !files.some((file) => file.path === 'pnpm-workspace.yaml'))) &&
+    !files.some((file) => NOT_IN_TAB.test(file.path))
+  );
 }
 
 function hasAnyDependency(manifest: z.infer<typeof packageSchema>, packages: ReadonlySet<string>): boolean {

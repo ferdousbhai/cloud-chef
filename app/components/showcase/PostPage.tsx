@@ -40,10 +40,14 @@ const LazyProjectDeploysTab = lazy(() =>
 const LazyProjectSettingsTab = lazy(() =>
   import('./ProjectSettingsTab.client').then((module) => ({ default: module.ProjectSettingsTab })),
 );
+const LazyTabBuilds = lazy(() =>
+  import('~/components/projects/TabBuilds.client').then((module) => ({ default: module.TabBuilds })),
+);
 const getCloneDialog = createClientOnlyFn(() => LazyCloneDialog);
 const getProjectCodeTab = createClientOnlyFn(() => LazyProjectCodeTab);
 const getProjectDeploysTab = createClientOnlyFn(() => LazyProjectDeploysTab);
 const getProjectSettingsTab = createClientOnlyFn(() => LazyProjectSettingsTab);
+const getTabBuilds = createClientOnlyFn(() => LazyTabBuilds);
 
 type ProjectTab = 'preview' | 'code' | 'shipping' | 'comments' | 'settings';
 
@@ -113,6 +117,8 @@ function ProjectPageContent({
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showCopies, setShowCopies] = useState(false);
   const [reporting, setReporting] = useState(false);
+  /** Counts the publishes this page saw, to show each in the preview. */
+  const [publishes, setPublishes] = useState(0);
   const [sharedLink, setSharedLink] = useState(false);
   const [copiedRemixPrompt, setCopiedRemixPrompt] = useState(false);
   const [showRemixBanner, setShowRemixBanner] = useState(
@@ -199,6 +205,14 @@ function ProjectPageContent({
     }
   };
 
+  const showPublished = async () => {
+    const answer = await loadProjectAtAddress(owner, project.slug);
+    if (answer) {
+      setProject(answer.project);
+      setPublishes((count) => count + 1);
+    }
+  };
+
   const sharePage = async () => {
     const shareUrl = `${window.location.origin}${project.path}`;
     try {
@@ -216,6 +230,7 @@ function ProjectPageContent({
   const ProjectCodeTab = effectiveTab === 'code' ? getProjectCodeTab() : undefined;
   const ProjectDeploysTab = effectiveTab === 'shipping' ? getProjectDeploysTab() : undefined;
   const ProjectSettingsTab = effectiveTab === 'settings' && canManage ? getProjectSettingsTab() : undefined;
+  const TabBuilds = canEdit ? getTabBuilds() : undefined;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 sm:px-6 sm:pt-6">
@@ -313,6 +328,13 @@ function ProjectPageContent({
         ) : null}
       </header>
 
+      {TabBuilds ? (
+        <Suspense fallback={null}>
+          {/* oxlint-disable-next-line react/static-components */}
+          <TabBuilds projectId={project.id} onPublished={() => void showPublished()} />
+        </Suspense>
+      ) : null}
+
       {showRemixBanner ? (
         <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-content-success/30 bg-background-success px-4 py-3 text-xs">
           <div className="grid gap-0.5">
@@ -377,6 +399,7 @@ function ProjectPageContent({
 
       {effectiveTab === 'preview' && project.siteUrl ? (
         <InteractiveLivePreview
+          key={publishes}
           name={project.name}
           seed={fullName}
           siteUrl={project.siteUrl}

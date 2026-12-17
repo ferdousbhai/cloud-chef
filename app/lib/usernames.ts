@@ -49,6 +49,7 @@ const RESERVED = new Set([
   'showcase',
   'sign-in',
   'support',
+  'tab-build',
   'teams',
   'terms',
   'wordpress',

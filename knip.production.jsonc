@@ -4,7 +4,15 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["app/router.tsx", "app/server.ts", "cloudflare.config.ts", "scripts/build-account-runtime.mjs"],
+      "entry": [
+        "app/router.tsx",
+        "app/server.ts",
+        "cloudflare.config.ts",
+        "scripts/build-account-runtime.mjs",
+        "scripts/build-tab-build.mjs",
+        "tab-build/{kernel,tailwind,tailwind-thread}.js",
+        "tab-build/{fetcher,frame}.ts",
+      ],
       "project": [
         "**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,css}!",
         "!**/*.test.{ts,tsx}",
@@ -19,5 +27,7 @@
       "project": ["src/**/*.ts!", "!src/**/*.test.ts"],
     },
   },
+  // Read by its path: scripts/build-tab-build.mjs bundles its browser versions of Node's builtins.
+  "ignoreDependencies": ["@jspm/core"],
   "ignoreBinaries": ["shellcheck"],
 }

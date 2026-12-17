@@ -16,6 +16,7 @@ import {
   deployWorkerName,
   hasCloudflareConfig,
   hasDeployableProjectFiles,
+  readBuildPlan,
   unpublishedPreviewRefusal,
 } from './project-build-plan';
 
@@ -410,6 +411,57 @@ describe('what a collaborator’s publish would add to a project', () => {
     expect(collaboratorRefusal(['the R2 bucket payroll', 'Workers AI'])).toBe(
       'This version adds the R2 bucket payroll, Workers AI to the project. Someone added to a project works with what it already has: its creator, or an admin of its space, publishes a version that adds something.',
     );
+  });
+});
+
+describe('which builds a browser tab can do', () => {
+  const VITE_APP = {
+    scripts: { build: 'tsc -b && vite build' },
+    dependencies: { react: '^19.0.0' },
+    devDependencies: { vite: '^8.4.0' },
+  };
+
+  type Manifest = Partial<Record<'scripts' | 'dependencies' | 'devDependencies', Record<string, string>>> & {
+    workspaces?: string[];
+  };
+
+  async function inTab(manifest: Manifest, others: string[] = ['index.html', 'pnpm-lock.yaml']): Promise<boolean> {
+    const files = ['package.json', ...others].map((path) => ({ path, oid: path }));
+    const plan = await readBuildPlan(files, async (oid) =>
+      new TextEncoder().encode(oid === 'package.json' ? JSON.stringify(manifest) : '{}'),
+    );
+    return plan.deployable && plan.inTab === true;
+  }
+
+  it('takes a site that Vite alone builds, with any lockfile the tab reads or none', async () => {
+    expect(await inTab(VITE_APP)).toBe(true);
+    expect(await inTab(VITE_APP, ['index.html', 'package-lock.json'])).toBe(true);
+    expect(await inTab(VITE_APP, ['index.html'])).toBe(true);
+    expect(await inTab(VITE_APP, ['index.html', 'ghostbuild.json'])).toBe(true);
+  });
+
+  it('leaves everything else to a build machine', async () => {
+    const withVite = (version: string) => ({ ...VITE_APP, devDependencies: { vite: version } });
+    const building = (build: string) => ({ ...VITE_APP, scripts: { build } });
+    const depending = (name: string, version: string) => ({ ...VITE_APP, dependencies: { [name]: version } });
+    for (const manifest of [
+      withVite('^7.0.0'),
+      building('vite build && node scripts/pages.js'),
+      building('astro build'),
+      { ...VITE_APP, scripts: { ...VITE_APP.scripts, postinstall: 'node setup.js' } },
+      depending('ui', 'github:someone/ui'),
+      depending('ui', 'workspace:*'),
+      depending('@cloudflare/vite-plugin', '^2.0.0'),
+      depending('@tanstack/react-start', '^2.0.0'),
+      { ...VITE_APP, workspaces: ['packages/*'] },
+    ]) {
+      expect(await inTab(manifest), JSON.stringify(manifest)).toBe(false);
+    }
+    expect(await inTab(VITE_APP, ['index.html', 'yarn.lock'])).toBe(false);
+    expect(await inTab(VITE_APP, ['index.html', 'pnpm-lock.yaml', '.npmrc'])).toBe(false);
+    expect(await inTab(VITE_APP, ['index.html', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])).toBe(true);
+    expect(await inTab(VITE_APP, ['index.html', 'pnpm-workspace.yaml'])).toBe(false);
+    expect(await inTab(VITE_APP, ['index.html', 'cloudflare.config.ts'])).toBe(false);
   });
 });
 

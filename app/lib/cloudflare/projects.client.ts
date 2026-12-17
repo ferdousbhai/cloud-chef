@@ -259,6 +259,46 @@ export async function loadProjectDeployments(
   );
 }
 
+const tabBuildSchema = z.object({
+  build: z.nullable(z.object({ deploymentId: z.string(), commit: z.string(), outputDir: z.nullable(z.string()) })),
+});
+export type TabBuild = NonNullable<z.infer<typeof tabBuildSchema>['build']>;
+
+/** Asks whether the project has a build for this tab to do, which also says the tab is there. */
+export async function askForTabBuild(projectId: string, tab: string): Promise<TabBuild | null> {
+  const path = `${projectApi(projectId, 'tab-build')}?${new URLSearchParams({ tab })}`;
+  return (await postJson(path, {}, tabBuildSchema)).build;
+}
+
+/** Sends what this tab made of a build: the site as a ZIP, or only the log of why there is none. */
+export async function sendTabBuild(
+  projectId: string,
+  tab: string,
+  deployment: string,
+  { log, site }: { log: string; site: ArrayBuffer | null },
+): Promise<void> {
+  const body = new FormData();
+  body.set('log', log);
+  if (site) {
+    body.set('site', new Blob([site], { type: 'application/zip' }));
+  }
+  const path = `${projectApi(projectId, 'tab-build')}?${new URLSearchParams({ tab, deployment })}`;
+  const response = await fetch(path, { method: 'POST', credentials: 'same-origin', body });
+  if (!response.ok) {
+    throw new RequestError('The built site could not be sent.', response.status);
+  }
+}
+
+/** A project's files at one commit, as a ZIP. */
+export async function loadProjectArchive(projectId: string, ref: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const path = `${projectApi(projectId, 'archive')}?${new URLSearchParams({ ref })}`;
+  const response = await fetch(path, { credentials: 'same-origin', signal });
+  if (!response.ok) {
+    throw new RequestError('The project could not be downloaded.', response.status);
+  }
+  return response.arrayBuffer();
+}
+
 /** Lists Worker secret names (never values) from the owner's Cloudflare account. */
 export async function loadProjectSecrets(projectId: string, signal?: AbortSignal): Promise<ProjectSecretsResponse> {
   return getJson(

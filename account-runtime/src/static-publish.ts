@@ -7,16 +7,18 @@ import { DEFAULT_COMPATIBILITY_DATE, isPublishedPath, missingOutputReason } from
 import { parseJson } from './parse-json';
 
 /**
- * Publishing a plain static site (`static-raw`) straight from the repository: there is nothing to install or build, so
- * no container starts. The files go to Cloudflare as `cf deploy --prebuilt` sends an assets-only Worker: a manifest,
+ * Publishing a static site with no container: a plain one (`static-raw`) straight from the repository, since it has
+ * nothing to install or build, and one a member's open tab built (`tab-build/`), from what that sent. The files go to Cloudflare as `cf deploy --prebuilt` sends an assets-only Worker: a manifest,
  * the files Cloudflare doesn't have yet, then the Worker itself. What this doesn't cover goes through the container
  * as before: links, a `.assetsignore`, and sites larger than one Durable Object should hold.
  */
 
-const MAX_FILES = 2_000;
-const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
-/** Cloudflare's own limit for one file. */
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
+/** What one Durable Object publishes itself; `maxFileBytes` is Cloudflare's own limit for one file. */
+export const STATIC_SITE_LIMITS = {
+  maxFiles: 2_000,
+  maxFileBytes: 25 * 1024 * 1024,
+  maxTotalBytes: 32 * 1024 * 1024,
+};
 const ATTEMPTS = 3;
 
 /** Served without a content type, so the browser decides, as `cf` uploads a file whose type it doesn't know. */
@@ -82,6 +84,8 @@ const staticSiteSchema = z.object({
   /** The site's own `_headers` and `_redirects`, which Cloudflare takes as settings rather than files. */
   headers: z.optional(z.string()),
   redirects: z.optional(z.string()),
+  /** Built by a member's open tab: the files are the ones it sent, which the builder holds only in memory. */
+  fromTab: z.optional(z.boolean()),
 });
 
 /** A static site as the deploy step publishes it, kept with the job between its steps. */
@@ -121,7 +125,7 @@ export async function readStaticSite(args: {
   }
   const published = inFolder.filter((file) => isPublishedPath(file.path, folder === ''));
   if (
-    published.length > MAX_FILES ||
+    published.length > STATIC_SITE_LIMITS.maxFiles ||
     published.some((file) => file.mode === '120000' || file.path === '.assetsignore')
   ) {
     return null;
@@ -131,7 +135,7 @@ export async function readStaticSite(args: {
   let total = 0;
   let tooLarge: string | null = null;
   await forEachConcurrently(published, async (file, index) => {
-    if (total > MAX_TOTAL_BYTES) {
+    if (total > STATIC_SITE_LIMITS.maxTotalBytes) {
       return;
     }
     const bytes = await args.read(file.oid);
@@ -141,7 +145,7 @@ export async function readStaticSite(args: {
     } else if (file.path === '_redirects') {
       site.redirects = new TextDecoder().decode(bytes);
     } else {
-      tooLarge ??= bytes.length > MAX_FILE_BYTES ? file.path : null;
+      tooLarge ??= bytes.length > STATIC_SITE_LIMITS.maxFileBytes ? file.path : null;
       const type = contentType(file.path);
       // Cloudflare keeps a file's type with its hash, so the same bytes served as another type hash differently.
       const hash = (await sha256Hex(`${await sha256Hex(bytes)} ${type}`)).slice(0, 32);
@@ -151,7 +155,7 @@ export async function readStaticSite(args: {
   if (tooLarge !== null) {
     return { refusal: `${tooLarge} is larger than 25 MB, the most one published file can be.` };
   }
-  if (total > MAX_TOTAL_BYTES) {
+  if (total > STATIC_SITE_LIMITS.maxTotalBytes) {
     return null;
   }
   site.files = files.filter((file) => file !== undefined);

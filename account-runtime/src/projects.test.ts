@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeArtifacts } from '../../app/test/fake-artifacts';
 import { ACCOUNT_RUNTIME_MAX_FILES, ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from './protocol';
-import { accountProjectCommitAction, accountProjectSafetyScanAction, type AccountProjectsEnv } from './projects';
+import {
+  accountProjectCommitAction,
+  accountProjectSafetyScanAction,
+  accountProjectTabBuildAction,
+  type AccountProjectsEnv,
+} from './projects';
+import type { TabBuildResult } from './tab-build';
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -22,7 +28,10 @@ function fakeEnv(artifacts: Artifacts): AccountProjectsEnv {
   });
 }
 
-function stubFetchWith(artifactsFetch: (input: string, init?: RequestInit) => Promise<Response>) {
+function stubFetchWith(
+  artifactsFetch: (input: string, init?: RequestInit) => Promise<Response>,
+  role: 'edit' | 'view' = 'edit',
+) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -36,7 +45,7 @@ function stubFetchWith(artifactsFetch: (input: string, init?: RequestInit) => Pr
           name: 'Large Repo',
           repo: 't-large',
           defaultBranch: 'main',
-          role: 'edit',
+          role,
           member: { name: 'Ada', email: 'ada@example.com' },
         });
       }
@@ -135,5 +144,45 @@ describe('account-runtime projects limits', { timeout: 30_000 }, () => {
       skippedFiles: 1,
       findings: [],
     });
+  });
+});
+
+describe('a build done in a member’s tab', () => {
+  const TAB_ID = '22222222-2222-4222-8222-222222222222';
+  const DEPLOYMENT_ID = '33333333-3333-4333-8333-333333333333';
+
+  function deliver(finishTabBuild: (result: TabBuildResult) => Promise<boolean>): Promise<Response> {
+    const form = new FormData();
+    form.set('log', 'built');
+    form.set('site', new Blob(['zip']));
+    const url = new URL('https://runtime.test/v1/projects/tab-build');
+    url.search = new URLSearchParams({ project: PROJECT_ID, tab: TAB_ID, deployment: DEPLOYMENT_ID }).toString();
+    const builder = { finishTabBuild };
+    // The action only looks a builder up by the project's id and hands it the result.
+    const builders = Object.assign(Object.create(null), { idFromName: String, get: () => builder });
+    return accountProjectTabBuildAction({
+      request: new Request(url, { method: 'POST', body: form }),
+      url,
+      env: { ...fakeEnv(fakeArtifacts()), PROJECT_BUILDER: builders },
+      userId: 'user-1',
+    });
+  }
+
+  it('takes the site and the log from someone who may change the project', async () => {
+    stubFetchWith(async () => new Response(null, { status: 404 }));
+    const finish = vi.fn(async () => true);
+    expect(await (await deliver(finish)).json()).toEqual({ accepted: true });
+    expect(finish).toHaveBeenCalledWith({
+      deploymentId: DEPLOYMENT_ID,
+      log: 'built',
+      site: new TextEncoder().encode('zip'),
+    });
+  });
+
+  it('refuses it from someone who may only look', async () => {
+    stubFetchWith(async () => new Response(null, { status: 404 }), 'view');
+    const finish = vi.fn(async () => true);
+    expect((await deliver(finish)).status).toBe(403);
+    expect(finish).not.toHaveBeenCalled();
   });
 });

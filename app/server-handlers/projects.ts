@@ -207,6 +207,7 @@ export const PROJECT_ARCHIVE_ROUTE = '/api/projects/:projectId/archive';
 export const PROJECT_DEPLOYMENTS_ROUTE = '/api/projects/:projectId/deployments';
 export const PROJECT_DEPLOY_LOG_ROUTE = '/api/projects/:projectId/deploy-log';
 export const PROJECT_DEPLOY_RETRY_ROUTE = '/api/projects/:projectId/deploy-retry';
+export const PROJECT_TAB_BUILD_ROUTE = '/api/projects/:projectId/tab-build';
 export const PROJECT_RESTORE_ROUTE = '/api/projects/:projectId/restore';
 
 /**
@@ -547,6 +548,37 @@ export function projectDeployRetryAction({ request, env }: { request: Request; e
       },
       body: JSON.stringify(retryBody),
     });
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
+    });
+  });
+}
+
+/**
+ * `POST /api/projects/<id>/tab-build?tab=<id>[&deployment=<id>]`: an open tab of someone who may publish the project
+ * asks for a build to do, or sends what it made of one (account-runtime/src/tab-build.ts).
+ */
+export function projectTabBuildAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
+  return signedIn(request, env, async ({ session }) => {
+    const url = new URL(request.url);
+    const project = await findAccessibleProject(env.DB, projectIdOfPath(url.pathname) ?? '', session.user.id);
+    if (project?.role !== 'edit') {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
+    if ('refusal' in runtime) {
+      return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
+    }
+    const target = new URL('/v1/projects/tab-build', runtime.endpoint);
+    target.search = url.search;
+    target.searchParams.set('project', project.id);
+    const headers = new Headers({ authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) });
+    const contentType = request.headers.get('content-type');
+    if (contentType) {
+      headers.set('content-type', contentType);
+    }
+    const answer = await fetch(target, { method: 'POST', headers, body: request.body });
     return new Response(answer.body, {
       status: answer.status,
       headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
