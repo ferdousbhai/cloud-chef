@@ -26,7 +26,7 @@ const CF_ROOT = '/opt/cloudchef/cf';
 const ESBUILD_ROOT = '/opt/cloudchef/esbuild';
 export const CF = `${CF_ROOT}/node_modules/.bin/cf`;
 const ESBUILD = `${ESBUILD_ROOT}/node_modules/.bin/esbuild`;
-const DEFAULT_COMPATIBILITY_DATE = '2026-07-21';
+export const DEFAULT_COMPATIBILITY_DATE = '2026-07-21';
 /** Where the built Worker is published from: nothing else of the project is here. */
 export const PUBLISH_DIR = '/opt/cloudchef/publish';
 const PUBLISHED = cfBuildOutput('v1');
@@ -249,6 +249,41 @@ export function namedWorkerConfig(text: string, workerName: string): BuiltWorker
   return config;
 }
 
+/** Never published, wherever they are in a site: history and local secrets. `.*` stands for any ending. */
+const NEVER_PUBLISHED = ['.git', '.env', '.env.*', '.dev.vars', '.dev.vars.*'] as const;
+/** Not part of a site served from the project's own root, beside `NEVER_PUBLISHED`. */
+const NOT_SITE_FILES = [
+  'node_modules',
+  '.cloudflare',
+  'ghostbuild.json',
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+] as const;
+
+function tarExcludes(patterns: readonly string[]): string {
+  return patterns.map((pattern) => `--exclude=${shellQuote(pattern)}`).join(' ');
+}
+
+/** Whether a site's file is published, by its path in the site: the same rule `tarExcludes` gives the container. */
+export function isPublishedPath(path: string, fromProjectRoot: boolean): boolean {
+  const excluded: readonly string[] = fromProjectRoot ? [...NEVER_PUBLISHED, ...NOT_SITE_FILES] : NEVER_PUBLISHED;
+  return !path
+    .split('/')
+    .some((part) =>
+      excluded.some((pattern) => (pattern.endsWith('.*') ? part.startsWith(pattern.slice(0, -1)) : part === pattern)),
+    );
+}
+
+/** Why a site can't be published: the folder it is served from isn't there. */
+export function missingOutputReason(outputDir: string | null | undefined): string {
+  return outputDir
+    ? `Build output folder "${outputDir}" was not found. Check "output" in ghostbuild.json.`
+    : 'No built web output folder (dist, build, out, public, or _site) was found. Add ghostbuild.json with "output" set to your build folder.';
+}
+
 const AUTO_STATIC_DIRS = ['dist', 'build', 'out', 'public', '.output/public', '_site'] as const;
 
 type BuildOutputMarker = {
@@ -325,9 +360,9 @@ export function sealStaticAssetsCommand(args: {
     `rm -rf ${PUBLISH_DIR}`,
     `mkdir -p ${shellQuote(assetsTarget)}`,
     'if [ "$candidate" = "." ]; then',
-    `  tar -C ${shellQuote(WORK_DIR)} --exclude=.git --exclude=node_modules --exclude=.cloudflare --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' --exclude=ghostbuild.json --exclude=package-lock.json --exclude=pnpm-lock.yaml --exclude=yarn.lock --exclude=bun.lock --exclude=bun.lockb -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
+    `  tar -C ${shellQuote(WORK_DIR)} ${tarExcludes([...NEVER_PUBLISHED, ...NOT_SITE_FILES])} -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
     'else',
-    `  tar -C "$src" --exclude=.git --exclude='.env' --exclude='.env.*' --exclude='.dev.vars' --exclude='.dev.vars.*' -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
+    `  tar -C "$src" ${tarExcludes(NEVER_PUBLISHED)} -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -`,
     'fi',
     `printf %s ${shellQuote(base64Json(marker))} | base64 -d > ${shellQuote(`${PUBLISH_DIR}/${PUBLISHED.marker}`)}`,
     `printf %s ${shellQuote(base64Json(config))} | base64 -d > ${shellQuote(PUBLISH_WORKER_CONFIG)}`,
@@ -406,7 +441,7 @@ export function sealServerAppCommand(args: {
   if (args.outputDir) {
     const srcAssets = `${WORK_DIR}/${args.outputDir}`;
     lines.push(
-      `if [ -d ${shellQuote(srcAssets)} ]; then mkdir -p ${shellQuote(assetsTarget)} && tar -C ${shellQuote(srcAssets)} --exclude=.git --exclude='.env' --exclude='.env.*' -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -; fi`,
+      `if [ -d ${shellQuote(srcAssets)} ]; then mkdir -p ${shellQuote(assetsTarget)} && tar -C ${shellQuote(srcAssets)} ${tarExcludes(NEVER_PUBLISHED)} -cf - . | tar -C ${shellQuote(assetsTarget)} -xf -; fi`,
     );
   }
   lines.push(

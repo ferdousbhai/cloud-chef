@@ -22,7 +22,7 @@ import { ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from '@cloudchef/account-runtime/prot
 const GHOSTBUILD_CONFIG_FILE = 'ghostbuild.json';
 
 /** The files at the root of a commit that decide how it builds. */
-export const BUILD_PLAN_FILES = [
+const BUILD_PLAN_FILES = [
   GHOSTBUILD_CONFIG_FILE,
   'package.json',
   'index.html',
@@ -39,7 +39,7 @@ export const BUILD_PLAN_FILES = [
   'bun.lock',
   'bun.lockb',
 ] as const;
-export type BuildPlanFile = (typeof BUILD_PLAN_FILES)[number];
+type BuildPlanFile = (typeof BUILD_PLAN_FILES)[number];
 
 type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 type BuildMode = 'cloudflare' | 'static-raw' | 'static-build' | 'server-build';
@@ -206,6 +206,26 @@ export function hasDeployableProjectFiles(files: readonly { path: string }[]): b
       file.path === 'package.json' ||
       CF_CONFIG_FILE_SET.has(file.path),
   );
+}
+
+/** How a commit builds, from its file list and the few files that decide it, which `read` reads by blob. */
+export async function readBuildPlan(
+  files: readonly { path: string; oid: string }[],
+  read: (oid: string) => Promise<Uint8Array>,
+): Promise<BuildPlan> {
+  const contents: Partial<Record<BuildPlanFile, string>> = {};
+  await Promise.all(
+    files.map(async (file) => {
+      const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
+      if (name) {
+        // Of these, only that they are there matters.
+        contents[name] = /lock|yarnrc|cloudflare\.config|index\.html/.test(name)
+          ? ''
+          : new TextDecoder().decode(await read(file.oid));
+      }
+    }),
+  );
+  return buildPlan(contents);
 }
 
 function hasAnyDependency(manifest: z.infer<typeof packageSchema>, packages: ReadonlySet<string>): boolean {

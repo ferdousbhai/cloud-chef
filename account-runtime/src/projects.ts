@@ -19,12 +19,7 @@ import {
   reportMainPushed,
   reportMainRewritten,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
-import {
-  BUILD_PLAN_FILES,
-  buildPlan,
-  hasDeployableProjectFiles,
-  type BuildPlanFile,
-} from '../../app/lib/.server/cloudflare/project-build-plan';
+import { readBuildPlan, hasDeployableProjectFiles } from '../../app/lib/.server/cloudflare/project-build-plan';
 import {
   importedProjectRepo,
   MAIN_BRANCH,
@@ -84,16 +79,7 @@ export async function isCommitDeployable(store: ProjectRepositories, repo: strin
   if (!hasDeployableProjectFiles(tree.files)) {
     return false;
   }
-  const contents: Partial<Record<BuildPlanFile, string>> = {};
-  for (const file of tree.files) {
-    const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
-    if (name) {
-      contents[name] = /lock|yarnrc|cloudflare\.config|index\.html/.test(name)
-        ? ''
-        : new TextDecoder().decode(await store.readBlob(repo, file.oid));
-    }
-  }
-  return buildPlan(contents).deployable;
+  return (await store.withBlobReader(repo, (read) => readBuildPlan(tree.files, read))).deployable;
 }
 
 /** Enqueues a build when the commit is deployable (static site, web app, `cloudchef.json`, or legacy config); code-only commits skip silently. */

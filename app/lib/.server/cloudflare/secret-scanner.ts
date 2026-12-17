@@ -1,5 +1,6 @@
 import type { SecretFinding } from '~/lib/safety';
 import { formatSecretFindingsSummary } from '~/lib/safety';
+import { forEachConcurrently } from '~/lib/for-each-concurrently';
 
 /**
  * High-confidence secret and `.env` file scanner for CloudChef repositories. Runs directly in the account runtime
@@ -10,12 +11,14 @@ import { formatSecretFindingsSummary } from '~/lib/safety';
  */
 
 /** Shared HTTP timeout for control-plane safety scan calls. */
-export const SAFETY_SCAN_TIMEOUT_MS = 15_000;
+export const SAFETY_SCAN_TIMEOUT_MS = 60_000;
 /**
  * Worker execution budget for one commit scan, leaving headroom inside `SAFETY_SCAN_TIMEOUT_MS` so an incomplete
  * scan returns an explicit fail-closed result instead of timing out silently.
  */
 const DEFAULT_SCAN_BUDGET_MS = SAFETY_SCAN_TIMEOUT_MS - 3_000;
+/** How many files are read at once: each read is a round trip of up to half a second. */
+const FILES_AT_ONCE = 24;
 /** Streaming UTF-8 decode chunk size so multi-megabyte text blobs scan with bounded peak string memory. */
 const DECODE_CHUNK_BYTES = 256 * 1024;
 
@@ -238,12 +241,11 @@ function scanBytesForSecrets(path: string, bytes: Uint8Array): SecretFinding[] {
   return findings;
 }
 
+type ScannableTree = { commit: { hash: string }; files: { path: string; mode: string; oid: string }[] };
+
 export type ScannableRepoStore = {
-  readTreeAt(
-    repo: string,
-    ref: string,
-  ): Promise<{ commit: { hash: string }; files: { path: string; mode: string; oid: string }[] }>;
-  readBlob(repo: string, oid: string): Promise<Uint8Array>;
+  readTreeAt(repo: string, ref: string): Promise<ScannableTree>;
+  withBlobReader<T>(repo: string, operation: (read: (oid: string) => Promise<Uint8Array>) => Promise<T>): Promise<T>;
 };
 
 export type SecretScanResult = {
@@ -260,19 +262,20 @@ export type SecretScanResult = {
 /**
  * Scans every eligible file in a repository commit for committed secret files and hardcoded secret values directly
  * against Artifacts blobs. Reports explicit completeness metadata so callers fail closed if a blob is unreadable or
- * the Worker execution budget expires instead of silently reporting clean.
+ * the Worker execution budget expires instead of silently reporting clean. `options.tree` is the commit's tree when the
+ * caller already read it.
  */
 export async function scanRepositoryCommit(
   store: ScannableRepoStore,
   repo: string,
   ref: string,
-  options?: { budgetMs?: number; now?: () => number },
+  options?: { budgetMs?: number; now?: () => number; tree?: ScannableTree },
 ): Promise<SecretScanResult> {
   const now = options?.now ?? (() => Date.now());
   const budgetMs = options?.budgetMs ?? DEFAULT_SCAN_BUDGET_MS;
   const deadline = now() + budgetMs;
 
-  const tree = await store.readTreeAt(repo, ref);
+  const tree = options?.tree ?? (await store.readTreeAt(repo, ref));
   const findings: SecretFinding[] = [];
   const textCandidates: { path: string; oid: string }[] = [];
 
@@ -296,25 +299,23 @@ export async function scanRepositoryCommit(
 
   let scannedFiles = 0;
   let skippedFiles = 0;
-  for (let index = 0; index < textCandidates.length; index += 1) {
-    if (now() >= deadline) {
-      skippedFiles += textCandidates.length - index;
-      break;
-    }
-    const candidate = textCandidates[index]!;
-    let bytes: Uint8Array;
-    try {
-      bytes = await store.readBlob(repo, candidate.oid);
-    } catch {
-      skippedFiles += 1;
-      continue;
-    }
-    const found = scanBytesForSecrets(candidate.path, bytes);
-    for (const item of found) {
-      findings.push(item);
-    }
-    scannedFiles += 1;
-  }
+  // Kept by file, so findings come in the tree's order whichever file is read first.
+  const found: SecretFinding[][] = textCandidates.map(() => []);
+  await store.withBlobReader(repo, (read) =>
+    forEachConcurrently(textCandidates, FILES_AT_ONCE, async (candidate, index) => {
+      if (now() >= deadline) {
+        skippedFiles += 1;
+        return;
+      }
+      try {
+        found[index] = scanBytesForSecrets(candidate.path, await read(candidate.oid));
+        scannedFiles += 1;
+      } catch {
+        skippedFiles += 1;
+      }
+    }),
+  );
+  findings.push(...found.flat());
 
   return {
     commit: tree.commit.hash,

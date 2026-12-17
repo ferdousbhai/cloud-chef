@@ -27,10 +27,9 @@ import {
   type DeploymentReportOutcome,
 } from '../../app/lib/.server/cloudflare/linked-project-client';
 import {
-  BUILD_PLAN_FILES,
-  buildPlan,
   deployWorkerName,
   isCloudChefWorkerName,
+  readBuildPlan,
   unpublishedPreviewRefusal,
   type BuildPlan,
 } from '../../app/lib/.server/cloudflare/project-build-plan';
@@ -64,6 +63,7 @@ import {
   cfMigrationsArgs,
   cfPublishArgs,
   ensureManagedCustomDomain,
+  missingOutputReason,
   namedWorkerConfig,
   PUBLISH_DIR,
   PUBLISH_WORKER_CONFIG,
@@ -75,7 +75,9 @@ import {
   sealStaticAssetsCommand,
   writeWorkerConfigCommand,
 } from './cf-deploy';
+import { parseJson } from './parse-json';
 import { lookedUpField, sentPastRefusals } from './resource-lookup';
+import { keptStaticSite, publishStaticSite, readStaticSite, type StaticSite } from './static-publish';
 import { failedCommandLog, runTrackedSandboxCommand, type SandboxCommand } from './tracked-command';
 import { shellQuote } from './shell-quote';
 import { first } from './sql-rows';
@@ -107,6 +109,9 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  *      deploy of this one Worker may make (`deployApiDecision`): the token never leaves this object;
  *   5. report how it went, keeping the log here, in the account's own runtime.
  *
+ * A plain static site has nothing to build, so it skips the container: its files go from the repository to Cloudflare
+ * (`static-publish.ts`), between the same reports.
+ *
  * Each step runs in a scheduled call of its own, so none outlasts the time one may run; between them the job's
  * step is kept here, and a job whose container was lost starts over, a few times at most. While a step runs, a
  * heartbeat renews the deploy's lease and stops the work as soon as a newer commit supersedes it; and the runtime
@@ -123,6 +128,8 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 const DEPLOY_TIMEOUT_MS = 10 * 60_000;
 const SHORT_TIMEOUT_MS = 2 * 60_000;
 const HEARTBEAT_MS = 45_000;
+/** How long the pre-publish secret scan may take: nobody waits on this one as they do on a page's check. */
+const SCAN_BUDGET_MS = 5 * 60_000;
 /** How long a deploy waits for another of the project to finish, in rounds of `BUSY_WAIT_SECONDS`. */
 const BUSY_WAIT_SECONDS = 20;
 const MAX_BUSY_WAITS = 40;
@@ -174,6 +181,7 @@ type Job = {
   plan: DeployablePlan | null;
   workerName: string | null;
   nameTaken: boolean;
+  /** What the deploy step publishes: the sealed settings' path in the container, or a static site (`keptStaticSite`). */
   deployConfig: string | null;
   /** How many of the plan's D1 databases have had their migrations applied. */
   migrated: number;
@@ -606,7 +614,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!(await this.mayStart())) {
       // The container is kept from going idle meanwhile, so the job carries on where it was.
       if (row.status === 'pending' && row.step !== 'prepare') {
-        await this.containerHasJob(toJob(row));
+        await this.stillHasJob(toJob(row));
       }
       await this.schedule(UPGRADE_WAIT_SECONDS, 'runNext', {});
       return;
@@ -683,7 +691,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return this.prepare(job);
     }
     const plan = job.plan;
-    if (!plan || !(await this.containerHasJob(job))) {
+    if (!plan || !(await this.stillHasJob(job))) {
       // The container went away between steps: start over from a fresh one.
       this.ctx.storage.sql.exec(
         'UPDATE builder_jobs SET restarts = restarts + 1 WHERE deployment_id = ?',
@@ -718,9 +726,15 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
   }
 
-  /** How the commit builds, read in the Worker; then safety scan + fresh container with the commit fetched into it. */
+  /**
+   * How the commit builds and the safety scan, read in the Worker; then, unless it is a static site this publishes
+   * itself, a fresh container with the commit fetched into it.
+   */
   private async prepare(job: Job): Promise<StepOutcome> {
-    const plan = await this.plan(job);
+    const readFrom = Date.now();
+    const repositories = new ProjectRepositories(this.env.ARTIFACTS);
+    const tree = await repositories.readTreeAt(job.repo, job.commit);
+    const plan = await repositories.withBlobReader(job.repo, (read) => readBuildPlan(tree.files, read));
     if (!plan.deployable) {
       await this.report(job, { state: 'not_deployable', reason: plan.reason });
       return 'done';
@@ -730,7 +744,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     let scan: SecretScanResult | null = null;
     try {
-      scan = await scanRepositoryCommit(new ProjectRepositories(this.env.ARTIFACTS), job.repo, job.commit);
+      scan = await scanRepositoryCommit(repositories, job.repo, job.commit, { budgetMs: SCAN_BUDGET_MS, tree });
     } catch {
       scan = null;
     }
@@ -756,6 +770,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       }
       this.appendLog(job, `[safety warning] ${reason}\n`);
     }
+    this.appendLog(job, `[code read and checked, ${tree.files.length} files: ${seconds(Date.now() - readFrom)}]\n`);
     await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
     this.ctx.storage.sql.exec(
       `UPDATE builder_jobs SET plan = ?, worker_name = NULL, name_taken = 0, deploy_config = NULL, migrated = 0
@@ -763,6 +778,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       JSON.stringify(plan),
       job.deploymentId,
     );
+    if (plan.mode === 'static-raw') {
+      const site = await repositories.withBlobReader(job.repo, (read) =>
+        readStaticSite({ files: tree.files, outputDir: plan.outputDir ?? '.', spa: plan.spa ?? false, read }),
+      );
+      if (site && 'refusal' in site) {
+        throw new StepFailure('config', site.refusal);
+      }
+      if (site) {
+        this.settle(job, { ...plan, workerName: defaultWorkerName(job), migrations: [] }, JSON.stringify(site));
+        return { next: 'migrate' };
+      }
+    }
     await this.whileReporting(job, 'building', async () => {
       const started = Date.now();
       await this.prepareContainer();
@@ -780,7 +807,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
    */
   private async seal(job: Job, plan: DeployablePlan): Promise<void> {
     await this.root(job, 'build', endBuildPhase(), SHORT_TIMEOUT_MS);
-    const defaultWorker = job.recordedWorker ?? managedWorkerName(job.slug, job.orgProjectId);
+    const defaultWorker = defaultWorkerName(job);
     const mode = plan.mode ?? 'cloudflare';
 
     if (mode === 'cloudflare' || mode === 'static-build') {
@@ -807,16 +834,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         for (const note of built.notes) {
           this.appendLog(job, `\n${note}\n`);
         }
-        const settled: DeployablePlan = {
-          ...plan,
-          workerName: built.workerName,
-          migrations: built.migrations,
-        };
-        this.ctx.storage.sql.exec(
-          'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
-          JSON.stringify(settled),
+        this.settle(
+          job,
+          { ...plan, workerName: built.workerName, migrations: built.migrations },
           PUBLISH_WORKER_CONFIG,
-          job.deploymentId,
         );
         return;
       }
@@ -839,16 +860,10 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         throw new StepFailure('config', `Entry file "${plan.entry}" from ghostbuild.json was not found.`);
       }
       const hasMigrations = sealed.stdout.includes('migrations=yes');
-      const settled: DeployablePlan = {
-        ...plan,
-        workerName: defaultWorker,
-        migrations: hasMigrations ? server.migrations : [],
-      };
-      this.ctx.storage.sql.exec(
-        'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
-        JSON.stringify(settled),
+      this.settle(
+        job,
+        { ...plan, workerName: defaultWorker, migrations: hasMigrations ? server.migrations : [] },
         PUBLISH_WORKER_CONFIG,
-        job.deploymentId,
       );
       return;
     }
@@ -866,23 +881,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       throw new StepFailure('build', 'GhostBuild couldn’t prepare the static files for publishing.');
     });
     if (staticResult.stdout.trim() === 'no-output') {
-      throw new StepFailure(
-        'config',
-        plan.outputDir
-          ? `Build output folder "${plan.outputDir}" was not found. Check "output" in ghostbuild.json.`
-          : 'No built web output folder (dist, build, out, public, or _site) was found. Add ghostbuild.json with "output" set to your build folder.',
-      );
+      throw new StepFailure('config', missingOutputReason(plan.outputDir));
     }
     this.appendLog(job, `[sealed static site: ${staticResult.stdout.trim()}]\n`);
-    const settled: DeployablePlan = {
-      ...plan,
-      workerName: defaultWorker,
-      migrations: [],
-    };
+    this.settle(job, { ...plan, workerName: defaultWorker, migrations: [] }, PUBLISH_WORKER_CONFIG);
+  }
+
+  /** Keeps what the deploy steps publish, once the project's part is over. */
+  private settle(job: Job, plan: DeployablePlan, deployConfig: string): void {
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET plan = ?, deploy_config = ? WHERE deployment_id = ?',
-      JSON.stringify(settled),
-      PUBLISH_WORKER_CONFIG,
+      JSON.stringify(plan),
+      deployConfig,
       job.deploymentId,
     );
   }
@@ -961,7 +971,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'publishing' }));
     this.openGate(job, workerName);
     const alias = previewAlias(job.branch);
+    const site = keptStaticSite(job.deployConfig);
     const url = await this.whileReporting(job, 'deploying', async () => {
+      if (site) {
+        await this.publishStatic(job, site, workerName, alias);
+        return this.readPublishedAddress(job, workerName, alias);
+      }
       await this.nameSealedWorker(job, workerName);
       const args = cfPublishArgs(job.kind, alias, !job.restricted);
       this.appendLog(job, `\n$ cf ${args}\n`);
@@ -1001,6 +1016,30 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     await reportProjectDeployment(this.env, this.identityFor(job.userId), succeeded);
     return 'done';
+  }
+
+  /** Publishes a static site from the repository, with no container, unless a newer commit took its place meanwhile. */
+  private async publishStatic(job: Job, site: StaticSite, workerName: string, alias: string): Promise<void> {
+    const fresh = await new ProjectRepositories(this.env.ARTIFACTS)
+      .withBlobReader(job.repo, (read) =>
+        publishStaticSite({
+          site,
+          workerName,
+          kind: job.kind,
+          alias,
+          read,
+          send: (path, init) => this.cloudflare(job, path, init),
+          beforeLive: () => this.expectRecorded(this.report(job, { state: 'deploying', workerName })),
+        }),
+      )
+      .catch((error: Error) => {
+        if (error instanceof StepAbandoned) {
+          throw error;
+        }
+        this.appendLog(job, `\n${error.message}\n`);
+        throw new StepFailure('deploy', failureSentence('deploy'));
+      });
+    this.appendLog(job, `\n[published ${site.files.length} files, ${fresh} of them new]\n`);
   }
 
   /** Writes the Worker CloudChef publishes to into the sealed settings, scoping managed resources to this project. */
@@ -1154,22 +1193,6 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return this.coordinator().recordActivity(`project-builder:${this.ctx.id.toString()}`, busy, Date.now());
   }
 
-  /** How the commit builds, from its own files, read in the Worker before anything runs. */
-  private async plan(job: Job): Promise<BuildPlan> {
-    const repositories = new ProjectRepositories(this.env.ARTIFACTS);
-    const { files } = await repositories.readTreeAt(job.repo, job.commit);
-    const contents: Partial<Record<(typeof BUILD_PLAN_FILES)[number], string>> = {};
-    for (const file of files) {
-      const name = BUILD_PLAN_FILES.find((planFile) => planFile === file.path);
-      if (name) {
-        contents[name] = /lock|yarnrc|cloudflare\.config|index\.html/.test(name)
-          ? ''
-          : new TextDecoder().decode(await repositories.readBlob(job.repo, file.oid));
-      }
-    }
-    return buildPlan(contents);
-  }
-
   /**
    * The container with the build user, CloudChef's `cf`, and the two proxies it reaches the world through: the one
    * the project's last publish left, if it is still running, else a fresh one. Only what tools and package managers
@@ -1208,8 +1231,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     );
   }
 
-  /** Whether this container is the one the job's earlier steps ran in. */
-  private async containerHasJob(job: Job): Promise<boolean> {
+  /** Whether what the job's earlier steps made is still there: in this object, or in the container they ran in. */
+  private async stillHasJob(job: Job): Promise<boolean> {
+    if (keptStaticSite(job.deployConfig)) {
+      return true;
+    }
     try {
       await this.command(`test -f ${jobMarker(job)}`, SHORT_TIMEOUT_MS);
       return true;
@@ -1788,11 +1814,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return DEPLOY_REFUSED(message);
   }
 
-  /** A read of the account's API with the deploy's token, by its path below the account. */
-  private async cloudflare(job: JobRef, path: string): Promise<Response> {
-    const token = await this.deployToken(job);
+  /**
+   * A request of this builder's own to the account's API, by its path below the account: a read unless `init` says
+   * otherwise, with the deploy's token unless it carries another.
+   */
+  private async cloudflare(job: JobRef, path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (!headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${await this.deployToken(job)}`);
+    }
     return fetch(`${CLOUDFLARE_API}/client/v4/accounts/${this.env.CLOUDFLARE_ACCOUNT_ID}${path}`, {
-      headers: { authorization: `Bearer ${token}` },
+      ...init,
+      headers,
     });
   }
 
@@ -1861,6 +1894,11 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   }
 }
 
+/** The Worker a managed project publishes to: the one it has, or the one named after it. */
+function defaultWorkerName(job: Job): string {
+  return job.recordedWorker ?? managedWorkerName(job.slug, job.orgProjectId);
+}
+
 function toJob(row: JobRow): Job {
   const plan = row.plan ? parseJson(row.plan, planSchema) : undefined;
   return {
@@ -1920,16 +1958,6 @@ function boundDatabaseIdForBinding(settings: WorkerSettings | null, bindingName:
     }
   }
   return undefined;
-}
-
-/** `text` as JSON of `schema`'s shape, or undefined when it is neither. */
-function parseJson<T>(text: string, schema: z.ZodMiniType<T>): T | undefined {
-  try {
-    const parsed = schema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 type RequestTally = { count: number; ms: number; slowest: { line: string; ms: number } | null };

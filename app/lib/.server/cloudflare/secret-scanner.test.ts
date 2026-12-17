@@ -64,7 +64,7 @@ describe('secret scanner', () => {
           { path: '.env.local', mode: '100644', oid: 'oid-env' },
         ],
       }),
-      readBlob: async (_repo, oid) => blobs.get(oid) ?? new Uint8Array(),
+      withBlobReader: (_repo, operation) => operation(async (oid) => blobs.get(oid) ?? new Uint8Array()),
     };
 
     const result = await scanRepositoryCommit(store, 'p-demo', 'main');
@@ -108,7 +108,7 @@ describe('secret scanner', () => {
 
     const store: ScannableRepoStore = {
       readTreeAt: async () => ({ commit: { hash: 'b'.repeat(40) }, files }),
-      readBlob: async (_repo, oid) => blobs.get(oid) ?? new Uint8Array(),
+      withBlobReader: (_repo, operation) => operation(async (oid) => blobs.get(oid) ?? new Uint8Array()),
     };
 
     const result = await scanRepositoryCommit(store, 'p-big', 'main');
@@ -140,12 +140,13 @@ describe('secret scanner', () => {
           { path: 'src/c.ts', mode: '100644', oid: 'oid-c' },
         ],
       }),
-      readBlob: async (_repo, oid) => {
-        if (oid === 'oid-b') {
-          throw new Error('storage read failed');
-        }
-        return new TextEncoder().encode('export const ok = true;\n');
-      },
+      withBlobReader: (_repo, operation) =>
+        operation(async (oid) => {
+          if (oid === 'oid-b') {
+            throw new Error('storage read failed');
+          }
+          return new TextEncoder().encode('export const ok = true;\n');
+        }),
     };
 
     const unreadable = await scanRepositoryCommit(store, 'p-err', 'main');
@@ -165,5 +166,35 @@ describe('secret scanner', () => {
     expect(timedOut.complete).toBe(false);
     expect(timedOut.skippedFiles).toBe(3);
     expect(timedOut.scannedFiles).toBe(0);
+  });
+
+  it('reads files side by side, so a project of hundreds of files is scanned within the budget', async () => {
+    const files = Array.from({ length: 300 }, (_, index) => ({
+      path: `src/file-${index}.ts`,
+      mode: '100644',
+      oid: `oid-${index}`,
+    }));
+    let reading = 0;
+    let most = 0;
+    const store: ScannableRepoStore = {
+      readTreeAt: async () => {
+        throw new Error('The tree was given.');
+      },
+      withBlobReader: (_repo, operation) =>
+        operation(async () => {
+          reading += 1;
+          most = Math.max(most, reading);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          reading -= 1;
+          return new TextEncoder().encode('export const ok = true;\n');
+        }),
+    };
+
+    const result = await scanRepositoryCommit(store, 'p-many', 'main', {
+      budgetMs: 1_000,
+      tree: { commit: { hash: 'd'.repeat(40) }, files },
+    });
+    expect(result).toMatchObject({ complete: true, scannedFiles: 300, skippedFiles: 0 });
+    expect(most).toBe(24);
   });
 });

@@ -16,6 +16,16 @@ Docker Hub, the `durable_object` policy pulls from no public registry, and Cloud
 account. The owner also decided that the container keeps direct internet access (`enableInternet: true`), with only
 CloudChef's own hosts (`git.internal`, `cloudflare-api.internal`) intercepted.
 
+Plain HTML sites use no container (2026-12-17): there is nothing to install or build, so the runtime Worker uploads
+their files itself with the requests `cf deploy --prebuilt` sends for an assets-only Worker.
+
+## Reading a repository side by side
+
+Each Artifacts read is a round trip of up to half a second. On 2026-12-14 publishing spent 55 to 170 seconds reading
+files one at a time for the secret scan before its build began. Folders and files are therefore read 24 at once
+(`REPOSITORY_READS_AT_ONCE`), within Artifacts' 2,000 requests per 10 seconds. A time limit on the scan must leave room for
+every file: an incomplete scan stops a public project from publishing.
+
 ## Publishing with ProjectBuilder instead of Workers Builds
 
 Checked on 2026-10-29: Workers Builds cannot be connected to a Cloudflare Artifacts repository through Cloudflare's API,

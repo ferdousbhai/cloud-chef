@@ -3,6 +3,7 @@ import * as isogit from 'isomorphic-git';
 import { createFsFromVolume, Volume } from 'memfs';
 import * as z from 'zod/mini';
 import { abortableSleep } from '~/lib/abortable-sleep';
+import { forEachConcurrently } from '~/lib/for-each-concurrently';
 import { bytesToHex } from '~/lib/hex-digest';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
 import {
@@ -41,6 +42,14 @@ const READY_WAIT_MS = 5 * 60_000;
 const READY_POLL_MS = 1_000;
 /** Commit times drift between machines: an ancestor's history is walked this far before it, in seconds. */
 const DAY_SECONDS = 24 * 60 * 60;
+/**
+ * How many files or folders of a repository are read at once. Each read is a round trip of up to half a second, so
+ * one at a time a project of a hundred files took a minute; Artifacts takes 2,000 requests per 10 seconds.
+ */
+export const REPOSITORY_READS_AT_ONCE = 24;
+
+/** Reads one file of a repository, by its blob. */
+export type BlobReader = (oid: string) => Promise<Uint8Array<ArrayBuffer>>;
 
 export type RepositoryAuthor = { name: string; email: string };
 
@@ -467,13 +476,20 @@ export class ProjectRepositories {
   }
 
   async readBlob(repo: string, oid: string): Promise<Uint8Array<ArrayBuffer>> {
-    return this.#withRepo(repo, async (handle) => {
-      const blob = await handle.readBlob(oid);
-      if (!blob) {
-        throw new ProjectRepositoryError('A file in the repository could not be read.', 'not_found');
-      }
-      return new Uint8Array(await blob.arrayBuffer());
-    });
+    return this.withBlobReader(repo, (read) => read(oid));
+  }
+
+  /** Reads several files over one handle, since getting a handle is a round trip of its own. */
+  async withBlobReader<T>(repo: string, operation: (read: BlobReader) => Promise<T>): Promise<T> {
+    return this.#withRepo(repo, (handle) =>
+      operation(async (oid) => {
+        const blob = await handle.readBlob(oid);
+        if (!blob) {
+          throw new ProjectRepositoryError('A file in the repository could not be read.', 'not_found');
+        }
+        return new Uint8Array(await blob.arrayBuffer());
+      }),
+    );
   }
 
   /**
@@ -1213,24 +1229,37 @@ type FlatTree = {
 };
 
 async function flattenTree(handle: ArtifactsRepo, root: string): Promise<FlatTree> {
-  const flat: FlatTree = { root, files: new Map(), blobs: new Set(), trees: new Set([root]) };
-  const walk = async (hash: string, prefix: string): Promise<void> => {
-    const entries = await handle.readTree(hash);
-    if (!entries) {
-      throw new ProjectRepositoryError('A folder in the repository could not be read.', 'not_found');
-    }
-    for (const entry of entries) {
+  // Every folder of one depth is read together, then the files are listed in the tree's own order.
+  const folders = new Map<string, ArtifactsTreeEntry[]>();
+  for (let depth = [root]; depth.length > 0;) {
+    const deeper = new Set<string>();
+    await forEachConcurrently(depth, REPOSITORY_READS_AT_ONCE, async (hash) => {
+      const entries = await handle.readTree(hash);
+      if (!entries) {
+        throw new ProjectRepositoryError('A folder in the repository could not be read.', 'not_found');
+      }
+      folders.set(hash, entries);
+      for (const entry of entries) {
+        if (entry.type === 'tree') {
+          deeper.add(entry.hash);
+        }
+      }
+    });
+    depth = [...deeper].filter((hash) => !folders.has(hash));
+  }
+  const flat: FlatTree = { root, files: new Map(), blobs: new Set(), trees: new Set(folders.keys()) };
+  const list = (hash: string, prefix: string): void => {
+    for (const entry of folders.get(hash) ?? []) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.type === 'tree') {
-        flat.trees.add(entry.hash);
-        await walk(entry.hash, path);
+        list(entry.hash, path);
       } else {
         flat.blobs.add(entry.hash);
         flat.files.set(path, { path, mode: normalizeMode(entry.mode, entry.type), oid: entry.hash });
       }
     }
   };
-  await walk(root, '');
+  list(root, '');
   return flat;
 }
 

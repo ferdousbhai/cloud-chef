@@ -95,7 +95,7 @@ describe('cf deploy helpers', () => {
       allowRootFallback: false,
     });
     expect(staticCmd).toContain("candidate='dist'");
-    expect(staticCmd).toContain('--exclude=.git');
+    expect(staticCmd).toContain("--exclude='.git'");
     expect(staticCmd).toContain("--exclude='.env'");
     expect(staticCmd).toContain('echo "output=$candidate"');
 
