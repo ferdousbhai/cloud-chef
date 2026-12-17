@@ -9,7 +9,7 @@ import {
 import { TAB_ASKS_MS, TAB_BUILD_TOOLS, type FrameStart, type FromBuild, type ToBuild } from '../../tab-build/protocol';
 
 /**
- * Builds a project's site in this tab (`tab-build/`), so that publishing it needs no build machine. While someone who
+ * Builds a project's site or server app in this tab (`tab-build/`), so that publishing it needs no build machine. While someone who
  * may publish a project has its page open, the tab asks whether there is a build to do; what it can't do, the build
  * machine does (`account-runtime/src/tab-build.ts`).
  */

@@ -11,7 +11,6 @@ import {
   deployTenantIsolationCheck,
   isCloudChefResourceName,
   isDatabaseAllowedForProject,
-  isOwnWorkerBindingType,
   isProjectScopedResourceName,
   managedWorkerName,
   STARTER_ADDONS_REFUSAL,
@@ -44,6 +43,7 @@ import {
   scanCommit,
 } from '../../app/lib/.server/cloudflare/secret-scanner';
 import { formatSecretFindingsSummary } from '../../app/lib/safety';
+import { BUILD_OUTPUT } from '../../tab-build/protocol';
 import {
   ACCOUNT_COORDINATOR_SINGLETON_NAME,
   coordinatorSnapshotStore,
@@ -73,15 +73,18 @@ import {
   publishedAddress,
   publishedAddressReads,
   publishFolderCommand,
-  scopeConfigResourcesForProject,
   sealServerAppCommand,
   sealStaticAssetsCommand,
+  usesAddons,
   writeWorkerConfigCommand,
+  type SealedWorkerConfig,
 } from './cf-deploy';
+import { withOwnResources } from './own-resources';
 import { parseJson } from './parse-json';
 import { TAB_SITE_FOLDER, TabBuilds, type TabBuildRequest, type TabBuildResult } from './tab-build';
 import { lookedUpField, sentPastRefusals } from './resource-lookup';
-import { keptStaticSite, publishStaticSite, readStaticSite, type StaticSite } from './static-publish';
+import { keptSite, publishSite, readSite, type Site } from './site-publish';
+import { applyMigrations, readTabWorker, withWorkerConfig } from './worker-publish';
 import { failedCommandLog, runTrackedSandboxCommand, type SandboxCommand } from './tracked-command';
 import { shellQuote } from './shell-quote';
 import { first } from './sql-rows';
@@ -113,9 +116,9 @@ const BUILDER_CONTAINER_IDLE_TIMEOUT_MS = 5 * 60_000;
  *      deploy of this one Worker may make (`deployApiDecision`): the token never leaves this object;
  *   5. report how it went, keeping the log here, in the account's own runtime.
  *
- * Two kinds of site skip the container, between the same reports: a plain static one has nothing to build, so its files
- * go from the repository to Cloudflare (`static-publish.ts`); and one that Vite builds is built by a member's own open
- * tab when there is one (`tab-build.ts`).
+ * Two kinds of project skip the container, between the same reports: a plain static site has nothing to build, so its
+ * files go from the repository to Cloudflare (`site-publish.ts`); and a site or server app that Vite builds is built by
+ * a member's own open tab when there is one (`tab-build.ts`).
  *
  * Each step runs in a scheduled call of its own, so none outlasts the time one may run; between them the job's
  * step is kept here, and a job whose container was lost starts over, a few times at most. While a step runs, a
@@ -188,7 +191,7 @@ type Job = {
   plan: DeployablePlan | null;
   workerName: string | null;
   nameTaken: boolean;
-  /** What the deploy step publishes: the sealed settings' path in the container, or a static site (`keptStaticSite`). */
+  /** What the deploy step publishes: the sealed settings' path in the container, or all there is to it (`keptSite`). */
   deployConfig: string | null;
   /** How many of the plan's D1 databases have had their migrations applied. */
   migrated: number;
@@ -267,6 +270,7 @@ const planSchema = z.looseObject({
     }),
   ),
   inTab: z.optional(z.boolean()),
+  hasMigrations: z.optional(z.boolean()),
   workerName: z.string(),
   migrations: z.array(z.object({ binding: z.string(), databaseName: z.string(), databaseId: z.optional(z.string()) })),
 });
@@ -809,7 +813,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       job.deploymentId,
     );
     if (plan.mode === 'static-raw') {
-      const site = await readStaticSite({
+      const site = await readSite({
         files: opened.files,
         outputDir: plan.outputDir ?? '.',
         spa: plan.spa ?? false,
@@ -823,11 +827,12 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return { outcome: { next: 'migrate' } };
       }
     }
-    if (plan.inTab && this.#tabs.available()) {
+    // A server app's settings become a project's own only under managed isolation.
+    if (plan.inTab && this.#tabs.available() && (plan.mode === 'static-build' || job.managedIsolation)) {
       this.#tabs.wait({
         deploymentId: job.deploymentId,
         commit: job.commit,
-        outputDir: plan.outputDir ?? null,
+        outputDir: plan.mode === 'cloudflare' ? BUILD_OUTPUT : (plan.outputDir ?? null),
       });
       this.settle(job, plan, null);
       return { outcome: { next: 'tab' } };
@@ -835,7 +840,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return plan;
   }
 
-  /** Waits for a member's open tab to build the site; the build machine does it when the tab doesn't. */
+  /** Waits for a member's open tab to build the project; the build machine does it when the tab doesn't. */
   private async awaitTab(job: Job, plan: DeployablePlan): Promise<StepOutcome> {
     const outcome = this.#tabs.outcome(job.deploymentId);
     if (outcome === 'waiting') {
@@ -844,27 +849,55 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     this.appendLog(job, `\n${outcome.log.trim()}\n`);
     const read = this.#tabs.reader(job.deploymentId);
-    const site =
-      outcome.files &&
-      read &&
-      (await readStaticSite({
-        files: outcome.files.map((path) => ({ path, mode: '100644', oid: path })),
-        outputDir: TAB_SITE_FOLDER,
-        spa: plan.spa ?? false,
-        read,
-      }));
-    if (!site || 'refusal' in site) {
+    const built = outcome.files && read && (await this.readTabBuild(job, plan, outcome.files, read));
+    if (!built) {
       this.#tabs.giveUp(job.deploymentId);
       this.appendLog(job, '[not built in a browser tab: using a build machine]\n');
       return { next: 'prepare' };
     }
     this.appendLog(job, '[built in a browser tab]\n');
-    this.settle(
-      job,
-      { ...plan, workerName: defaultWorkerName(job), migrations: [] },
-      JSON.stringify({ ...site, fromTab: true }),
-    );
+    this.settle(job, built.plan, JSON.stringify({ ...built.site, fromTab: true }));
     return { next: 'migrate' };
+  }
+
+  /** What the files a tab sent come to; null when the build machine has to build the project after all. */
+  private async readTabBuild(
+    job: Job,
+    plan: DeployablePlan,
+    paths: string[],
+    read: BlobReader,
+  ): Promise<{ plan: DeployablePlan; site: Site } | null> {
+    const readFolder = async (outputDir: string) => {
+      const files = paths.map((path) => ({ path, mode: '100644', oid: path }));
+      const site = await readSite({ files, outputDir, spa: plan.spa ?? false, read });
+      return site && 'refusal' in site ? null : site;
+    };
+    if (plan.mode !== 'cloudflare') {
+      const site = await readFolder(TAB_SITE_FOLDER);
+      return site && { plan: { ...plan, workerName: defaultWorkerName(job), migrations: [] }, site };
+    }
+    const built = await readTabWorker({
+      files: paths,
+      folder: TAB_SITE_FOLDER,
+      hasMigrations: plan.hasMigrations ?? false,
+      read,
+    });
+    if (!built) {
+      return null;
+    }
+    this.refuseAddons(job, built.worker.config);
+    const { assetsDir, migrations, worker, workerName } = built;
+    const site = assetsDir ? await readFolder(assetsDir) : { files: [], spa: false };
+    for (const note of built.notes) {
+      this.appendLog(job, `\n${note}\n`);
+    }
+    return site && { plan: { ...plan, workerName, migrations }, site: { ...site, worker } };
+  }
+
+  private refuseAddons(job: Job, config: SealedWorkerConfig): void {
+    if (!job.allowAddons && usesAddons(config)) {
+      throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
+    }
   }
 
   /**
@@ -891,12 +924,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         if ('reason' in built) {
           throw new StepFailure(built.stage, built.reason);
         }
-        if (
-          !job.allowAddons &&
-          Object.values(built.config.env ?? {}).some((binding) => !isOwnWorkerBindingType(binding.type))
-        ) {
-          throw new StepFailure('config', STARTER_ADDONS_REFUSAL);
-        }
+        this.refuseAddons(job, built.config);
         await this.command(publishFolderCommand(built.version, built.config), SHORT_TIMEOUT_MS);
         for (const note of built.notes) {
           this.appendLog(job, `\n${note}\n`);
@@ -1018,10 +1046,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName: job.workerName, step: 'migrating' }));
     this.openGate(job, job.workerName);
-    await this.whileReporting(job, 'deploying', async () => {
-      this.appendLog(job, `\n$ cf d1 migrations apply ${databaseId} --dir migrations\n`);
-      await this.runCf(job, 'migrations', cfMigrationsArgs(databaseId));
-    });
+    await this.whileReporting(job, 'deploying', () => this.applyMigrations(job, databaseId));
     this.ctx.storage.sql.exec(
       'UPDATE builder_jobs SET migrated = migrated + 1 WHERE deployment_id = ?',
       job.deploymentId,
@@ -1038,16 +1063,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'publishing' }));
     this.openGate(job, workerName);
     const alias = previewAlias(job.branch);
-    const site = keptStaticSite(job.deployConfig);
+    const site = keptSite(job.deployConfig);
     const url = await this.whileReporting(job, 'deploying', async () => {
       if (site) {
-        await this.publishStatic(job, site, workerName, alias);
-        return this.readPublishedAddress(job, workerName, alias);
+        await this.publishWithoutContainer(job, site, workerName, alias);
+      } else {
+        await this.nameSealedWorker(job, workerName);
+        const args = cfPublishArgs(job.kind, alias, !job.restricted);
+        this.appendLog(job, `\n$ cf ${args}\n`);
+        await this.runCf(job, 'deploy', args);
       }
-      await this.nameSealedWorker(job, workerName);
-      const args = cfPublishArgs(job.kind, alias, !job.restricted);
-      this.appendLog(job, `\n$ cf ${args}\n`);
-      await this.runCf(job, 'deploy', args);
       if (job.kind === 'production' && job.migrated < plan.migrations.length) {
         const live = await this.liveSettings(job, workerName);
         for (const pending of plan.migrations.slice(job.migrated)) {
@@ -1060,8 +1085,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
             continue;
           }
           await this.expectRecorded(this.report(job, { state: 'deploying', workerName, step: 'migrating' }));
-          this.appendLog(job, `\n$ cf d1 migrations apply ${databaseId} --dir migrations\n`);
-          await this.runCf(job, 'migrations', cfMigrationsArgs(databaseId));
+          await this.applyMigrations(job, databaseId);
         }
       }
       return this.readPublishedAddress(job, workerName, alias);
@@ -1085,47 +1109,102 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return 'done';
   }
 
-  /** Publishes a static site with no container, unless a newer commit took its place meanwhile. */
-  private async publishStatic(job: Job, site: StaticSite, workerName: string, alias: string): Promise<void> {
-    const publish = (read: BlobReader) =>
-      publishStaticSite({
-        site,
+  /** Publishes a site or a tab's build with no container, unless a newer commit took its place meanwhile. */
+  private async publishWithoutContainer(job: Job, site: Site, workerName: string, alias: string): Promise<void> {
+    const publish = async (read: BlobReader) => {
+      const worker =
+        site.worker &&
+        withWorkerConfig(site.worker, await this.projectConfig(job, JSON.stringify(site.worker.config), workerName));
+      return publishSite({
+        site: { ...site, worker },
         workerName,
         kind: job.kind,
         alias,
         read,
-        send: (path, init) => this.cloudflare(job, path, init),
+        // A site's upload names nothing of the account's; a Worker's goes through the same gate as `cf`'s.
+        send: (path, init) => (worker ? this.gated(path, init) : this.cloudflare(job, path, init)),
         beforeLive: () => this.expectRecorded(this.report(job, { state: 'deploying', workerName })),
       });
+    };
     const fromTab = site.fromTab ? this.#tabs.reader(job.deploymentId) : null;
-    const published = fromTab
-      ? publish(fromTab)
-      : new ProjectRepositories(this.env.ARTIFACTS).withCommit(job.repo, job.commit, ({ read }) => publish(read));
-    const fresh = await published.catch((error: Error) => {
-      if (error instanceof StepAbandoned) {
-        throw error;
-      }
-      this.appendLog(job, `\n${error.message}\n`);
-      throw new StepFailure('deploy', failureSentence('deploy'));
-    });
+    const fresh = await this.withoutContainer(job, 'deploy', () =>
+      fromTab
+        ? publish(fromTab)
+        : new ProjectRepositories(this.env.ARTIFACTS).withCommit(job.repo, job.commit, ({ read }) => publish(read)),
+    );
     this.appendLog(job, `\n[published ${site.files.length} files, ${fresh} of them new]\n`);
   }
 
-  /** Writes the Worker CloudChef publishes to into the sealed settings, scoping managed resources to this project. */
+  /** Applies the project's D1 migrations: with `cf` where its files are in the container, else from the repository. */
+  private async applyMigrations(job: Job, databaseId: string): Promise<void> {
+    if (!keptSite(job.deployConfig)) {
+      this.appendLog(job, `\n$ cf d1 migrations apply ${databaseId} --dir migrations\n`);
+      await this.runCf(job, 'migrations', cfMigrationsArgs(databaseId));
+      return;
+    }
+    const applied = await this.withoutContainer(job, 'migrations', () =>
+      new ProjectRepositories(this.env.ARTIFACTS).withCommit(job.repo, job.commit, async (opened) => {
+        const files = new Map<string, string>();
+        for (const { oid, path } of opened.files) {
+          const name = /^migrations\/([^/]+\.sql)$/.exec(path)?.[1];
+          if (name) {
+            files.set(name, new TextDecoder().decode(await opened.read(oid)));
+          }
+        }
+        return applyMigrations({
+          files,
+          query: (sql) =>
+            this.gated(`/d1/database/${databaseId}/query`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sql }),
+            }),
+        });
+      }),
+    );
+    this.appendLog(job, `\n[migrations applied: ${applied.join(', ') || 'none were new'}]\n`);
+  }
+
+  /** A part of a deploy this builder does itself, failing as one `cf` does would. */
+  private async withoutContainer<T>(job: Job, stage: 'deploy' | 'migrations', work: () => Promise<T>): Promise<T> {
+    this.#collaboratorRefusal = null;
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof StepAbandoned || error instanceof StepFailure) {
+        throw error;
+      }
+      this.appendLog(job, `\n${error instanceof Error ? error.message : String(error)}\n`);
+      throw new StepFailure(stage, this.#collaboratorRefusal ?? failureSentence(stage));
+    }
+  }
+
+  /** Writes the settings `cf` publishes the sealed Worker with, as this project's own. */
   private async nameSealedWorker(job: Job, workerName: string): Promise<void> {
     const sealed = await this.command(`cat ${shellQuote(PUBLISH_WORKER_CONFIG)}`, SHORT_TIMEOUT_MS);
-    let config = namedWorkerConfig(sealed.stdout, workerName);
+    const config = await this.withoutContainer(job, 'deploy', () => this.projectConfig(job, sealed.stdout, workerName));
+    await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
+  }
+
+  /** A built Worker's settings as this project's: under the Worker it publishes to, with resources of its own. */
+  private async projectConfig(job: Job, built: string, workerName: string): Promise<SealedWorkerConfig> {
+    const config = namedWorkerConfig(built, workerName);
     if (!config) {
       throw new StepFailure('config', 'CloudChef couldn’t read the settings the build left for this project.');
     }
-    if (job.managedIsolation) {
-      const live = await this.liveSettings(job, workerName).catch(() => null);
-      const liveBindingNames = new Set(
-        (live?.bindings ?? []).map((binding) => binding.name).filter((name): name is string => Boolean(name)),
-      );
-      config = scopeConfigResourcesForProject(config, job.orgProjectId, liveBindingNames);
+    if (!job.managedIsolation) {
+      return config;
     }
-    await this.command(writeWorkerConfigCommand(config), SHORT_TIMEOUT_MS);
+    const live = await this.liveSettings(job, workerName);
+    if (live === undefined) {
+      throw new StepFailure('deploy', LIVE_SETTINGS_UNREAD);
+    }
+    return withOwnResources({
+      config,
+      projectId: job.orgProjectId,
+      live,
+      send: (path, init) => this.gated(path, init),
+    });
   }
 
   /** Where a publish `cf` made is served, attaching `<worker>.<appBaseDomain>` for managed production deploys. */
@@ -1305,7 +1384,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (job.step === 'tab') {
       return true;
     }
-    const site = keptStaticSite(job.deployConfig);
+    const site = keptSite(job.deployConfig);
     if (site) {
       return !site.fromTab || this.#tabs.reader(job.deploymentId) !== null;
     }
@@ -1501,7 +1580,9 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
    */
   async forwardDeployApi(request: Request, proxyKey: string): Promise<Response> {
     const started = Date.now();
-    const response = await this.decideDeployApi(request, proxyKey);
+    const response = this.isProxyKey(proxyKey)
+      ? await this.decideDeployApi(request)
+      : DEPLOY_REFUSED('No deploy is running.');
     const ms = Date.now() - started;
     const tally = this.#requests;
     tally.count += 1;
@@ -1512,9 +1593,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     return response;
   }
 
-  private async decideDeployApi(request: Request, proxyKey: string): Promise<Response> {
+  /** A request of this builder's own, by its path below the account, held to what a deploy of the Worker may send. */
+  private gated(path: string, init?: RequestInit): Promise<Response> {
+    return this.decideDeployApi(
+      new Request(`${CLOUDFLARE_API}/client/v4/accounts/${this.env.CLOUDFLARE_ACCOUNT_ID}${path}`, init),
+    );
+  }
+
+  private async decideDeployApi(request: Request): Promise<Response> {
     const gate = this.gate();
-    if (!gate || !this.isProxyKey(proxyKey)) {
+    if (!gate) {
       return DEPLOY_REFUSED('No deploy is running.');
     }
     const url = new URL(request.url);

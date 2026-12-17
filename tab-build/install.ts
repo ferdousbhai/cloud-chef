@@ -24,6 +24,9 @@ type Package = {
 const TOOLING =
   /^(@types\/|eslint|@eslint\/|typescript-eslint$|@typescript-eslint\/|typescript$|prettier|oxlint|@biomejs\/|vitest$|@vitest\/|jsdom$|happy-dom$|playwright|@playwright\/|husky$|lint-staged$|cf$|wrangler$)/;
 
+/** What the kernel stands in for, wherever it is needed: Cloudflare's Vite plugin runs a Worker locally with it. */
+const STOOD_IN = /^(miniflare|@cloudflare\/runtime-types)$/;
+
 const dependenciesSchema = z.optional(z.record(z.string(), z.string()));
 const manifestSchema = z.looseObject({
   dependencies: dependenciesSchema,
@@ -110,7 +113,7 @@ function pnpmPackages(text: string): Package[] {
     if (!entry || entry.resolution.tarball) {
       throw new InstallError(`${name} isn’t from the npm registry.`);
     }
-    if (entry.os || entry.cpu || entry.libc) {
+    if (entry.os || entry.cpu || entry.libc || STOOD_IN.test(name)) {
       return null;
     }
     const registry = splitId(base);
@@ -205,7 +208,7 @@ function npmPlacements(text: string): Placement[] {
       const dir = nearestPlace(entries, from, name);
       const entry = dir === null ? undefined : entries[dir];
       // One that isn't there is optional, or a peer nothing asked for.
-      if (dir === null || !entry || placements.has(dir) || entry.os || entry.cpu || entry.libc) {
+      if (dir === null || !entry || placements.has(dir) || entry.os || entry.cpu || entry.libc || STOOD_IN.test(name)) {
         continue;
       }
       if (entry.link || !entry.version || (entry.resolved && !entry.resolved.startsWith(`${NPM_REGISTRY}/`))) {
@@ -283,7 +286,7 @@ async function newestPackages(
     if (!entry) {
       throw new InstallError(`No version of ${source} fits ${range}.`);
     }
-    if (entry.os || entry.cpu) {
+    if (entry.os || entry.cpu || STOOD_IN.test(name)) {
       return null;
     }
     const id = `${name}@${version}`;

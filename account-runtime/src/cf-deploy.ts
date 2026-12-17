@@ -453,6 +453,14 @@ export function sealServerAppCommand(args: {
   return { command: lines.join('\n'), migrations };
 }
 
+/** What a Worker's settings may have on any plan, as Build Output names them: nothing but its own. */
+const OWN_SETTINGS = new Set(['text', 'json', 'secret', 'assets', 'version-metadata', 'rate-limit']);
+
+/** Whether a Worker uses anything that comes with a plan: a database, storage, KV and the like. */
+export function usesAddons(config: SealedWorkerConfig): boolean {
+  return Object.values(config.env ?? {}).some((binding) => !OWN_SETTINGS.has(binding.type));
+}
+
 /**
  * Prefixes auto-provisioned (ID-less) D1/KV/R2/Queue/Workflow resource names in a compatibility `worker.config.json`
  * with this project's `p-<id12>-` isolation prefix unless already prefixed or already bound on the live Worker.

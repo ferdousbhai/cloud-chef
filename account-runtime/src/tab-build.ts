@@ -1,7 +1,7 @@
 import type { BlobReader } from '../../app/lib/.server/cloudflare/project-repository';
 import { extractZip } from '../../app/lib/.server/cloudflare/zip-extract';
 import { TAB_ASKS_MS } from '../../tab-build/protocol';
-import { STATIC_SITE_LIMITS } from './static-publish';
+import { SITE_LIMITS } from './site-publish';
 
 /**
  * Builds done by a member's own browser tab (`tab-build/`), so no build machine starts. A tab that shows a project to
@@ -68,7 +68,7 @@ export class TabBuilds {
     const log = result.log.slice(-MAX_LOG_CHARACTERS);
     waiting.result = { log, files: null };
     if (result.site) {
-      waiting.result = await extractZip(result.site, STATIC_SITE_LIMITS).then(
+      waiting.result = await extractZip(result.site, SITE_LIMITS).then(
         (files) => ({ log, files: new Map(files.map(({ path, bytes }) => [`${TAB_SITE_FOLDER}/${path}`, bytes])) }),
         (error: Error) => ({ log: `${log}\n${error.message}`, files: null }),
       );

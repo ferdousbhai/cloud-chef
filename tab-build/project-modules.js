@@ -69,12 +69,13 @@ export function projectModules({ root, tools, write }) {
       const file = find(id);
       if (!required.has(file)) {
         const made = { exports: {}, filename: file, id: file };
-        required.set(file, made);
         const text = fs.readFileSync(file, 'utf8');
         if (file.endsWith('.json')) {
           made.exports = JSON.parse(text);
+          required.set(file, made);
         } else {
-          const run = new Function('module', 'exports', 'require', '__filename', '__dirname', text);
+          const run = commonJs(file, text);
+          required.set(file, made);
           run(made, made.exports, createRequire(file), file, folderOf(file));
         }
       }
@@ -111,6 +112,15 @@ export function projectModules({ root, tools, write }) {
   return { load };
 }
 
+function commonJs(file, text) {
+  try {
+    return new Function('module', 'exports', 'require', '__filename', '__dirname', text);
+  } catch (error) {
+    // By the code Node gives for an ES module it can’t load at once, who asked knows to import it instead.
+    throw Object.assign(new Error(`${file} can’t be required: ${error.message}`), { code: 'ERR_REQUIRE_ASYNC_MODULE' });
+  }
+}
+
 function scriptUrl(code) {
   return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
 }
@@ -122,7 +132,12 @@ async function bundle(input, madeHere, modules) {
     // Rolldown's own helpers import `node:module` when it bundles for Node.
     platform: 'neutral',
     plugins: [fromHere(madeHere, modules), ownAddress],
-    resolve: { conditionNames: NODE_CONDITIONS, mainFields: ['module', 'main'] },
+    resolve: {
+      // All a project's `cloudflare.config.ts` takes from `cf`, which the installer leaves out.
+      alias: { 'cf/config': '@cloudflare/config/public' },
+      conditionNames: NODE_CONDITIONS,
+      mainFields: ['module', 'main'],
+    },
     shimMissingExports: true,
     treeshake: false,
   });

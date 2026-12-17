@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as z from 'zod/mini';
-import { keptStaticSite, publishStaticSite, readStaticSite, type StaticSite } from './static-publish';
+import { keptSite, publishSite, readSite, type Site } from './site-publish';
 
 const encoder = new TextEncoder();
 const manifestSchema = z.object({ manifest: z.record(z.string(), z.object({ hash: z.string() })) });
@@ -13,8 +13,8 @@ function commit(contents: Record<string, string>, modes: Record<string, string> 
   };
 }
 
-async function siteOf(contents: Record<string, string>, outputDir = '.', spa = false): Promise<StaticSite> {
-  const site = await readStaticSite({ ...commit(contents), outputDir, spa });
+async function siteOf(contents: Record<string, string>, outputDir = '.', spa = false): Promise<Site> {
+  const site = await readSite({ ...commit(contents), outputDir, spa });
   if (!site || 'refusal' in site) {
     throw new Error('The site should be one the Worker publishes itself.');
   }
@@ -61,7 +61,7 @@ function hosting(options: { buckets?: string[][]; answer?: (sent: Sent) => Respo
   return { sent, send };
 }
 
-const publish = (site: StaticSite, contents: Record<string, string>, send: ReturnType<typeof hosting>['send']) => ({
+const publish = (site: Site, contents: Record<string, string>, send: ReturnType<typeof hosting>['send']) => ({
   site,
   workerName: 'cc-demo-eb652428',
   kind: 'production' as const,
@@ -71,7 +71,7 @@ const publish = (site: StaticSite, contents: Record<string, string>, send: Retur
   beforeLive: async () => undefined,
 });
 
-describe('readStaticSite', () => {
+describe('readSite', () => {
   it('publishes the site’s files, never its secrets, history or tooling', async () => {
     const site = await siteOf({
       'index.html': '<h1>hi</h1>',
@@ -104,7 +104,7 @@ describe('readStaticSite', () => {
       const site = await siteOf(contents, outputDir);
       expect(site.files.map((file) => file.path)).toEqual(['/index.html', '/package-lock.json']);
     }
-    expect(await readStaticSite({ ...commit(contents), outputDir: 'dist', spa: false })).toEqual({
+    expect(await readSite({ ...commit(contents), outputDir: 'dist', spa: false })).toEqual({
       refusal: 'Build output folder "dist" was not found. Check "output" in ghostbuild.json.',
     });
   });
@@ -118,20 +118,20 @@ describe('readStaticSite', () => {
 
   it('leaves links, .assetsignore and very large sites to the container', async () => {
     const contents = { 'index.html': 'x', link: 'index.html' };
-    expect(await readStaticSite({ ...commit(contents, { link: '120000' }), outputDir: '.', spa: false })).toBeNull();
+    expect(await readSite({ ...commit(contents, { link: '120000' }), outputDir: '.', spa: false })).toBeNull();
     expect(
-      await readStaticSite({ ...commit({ 'index.html': 'x', '.assetsignore': '*.md' }), outputDir: '.', spa: false }),
+      await readSite({ ...commit({ 'index.html': 'x', '.assetsignore': '*.md' }), outputDir: '.', spa: false }),
     ).toBeNull();
     const many = Object.fromEntries(Array.from({ length: 2_001 }, (_, index) => [`${index}.txt`, 'x']));
-    expect(await readStaticSite({ ...commit(many), outputDir: '.', spa: false })).toBeNull();
+    expect(await readSite({ ...commit(many), outputDir: '.', spa: false })).toBeNull();
     const large = { files: ['a', 'b', 'c'].map((oid) => ({ path: `${oid}.bin`, mode: '100644', oid })) };
     const bytes = new Uint8Array(12 * 1024 * 1024);
-    expect(await readStaticSite({ ...large, read: async () => bytes, outputDir: '.', spa: false })).toBeNull();
+    expect(await readSite({ ...large, read: async () => bytes, outputDir: '.', spa: false })).toBeNull();
   });
 
   it('refuses a file larger than one published file can be', async () => {
     expect(
-      await readStaticSite({
+      await readSite({
         files: [{ path: 'big.mp4', mode: '100644', oid: 'big' }],
         read: async () => new Uint8Array(25 * 1024 * 1024 + 1),
         outputDir: '.',
@@ -142,19 +142,19 @@ describe('readStaticSite', () => {
 
   it('keeps a site between steps, and tells it from a container’s settings', async () => {
     const site = await siteOf({ 'index.html': 'x', _headers: '/*\n' });
-    expect(keptStaticSite(JSON.stringify(site))).toEqual(site);
-    expect(keptStaticSite('/opt/cloudchef/publish/worker.config.json')).toBeNull();
-    expect(keptStaticSite(null)).toBeNull();
+    expect(keptSite(JSON.stringify(site))).toEqual(site);
+    expect(keptSite('/opt/cloudchef/publish/worker.config.json')).toBeNull();
+    expect(keptSite(null)).toBeNull();
   });
 });
 
-describe('publishStaticSite', () => {
+describe('publishSite', () => {
   // The requests and settings `cf deploy --prebuilt` (1.0.0) sends for an assets-only Worker, recorded 2026-12-17.
   it('puts a site live with the requests cf sends', async () => {
     const contents = { 'index.html': '<h1>héllo</h1>', _headers: '/*\n  X-A: b\n', _redirects: '/old /new 301\n' };
     const site = await siteOf(contents);
     const { sent, send } = hosting();
-    expect(await publishStaticSite(publish(site, contents, send))).toBe(1);
+    expect(await publishSite(publish(site, contents, send))).toBe(1);
 
     const [file] = site.files;
     expect(sent).toEqual([
@@ -207,7 +207,7 @@ describe('publishStaticSite', () => {
   it('uploads a branch as a preview version and leaves the live site alone', async () => {
     const contents = { 'index.html': 'x' };
     const { sent, send } = hosting();
-    await publishStaticSite({
+    await publishSite({
       ...publish(await siteOf(contents, '.', true), contents, send),
       kind: 'preview',
       alias: 'feat-1',
@@ -226,7 +226,7 @@ describe('publishStaticSite', () => {
   it('uploads nothing Cloudflare already has', async () => {
     const contents = { 'index.html': 'x' };
     const { sent, send } = hosting({ buckets: [] });
-    expect(await publishStaticSite(publish(await siteOf(contents), contents, send))).toBe(0);
+    expect(await publishSite(publish(await siteOf(contents), contents, send))).toBe(0);
     expect(sent.some(({ path }) => path.startsWith('/workers/assets/upload'))).toBe(false);
     expect(sent[1]?.body).toMatchObject({ metadata: { assets: { jwt: 'session' } } });
   });
@@ -235,7 +235,7 @@ describe('publishStaticSite', () => {
     const contents = { 'index.html': 'x' };
     const { sent, send } = hosting();
     await expect(
-      publishStaticSite({
+      publishSite({
         ...publish(await siteOf(contents), contents, send),
         beforeLive: async () => {
           throw new Error('superseded');
@@ -251,13 +251,13 @@ describe('publishStaticSite', () => {
     const flaky = hosting({
       answer: ({ method }) => (method === 'PUT' && failures-- > 0 ? new Response('busy', { status: 503 }) : undefined),
     });
-    await publishStaticSite(publish(await siteOf(contents), contents, flaky.send));
+    await publishSite(publish(await siteOf(contents), contents, flaky.send));
     expect(flaky.sent.filter(({ method }) => method === 'PUT')).toHaveLength(2);
 
     const refusing = hosting({
       answer: ({ method }) => (method === 'PUT' ? new Response('bad headers file', { status: 400 }) : undefined),
     });
-    await expect(publishStaticSite(publish(await siteOf(contents), contents, refusing.send))).rejects.toThrow(
+    await expect(publishSite(publish(await siteOf(contents), contents, refusing.send))).rejects.toThrow(
       'Publishing the site failed (400): bad headers file',
     );
     expect(refusing.sent.filter(({ method }) => method === 'PUT')).toHaveLength(1);

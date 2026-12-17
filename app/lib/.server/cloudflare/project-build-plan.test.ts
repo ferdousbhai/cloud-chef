@@ -463,6 +463,22 @@ describe('which builds a browser tab can do', () => {
     expect(await inTab(VITE_APP, ['index.html', 'pnpm-workspace.yaml'])).toBe(false);
     expect(await inTab(VITE_APP, ['index.html', 'cloudflare.config.ts'])).toBe(false);
   });
+
+  it('takes a server app that Cloudflare’s own Vite plugin builds', async () => {
+    const serverApp = (build: string, plugin = '2.0.1') => ({
+      scripts: { build },
+      dependencies: { '@tanstack/react-start': '^1.170.1' },
+      devDependencies: { vite: '^8.4.2', '@cloudflare/vite-plugin': plugin },
+    });
+    const files = ['cloudflare.config.ts', 'pnpm-lock.yaml', 'migrations/0001_first.sql'];
+    expect(await inTab(serverApp('cf build'), files)).toBe(true);
+    expect(await inTab(serverApp('tsc --noEmit && vite build'), files)).toBe(true);
+    // Checks of the project's own are the build machine's to run.
+    expect(await inTab(serverApp('pnpm run test && cf build'), files)).toBe(false);
+    expect(await inTab(serverApp('cf build', '^1.20.0'), files)).toBe(false);
+    expect(await inTab(serverApp('cf build'), ['cloudflare.config.mjs', 'pnpm-lock.yaml'])).toBe(false);
+    expect(await inTab({ ...serverApp('cf build'), devDependencies: { vite: '^8.4.2' } }, files)).toBe(false);
+  });
 });
 
 describe('hasCloudflareConfig & hasDeployableProjectFiles', () => {

@@ -22,7 +22,7 @@ their files itself with the requests `cf deploy --prebuilt` sends for an assets-
 ## Building in the member's browser tab
 
 Owner, 2026-12-17: build web apps in the browser where possible, with no container on our side; the container stays for
-the rest. A site that Vite alone builds is built in the open project page of someone who may publish it
+the rest. A site or server app that Vite alone builds is built in the open project page of someone who may publish it
 (`buildsInTab` in `project-build-plan.ts` says which). Choices that are easy to undo by mistake:
 
 - **The project's code is untrusted in the member's own browser.** It runs in an `<iframe sandbox="allow-scripts">`
@@ -35,8 +35,13 @@ the rest. A site that Vite alone builds is built in the open project page of som
   from Vite on Linux with the same Rolldown. The tab always uses the Rolldown version in our `package.json`, whatever the
   project's lockfile says.
 - **Type checks are left out** (`tsc -b && vite build`), and the publish log says so.
-- **Server apps still use the container**: TanStack Start built in a tab in a prototype, but packaging its Worker there
-  is not done.
+- **Server apps go through the same gate as `cf`.** The runtime sends a tab's Worker itself, as the requests `cf deploy`
+  makes, recorded and compared on 2026-12-17 with four TanStack Start apps: the same settings and modules, and the same
+  pages from both builds. Every request passes `decideDeployApi`, so a tab's build can reach nothing a container's can't.
+  Settings we have not compared (Durable Objects, Workflows, queues, schedules, several Workers) go to the container.
+- **The live client sites stay on the build machine** until the owner says otherwise: `BUILD_MACHINE_PROJECT_IDS`.
+- **The runtime makes a project's D1, KV and R2 itself**, for container builds too: Build Output has no name for a KV
+  binding, so `cf` made one under a name our isolation refuses, and no project with the KV add-on could publish.
 
 ## Reading a whole commit in one request
 

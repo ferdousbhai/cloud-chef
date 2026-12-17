@@ -17,6 +17,9 @@ export const TAB_ASKS_MS = 6_000;
 /** The only place a build's packages come from. */
 export const NPM_REGISTRY = 'https://registry.npmjs.org';
 
+/** Where a server app's build leaves its Worker, files and settings (Cloudflare's Build Output), in the project. */
+export const BUILD_OUTPUT = '.cloudflare/output/v1';
+
 /** To the frame, once it has loaded. */
 export type FrameStart = { tools: Record<string, Blob>; port: MessagePort };
 

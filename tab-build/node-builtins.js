@@ -42,7 +42,7 @@ export function nodeBuiltins({ root, write, createRequire }) {
     PROMISED.filter((name) => fs.promises[name]).map((name) => [name, fs.promises[name].bind(fs.promises)]),
   );
 
-  const posix = { ...own('path') };
+  const posix = { ...own('path'), toNamespacedPath: (path) => path };
   posix.posix = posix;
   posix.win32 = { ...posix, delimiter: ';', sep: '\\' };
 
@@ -104,6 +104,7 @@ export function nodeBuiltins({ root, write, createRequire }) {
     enableCompileCache() {},
     isBuiltin: (id) => Object.hasOwn(builtins, id.replace(/^node:/, '')),
     register() {},
+    registerHooks: () => ({ deregister() {} }),
   });
 
   Object.assign(globalThis, { Buffer, global: globalThis, process });

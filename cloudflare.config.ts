@@ -73,6 +73,16 @@ export default defineConfig({
       // Who may decide reports at /reports: comma-separated CloudChef user ids. Changed by a release, never in the
       // dashboard.
       OPERATOR_USER_IDS: bindings.text('4128ec6e-8d8b-4c8a-8f93-ea2973525d00'),
+      // Projects a browser tab never builds, whatever is open: comma-separated ids of live client sites, which stay on
+      // the build machine until their owner says otherwise.
+      BUILD_MACHINE_PROJECT_IDS: bindings.text(
+        [
+          'c800726e-a360-453d-9155-2da26c2356b8',
+          '7372c8cd-f192-479f-b136-4d188a9d0059',
+          '49aba8f4-1591-4029-81d0-bc768cf74fde',
+          '4622f4f6-0380-4c39-aaad-d2c3a3245715',
+        ].join(','),
+      ),
     },
     exports: {
       AccountRuntimeProvisioningWorkflow: exports.workflow({

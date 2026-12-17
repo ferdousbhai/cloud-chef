@@ -69,6 +69,8 @@ export type BuildPlan =
       addons?: ManagedAddons;
       /** Whether a member's open tab can build it (`tab-build/`), with no build machine. */
       inTab?: boolean;
+      /** Whether the commit has a `migrations` folder, which a tab's build doesn't bring along. */
+      hasMigrations?: boolean;
       /** Empty until sealed; populated with the deterministic Worker/service name at seal/deploy time. */
       workerName: string;
       /**
@@ -231,6 +233,7 @@ export async function readBuildPlan(
   const manifest = parsePackageManifest(contents['package.json']).manifest;
   if (plan.deployable && manifest && buildsInTab(plan, manifest, files)) {
     plan.inTab = true;
+    plan.hasMigrations = files.some((file) => file.path.startsWith('migrations/'));
   }
   return plan;
 }
@@ -239,9 +242,11 @@ export async function readBuildPlan(
 const NOT_IN_TAB = /^(yarn\.lock|bun\.lockb?|npm-shrinkwrap\.json|\.npmrc|\.yarnrc\.yml|\.pnpmfile\.c?js)$/;
 const LOCKFILES_IN_TAB = /^(pnpm-lock\.yaml|package-lock\.json)$/;
 
+const CLOUDFLARE_PLUGIN = '@cloudflare/vite-plugin';
+
 /** Frameworks whose Vite build makes a server too. */
 const SERVER_FRAMEWORKS: ReadonlySet<string> = new Set([
-  '@cloudflare/vite-plugin',
+  CLOUDFLARE_PLUGIN,
   '@react-router/dev',
   '@solidjs/start',
   '@sveltejs/kit',
@@ -251,8 +256,9 @@ const SERVER_FRAMEWORKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether the build is Vite's alone, with every package from the npm registry: what a tab can do. Type checks before
- * it (`tsc -b && vite build`, as Vite's own templates have it) are left out there.
+ * Whether the build is Vite's alone, with every package from the npm registry: what a tab can do. That is a site, or a
+ * server app by `cloudflare.config.ts` and Cloudflare's own Vite plugin, whose `cf build` is `vite build`. Type checks
+ * before it (`tsc -b && vite build`, as Vite's own templates have it) are left out there.
  */
 function buildsInTab(
   plan: Extract<BuildPlan, { deployable: true }>,
@@ -263,12 +269,18 @@ function buildsInTab(
   const commands = (scripts.build ?? '').split('&&').map((command) => command.trim());
   const versions = Object.values({ ...manifest.dependencies, ...manifest.devDependencies });
   const locked = files.some((file) => LOCKFILES_IN_TAB.test(file.path));
+  const isServer = plan.mode === 'cloudflare';
+  const vite = isServer ? /^(vite|cf) build$/ : /^vite build$/;
   return (
-    plan.mode === 'static-build' &&
+    (isServer
+      ? files.some((file) => file.path === 'cloudflare.config.ts') &&
+        /^[\^~]?2\./.test(
+          manifest.devDependencies?.[CLOUDFLARE_PLUGIN] ?? manifest.dependencies?.[CLOUDFLARE_PLUGIN] ?? '',
+        )
+      : plan.mode === 'static-build' && !hasAnyDependency(manifest, SERVER_FRAMEWORKS)) &&
     plan.build === `${plan.packageManager} run build` &&
-    !hasAnyDependency(manifest, SERVER_FRAMEWORKS) &&
-    commands.includes('vite build') &&
-    commands.every((command) => command === 'vite build' || /^tsc( -b| --build| --noEmit)*$/.test(command)) &&
+    commands.some((command) => vite.test(command)) &&
+    commands.every((command) => vite.test(command) || /^tsc( -b| --build| --noEmit)*$/.test(command)) &&
     !['prebuild', 'postbuild', 'preinstall', 'install', 'postinstall'].some((name) => scripts[name]) &&
     /^[\^~]?8\./.test(manifest.devDependencies?.vite ?? manifest.dependencies?.vite ?? '') &&
     versions.every((version) => version.startsWith('npm:') || !/[:/]/.test(version)) &&

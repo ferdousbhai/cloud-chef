@@ -4,6 +4,7 @@ import { extractZip } from '../app/lib/.server/cloudflare/zip-extract';
 import { zipStream } from '../app/lib/zip-archive';
 import { installPackages } from './install-packages';
 import { projectModules } from './project-modules.js';
+import { BUILD_OUTPUT } from './protocol';
 import { tailwindScanner } from './tailwind-scanner';
 
 /**
@@ -18,6 +19,8 @@ const ENTRY = `${ROOT}/.tab-build.mjs`;
 const CONFIGS = ['js', 'mjs', 'ts', 'cjs', 'mts', 'cts'].map((extension) => `vite.config.${extension}`);
 /** What a tab can hold at once; a larger project is for a build machine. */
 const PROJECT_LIMITS = { maxFiles: 5_000, maxFileBytes: 25 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 };
+/** What Cloudflare's Vite plugin runs a Worker locally with and writes its types by: imported, never used in a build. */
+const CLOUDFLARE_DEV = { miniflare: {}, '@cloudflare/runtime-types': { appendRuntimeTypes: (types) => types } };
 const { fs } = memfs;
 
 /** @param {MessagePort} port to the page, in the words of `protocol.ts` */
@@ -64,7 +67,7 @@ async function build({ project, outputDir }, fetchPackage, log) {
   }
 
   await initLightning(globalThis.tabBuildTools['lightningcss.wasm']);
-  const tools = { lightningcss };
+  const tools = { lightningcss, ...CLOUDFLARE_DEV };
   if (fs.existsSync(`${ROOT}/node_modules/@tailwindcss/oxide`)) {
     const { Scanner } = await import(/* @vite-ignore */ globalThis.tabBuildTools['tailwind.js']);
     tools['@tailwindcss/oxide'] = { Scanner: tailwindScanner(fs, Scanner) };
@@ -81,7 +84,7 @@ async function build({ project, outputDir }, fetchPackage, log) {
   const settings = await (exported instanceof Function ? exported(env) : exported);
   // As Vite's own command does: null builds the site alone unless the config asks for more.
   const builder = await vite.createBuilder({ ...settings, configFile: false, root: settings.root ?? ROOT }, null);
-  if (Object.keys(builder.environments).some((name) => name !== 'client')) {
+  if (outputDir !== BUILD_OUTPUT && Object.keys(builder.environments).some((name) => name !== 'client')) {
     throw new Error('It has a server part, which needs a build machine.');
   }
   step('vite started');

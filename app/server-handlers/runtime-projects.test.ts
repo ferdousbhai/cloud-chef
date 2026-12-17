@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { teamFixture } from '~/test/project-fixture';
 import { GitHubApp } from '~/lib/.server/github/github-app';
 import { bytesToBase64 } from '~/lib/hex-digest';
+import { projectTabBuildAction } from './projects';
 import {
   runtimeOpenProjectAction,
   runtimeProjectImportedAction,
@@ -680,5 +681,22 @@ describe('a runtime deploying a project', () => {
       commit: COMMIT,
     });
     expect(viewed.status).toBe(403);
+  });
+});
+
+describe('a tab asking for a build to do', () => {
+  it('is never given one of a project that stays on the build machine, nor its runtime told', async () => {
+    const { browser, env, sara } = await setup();
+    const reached = vi.fn(async () => Response.json({ build: null }));
+    vi.stubGlobal('fetch', reached);
+    const ask = (project: string) =>
+      projectTabBuildAction({
+        request: browser(sara.cookie, `/api/projects/${project}/tab-build?tab=${COMMIT}`, {}),
+        env: { ...env, BUILD_MACHINE_PROJECT_IDS: `${OWN},${SITE}` },
+      });
+    expect(await (await ask(SITE)).json()).toEqual({ build: null });
+    expect(reached).not.toHaveBeenCalled();
+    // It is still nobody's business who may only view the project.
+    expect((await ask(BLOG)).status).toBe(404);
   });
 });

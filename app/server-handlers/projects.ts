@@ -566,6 +566,10 @@ export function projectTabBuildAction({ request, env }: { request: Request; env:
     if (project?.role !== 'edit') {
       return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
     }
+    if (env.BUILD_MACHINE_PROJECT_IDS.split(',').includes(project.id)) {
+      // Its runtime never hears of a tab, so no build waits for one.
+      return Response.json({ build: null }, { headers: NO_STORE });
+    }
     const runtime = await accountRuntimeFor(request, env, session.user.id, project.connectionId);
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
