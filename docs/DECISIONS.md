@@ -39,6 +39,9 @@ the rest. A site or server app that Vite alone builds is built in the open proje
   makes, recorded and compared on 2026-12-17 with four TanStack Start apps: the same settings and modules, and the same
   pages from both builds. Every request passes `decideDeployApi`, so a tab's build can reach nothing a container's can't.
   Settings we have not compared (Durable Objects, Workflows, queues, schedules, several Workers) go to the container.
+- **The gate tells `cf` that the runtime's own uploads are `cf`'s** (`ownUploadsAsCf`): `cf` refuses to replace a Worker
+  last changed through the API, so a project could not go from a tab's build to a container's. Not `--force`: previews
+  have no such flag, and `cf` should still stop at what someone changed in Cloudflare's dashboard.
 - **The live client sites stay on the build machine** until the owner says otherwise: `BUILD_MACHINE_PROJECT_IDS`.
 - **The runtime makes a project's D1, KV and R2 itself**, for container builds too: Build Output has no name for a KV
   binding, so `cf` made one under a name our isolation refuses, and no project with the KV add-on could publish.

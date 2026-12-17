@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -58,10 +58,13 @@ export function ProjectCodeTab({
   projectId,
   projectName,
   fullName,
+  publishes,
 }: {
   projectId: string;
   projectName: string;
   fullName: string | null;
+  /** Counts the publishes the page saw: each brings new files and a new save. */
+  publishes: number;
 }) {
   const [view, setView] = useState<'files' | 'commits'>('files');
   const [branches, setBranches] = useState<ProjectBranch[]>([]);
@@ -82,7 +85,8 @@ export function ProjectCodeTab({
   const tree = treeState?.key === treeKey ? treeState.tree : null;
   const treeError = treeState?.key === treeKey ? treeState.error : null;
   const selectedPath = selected?.key === treeKey ? selected.path : null;
-  const blobKey = selectedPath ? `${treeKey}:${selectedPath}` : null;
+  const selectedOid = tree?.files.find((file) => file.path === selectedPath)?.oid;
+  const blobKey = selectedPath ? `${treeKey}:${selectedPath}:${selectedOid}` : null;
   const blob = blobKey && blobState?.key === blobKey ? blobState.blob : null;
   const blobError = blobKey && blobState?.key === blobKey ? blobState.error : null;
   const blobLoading = blobKey !== null && blobState?.key !== blobKey;
@@ -102,22 +106,26 @@ export function ProjectCodeTab({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [projectId]);
+  }, [projectId, publishes]);
+
+  const showTree = useEffectEvent((loaded: ProjectTree) => {
+    setTreeState({ key: treeKey, tree: loaded, error: null });
+    if (loaded.files.some((file) => file.path === selectedPath)) {
+      return;
+    }
+    const initial = pickInitialFile(loaded.files);
+    setSelected(initial ? { key: treeKey, path: initial } : null);
+    if (initial) {
+      setExpanded(ancestorDirs(initial));
+    }
+  });
 
   useEffect(() => {
     const controller = new AbortController();
     loadProjectTree(projectId, selectedRef, controller.signal)
       .then((loaded) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setTreeState({ key: treeKey, tree: loaded, error: null });
-        const initial = pickInitialFile(loaded.files);
-        if (initial) {
-          setSelected({ key: treeKey, path: initial });
-          setExpanded(ancestorDirs(initial));
-        } else {
-          setSelected(null);
+        if (!controller.signal.aborted) {
+          showTree(loaded);
         }
       })
       .catch((error) => {
@@ -126,7 +134,7 @@ export function ProjectCodeTab({
         }
       });
     return () => controller.abort();
-  }, [projectId, selectedRef, treeKey]);
+  }, [projectId, publishes, selectedRef, treeKey]);
 
   useEffect(() => {
     if (!selectedPath || !blobKey) {
@@ -268,7 +276,7 @@ export function ProjectCodeTab({
       </div>
 
       {view === 'commits' ? (
-        <ProjectCommitsList projectId={projectId} projectName={projectName} refName={selectedRef} />
+        <ProjectCommitsList key={publishes} projectId={projectId} projectName={projectName} refName={selectedRef} />
       ) : treeError ? (
         <div role="alert" className="showcase-card p-6 text-sm text-content-secondary">
           {treeError}

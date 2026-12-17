@@ -412,7 +412,12 @@ function ProjectPageContent({
         ProjectCodeTab ? (
           <Suspense fallback={<TabLoading label="Loading code…" />}>
             {/* oxlint-disable-next-line react/static-components */}
-            <ProjectCodeTab projectId={project.id} projectName={project.name} fullName={fullName} />
+            <ProjectCodeTab
+              projectId={project.id}
+              projectName={project.name}
+              fullName={fullName}
+              publishes={publishes}
+            />
           </Suspense>
         ) : (
           <TabLoading label="Loading code…" />

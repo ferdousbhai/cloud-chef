@@ -479,6 +479,15 @@ export function cfPublishArgs(kind: 'production' | 'preview', alias: string, pro
     : `workers versions create --prebuilt --preview-alias ${shellQuote(alias)}`;
 }
 
+/**
+ * Cloudflare's answer to `cf` about the Worker it publishes, with the uploads the builder made itself as ones of
+ * `cf`'s. `cf` never replaces a Worker last changed through the API, which here only GhostBuild does; one last changed
+ * in Cloudflare's dashboard it still stops at, rather than lose what was set there.
+ */
+export function ownUploadsAsCf(service: string): string {
+  return service.replace(/("last_deployed_from":\s*)"api"/g, '$1"wrangler"');
+}
+
 const subdomainSchema = z.object({ result: z.object({ subdomain: z.string().check(z.regex(/^[a-z0-9-]+$/)) }) });
 const workerSubdomainSchema = z.object({ result: z.object({ enabled: z.boolean() }) });
 const domainsSchema = z.object({

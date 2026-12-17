@@ -4,6 +4,7 @@ import {
   cfPublishArgs,
   ensureManagedCustomDomain,
   managedAppHostname,
+  ownUploadsAsCf,
   publishedAddress,
   sealServerAppCommand,
   sealStaticAssetsCommand,
@@ -17,6 +18,13 @@ describe('cf deploy helpers', () => {
     expect(cfPublishArgs('preview', 'feat-1', true)).toBe(
       "workers versions create --prebuilt --preview-alias 'feat-1'",
     );
+  });
+
+  it('tells cf of the builder’s own uploads as its own, and of a change in the dashboard as it is', () => {
+    const from = (last_deployed_from: string) =>
+      JSON.stringify({ success: true, result: { id: 'a', default_environment: { script: { last_deployed_from } } } });
+    expect(ownUploadsAsCf(from('api'))).toBe(from('wrangler'));
+    expect(ownUploadsAsCf(from('dash'))).toBe(from('dash'));
   });
 
   it('queues migrations for a single explicit-id D1 database and for an auto-provisioned D1 database', () => {

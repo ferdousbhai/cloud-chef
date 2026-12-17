@@ -68,6 +68,7 @@ import {
   ensureManagedCustomDomain,
   missingOutputReason,
   namedWorkerConfig,
+  ownUploadsAsCf,
   PUBLISH_DIR,
   PUBLISH_WORKER_CONFIG,
   publishedAddress,
@@ -1632,8 +1633,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           upstream,
           withBody({ method: request.method, headers, redirect: 'manual' }, await wholeBody(request)),
         );
-      case 'with_token':
-        return this.sendWithToken(job, upstream, request.method, headers, await wholeBody(request));
+      case 'with_token': {
+        const answer = await this.sendWithToken(job, upstream, request.method, headers, await wholeBody(request));
+        if (!url.pathname.endsWith(`/workers/services/${gate.workerName}`)) {
+          return answer;
+        }
+        return new Response(ownUploadsAsCf(await answer.text()), {
+          status: answer.status,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       case 'check_database': {
         const databaseId = url.pathname.split('/').at(-2) ?? '';
         const lookedUp = await this.lookupResources(job, { databases: [databaseId], namespaces: [] });

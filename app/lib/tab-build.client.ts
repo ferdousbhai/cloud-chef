@@ -61,13 +61,14 @@ export function buildInThisTab(
     return;
   }
   const tab = crypto.randomUUID();
-  const done = new Set<string>();
+  /** The build this tab did last, until there is none to do: publishing it again later is a build of its own. */
+  let did: string | undefined;
   let building = false;
   let seenAt = Date.now();
 
   const build = async (wanted: TabBuild) => {
     building = true;
-    done.add(wanted.deploymentId);
+    did = wanted.deploymentId;
     onStatus('building');
     try {
       const result = await buildSite(projectId, wanted, signal);
@@ -91,7 +92,9 @@ export function buildInThisTab(
       return;
     }
     const wanted = await askForTabBuild(projectId, tab);
-    if (wanted && !building && !done.has(wanted.deploymentId) && !signal.aborted) {
+    if (!wanted) {
+      did = undefined;
+    } else if (!building && did !== wanted.deploymentId && !signal.aborted) {
       await build(wanted);
     }
   };
