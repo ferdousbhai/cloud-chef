@@ -131,8 +131,9 @@ export function registerGhostBuildWebMcp(
             cliInstall: `curl -fsSL ${origin}/install.sh | bash`,
           },
           quickStart: {
-            gemini: `Open https://gemini.google.com/customize/connectors -> Add custom connector -> ${origin}/mcp (syncs to Gemini Android/iOS).`,
-            claude: `Settings -> Connectors -> Add custom connector -> ${origin}/mcp, or: claude mcp add --transport http ghostbuild ${origin}/mcp`,
+            gemini: `Open https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(`${origin}/mcp`)} (or Create custom app -> ${origin}/mcp; syncs to Gemini Android/iOS).`,
+            claude: `Open https://claude.ai/directory/ghostbuild (syncs to Claude web, Mac, iOS, and Android), or: claude mcp add --transport http ghostbuild ${origin}/mcp`,
+            chatgpt: `Open https://chatgpt.com/#settings/Connectors -> Developer Mode -> Create app -> ${origin}/mcp, or: codex mcp add ghostbuild --url ${origin}/mcp`,
             antigravity: `Add {"mcpServers":{"ghostbuild":{"url":"${origin}/mcp"}}} to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop & agy CLI).`,
             chromeExtensions: `Connect to ${origin}/mcp (CORS + chrome-extension:// OAuth callbacks enabled) or use these in-page WebMCP tools.`,
           },

@@ -79,8 +79,9 @@ describe('ShipAppDialog', () => {
       (button) => button.textContent === 'ChatGPT / Codex',
     );
     await act(async () => codexTab?.click());
-    expect(document.querySelector('[aria-label="Codex MCP config"]')?.textContent).toContain(
-      '[mcp_servers.ghostbuild]',
+    expect(document.querySelector('[aria-label="ChatGPT MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('a[href="https://chatgpt.com/#settings/Connectors"]')?.textContent).toContain(
+      'Open ChatGPT Connectors',
     );
     const chromeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
       (button) => button.textContent === 'Chrome / Other',

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
@@ -8,10 +8,6 @@ import { SignInPrompt } from '~/components/SignInPrompt';
 import { authClient } from '~/lib/auth-client';
 import { getJson, messageOf, postJson } from '~/lib/json-request';
 import { createPrivatePageHead } from '~/lib/social-meta';
-
-const ChooseUsernamePrompt = lazy(() =>
-  import('~/components/settings/UsernameForm').then((module) => ({ default: module.ChooseUsernamePrompt })),
-);
 
 const describeSchema = z.object({
   clientName: z.string(),
@@ -43,14 +39,7 @@ function OAuthAuthorizePage() {
   if (!session) {
     return <SignInPrompt title="Sign in to connect your app." returnTo={`/oauth/authorize${searchStr}`} />;
   }
-  return (
-    <>
-      <ConsentCard searchStr={searchStr} userEmail={session.user.email} />
-      <Suspense fallback={null}>
-        <ChooseUsernamePrompt />
-      </Suspense>
-    </>
-  );
+  return <ConsentCard searchStr={searchStr} userEmail={session.user.email} />;
 }
 
 function ConsentCard({ searchStr, userEmail }: { searchStr: string; userEmail: string }) {

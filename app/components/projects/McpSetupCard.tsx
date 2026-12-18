@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Button } from '@ui/Button';
-import { CheckIcon, CopyIcon } from '~/components/ui/inline-icons';
+import { Button, buttonClassNames } from '@ui/Button';
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
 import { classNames } from '~/utils/classNames';
 
 type McpClientId = 'gemini' | 'claude' | 'antigravity' | 'codex' | 'chrome';
@@ -11,6 +11,8 @@ type McpClientConfig = {
   fileHint: string | null;
   snippetLabel: string;
   snippet: (mcpUrl: string) => string;
+  connectHref?: (mcpUrl: string) => string;
+  connectLabel?: string;
   step: (mcpUrl: string) => string;
 };
 
@@ -21,17 +23,32 @@ const MCP_CLIENTS: readonly McpClientConfig[] = [
     fileHint: 'Web + Android/iOS',
     snippetLabel: 'Gemini MCP server URL',
     snippet: (mcpUrl) => mcpUrl,
+    connectHref: (mcpUrl) => `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
+    connectLabel: 'Connect in Gemini',
     step: () =>
-      'Open gemini.google.com/customize/connectors → Add custom connector → paste this URL → sign in with Google. Syncs to Gemini on Android and iOS.',
+      'Click Connect in Gemini (pre-fills this URL), or open gemini.google.com/customize/connectors → Create custom app. Syncs automatically to Gemini on Android and iOS.',
   },
   {
     id: 'claude',
     label: 'Claude',
-    fileHint: 'Web, mobile, desktop, CLI',
+    fileHint: 'Web, iOS/Android, Mac & CLI',
     snippetLabel: 'Claude MCP server URL',
     snippet: (mcpUrl) => mcpUrl,
+    connectHref: () => 'https://claude.ai/directory/ghostbuild',
+    connectLabel: 'Connect in Claude',
     step: (mcpUrl) =>
-      `Settings → Connectors → Add custom connector → paste this URL → Connect. For Claude Code: claude mcp add --transport http ghostbuild ${mcpUrl}`,
+      `Click Connect in Claude (syncs to Claude on web, Mac, iOS, and Android). For Claude Code: claude mcp add --transport http ghostbuild ${mcpUrl}`,
+  },
+  {
+    id: 'codex',
+    label: 'ChatGPT / Codex',
+    fileHint: 'Web, iOS/Android, Mac & CLI',
+    snippetLabel: 'ChatGPT MCP server URL',
+    snippet: (mcpUrl) => mcpUrl,
+    connectHref: () => 'https://chatgpt.com/#settings/Connectors',
+    connectLabel: 'Open ChatGPT Connectors',
+    step: (mcpUrl) =>
+      `Click Open ChatGPT Connectors (copies this URL) → enable Developer Mode → Create app → paste & connect (syncs to ChatGPT on Mac, iOS, and Android). For Codex CLI: codex mcp add ghostbuild --url ${mcpUrl}`,
   },
   {
     id: 'antigravity',
@@ -52,15 +69,6 @@ const MCP_CLIENTS: readonly McpClientConfig[] = [
       ),
     step: () =>
       'Add to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop and agy CLI), then authenticate in MCP Servers.',
-  },
-  {
-    id: 'codex',
-    label: 'ChatGPT / Codex',
-    fileHint: '~/.codex/config.toml',
-    snippetLabel: 'Codex MCP config',
-    snippet: (mcpUrl) => `[mcp_servers.ghostbuild]\nurl = "${mcpUrl}"`,
-    step: (mcpUrl) =>
-      `Add to ~/.codex/config.toml and run codex mcp login ghostbuild, or paste ${mcpUrl} into ChatGPT Connectors.`,
   },
   {
     id: 'chrome',
@@ -125,6 +133,25 @@ export function McpSetupCard({ origin }: { origin?: string }) {
         </div>
         {app.fileHint ? <code className="font-mono text-[11px] text-content-tertiary">{app.fileHint}</code> : null}
       </div>
+
+      {app.connectHref && app.connectLabel ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={app.connectHref(mcpUrl)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => {
+              if (app.id === 'codex') {
+                void copySnippet();
+              }
+            }}
+            className={buttonClassNames({ variant: 'primary', size: 'sm' })}
+          >
+            {app.connectLabel}
+            <ExternalLinkIcon className="size-3.5" aria-hidden />
+          </a>
+        </div>
+      ) : null}
 
       <div className="flex min-w-0 items-start gap-2">
         <pre

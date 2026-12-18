@@ -72,6 +72,31 @@ describe('Homepage', () => {
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
+
+    const mcpLink = document.querySelector<HTMLAnchorElement>('a[href="/support#connect-your-ai-app-mcp"]');
+    expect(mcpLink).not.toBeNull();
+    await act(async () => {
+      mcpLink?.click();
+    });
+    const geminiLink = document.querySelector<HTMLAnchorElement>(
+      'a[href^="https://gemini.google.com/customize/connectors?mcp_url="]',
+    );
+    expect(geminiLink?.textContent).toContain('Connect in Gemini');
+
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    await act(async () => {
+      tabs.find((tab) => tab.textContent === 'Claude')?.click();
+    });
+    expect(
+      document.querySelector<HTMLAnchorElement>('a[href="https://claude.ai/directory/ghostbuild"]')?.textContent,
+    ).toContain('Connect in Claude');
+
+    await act(async () => {
+      tabs.find((tab) => tab.textContent === 'ChatGPT / Codex')?.click();
+    });
+    expect(
+      document.querySelector<HTMLAnchorElement>('a[href="https://chatgpt.com/#settings/Connectors"]')?.textContent,
+    ).toContain('Open ChatGPT Connectors');
   });
 
   it('renders the Live on GhostBuild visual showcase strip when featured projects exist', async () => {

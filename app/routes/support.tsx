@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { McpSetupCard } from '~/components/projects/McpSetupCard';
 import { TrustPage, TrustPairs, TrustSection } from '~/components/trust/TrustPage';
 import {
   CLOUDCHEF_SUPPORT_URL,
@@ -71,6 +72,7 @@ function SupportPage() {
           Connect any Streamable HTTP MCP client directly to <code>https://ghostbuild.dev/mcp</code> (OAuth 2.1 + PKCE
           with rotating refresh tokens; no CLI or manual token needed):
         </p>
+        <McpSetupCard origin="https://ghostbuild.dev" />
         <TrustPairs
           items={[
             {
@@ -78,20 +80,42 @@ function SupportPage() {
               detail: (
                 <>
                   Open{' '}
-                  <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
-                    gemini.google.com/customize/connectors
+                  <a
+                    href="https://gemini.google.com/customize/connectors?mcp_url=https%3A%2F%2Fghostbuild.dev%2Fmcp"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    Connect in Gemini
                   </a>{' '}
-                  → Add custom connector → <code>https://ghostbuild.dev/mcp</code> → sign in with Google. Syncs
-                  automatically to the Gemini mobile apps.
+                  (or <code>gemini.google.com/customize/connectors</code> → Create custom app) → sign in with Google.
+                  Syncs automatically to the Gemini mobile apps.
                 </>
               ),
             },
             {
-              term: 'Claude (web, mobile, desktop, Chrome & CLI)',
+              term: 'Claude (web, iOS/Android, Mac, Chrome & CLI)',
               detail: (
                 <>
-                  Settings → Connectors → Add custom connector → <code>https://ghostbuild.dev/mcp</code>. For Claude
-                  Code: <code>claude mcp add --transport http ghostbuild https://ghostbuild.dev/mcp</code>.
+                  Open{' '}
+                  <a href="https://claude.ai/directory/ghostbuild" rel="noreferrer" target="_blank">
+                    Connect in Claude
+                  </a>{' '}
+                  (syncs automatically to Claude on web, Mac, iOS, and Android). For Claude Code:{' '}
+                  <code>claude mcp add --transport http ghostbuild https://ghostbuild.dev/mcp</code>.
+                </>
+              ),
+            },
+            {
+              term: 'ChatGPT & Codex (web, iOS/Android, Mac & CLI)',
+              detail: (
+                <>
+                  Open{' '}
+                  <a href="https://chatgpt.com/#settings/Connectors" rel="noreferrer" target="_blank">
+                    ChatGPT Connectors
+                  </a>{' '}
+                  → enable Developer Mode → Create app → paste <code>https://ghostbuild.dev/mcp</code> (syncs to ChatGPT
+                  on Mac, iOS, and Android). For Codex CLI:{' '}
+                  <code>codex mcp add ghostbuild --url https://ghostbuild.dev/mcp</code>.
                 </>
               ),
             },
@@ -101,16 +125,6 @@ function SupportPage() {
                 <>
                   Add <code>{`{ "mcpServers": { "ghostbuild": { "url": "https://ghostbuild.dev/mcp" } } }`}</code> to{' '}
                   <code>~/.gemini/config/mcp_config.json</code>, then authenticate in MCP Servers.
-                </>
-              ),
-            },
-            {
-              term: 'ChatGPT & Codex',
-              detail: (
-                <>
-                  In ChatGPT Connectors, add <code>https://ghostbuild.dev/mcp</code>. In Codex, add{' '}
-                  <code>[mcp_servers.ghostbuild]</code> with <code>url = &quot;https://ghostbuild.dev/mcp&quot;</code>{' '}
-                  to <code>~/.codex/config.toml</code> and run <code>codex mcp login ghostbuild</code>.
                 </>
               ),
             },

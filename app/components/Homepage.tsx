@@ -1,6 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
+import { Modal } from '@ui/Modal';
+import { McpSetupCard } from '~/components/projects/McpSetupCard';
 import { ShowcaseProjectCard } from '~/components/showcase/ShowcaseProjectCard';
 import { LazyToaster } from '~/components/ui/LazyToaster';
 import { authClient } from '~/lib/auth-client';
@@ -14,6 +16,7 @@ const getProjectsHome = createClientOnlyFn(() => LazyProjectsHome);
 
 export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicProjectView[] }) {
   const { data: session } = authClient.useSession();
+  const [connectOpen, setConnectOpen] = useState(false);
   const signedIn = Boolean(session);
   const ProjectsHome = signedIn ? getProjectsHome() : undefined;
 
@@ -45,13 +48,16 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                   $5/mo
                 </Link>
                 {' · '}
-                <Link
-                  to="/support"
-                  hash="connect-your-ai-app-mcp"
+                <a
+                  href="/support#connect-your-ai-app-mcp"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setConnectOpen(true);
+                  }}
                   className="text-content-secondary no-underline hover:text-content-primary"
                 >
                   ghostbuild.dev/mcp
-                </Link>
+                </a>
               </p>
             </div>
           </section>
@@ -59,6 +65,16 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
           {featuredProjects.length > 0 ? <FeaturedGallery projects={featuredProjects} /> : null}
         </div>
       )}
+
+      {connectOpen ? (
+        <Modal
+          onClose={() => setConnectOpen(false)}
+          title="Connect your AI"
+          description="Use Gemini, Claude, Antigravity, Codex, or Chrome extensions directly with your GhostBuild repos."
+        >
+          <McpSetupCard />
+        </Modal>
+      ) : null}
 
       <LazyToaster />
     </div>

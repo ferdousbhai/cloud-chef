@@ -58,6 +58,8 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 const MAX_DEPLOY_WAIT_SECONDS = 25;
 const DEPLOY_WAIT_POLL_MS = 1_500;
+const INLINE_DEPLOY_WAIT_MS = 2_500;
+const INLINE_DEPLOY_POLL_MS = 500;
 const AUTO_FAILURE_LOG_MAX_CHARS = 12_000;
 const IN_PROGRESS_DEPLOY_STATES = new Set(['queued', 'building', 'deploying']);
 const SERVER_INFO = {
@@ -788,17 +790,57 @@ async function resolveProjectRef(
   return { error: `No project matched "${ref}". Call list_projects to see your projects.` };
 }
 
-async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+async function readErrorMessage(response: Response, fallback: string, origin?: string): Promise<string> {
   const text = await response.text().catch(() => '');
+  let message = text.trim().slice(0, 300) || fallback;
   try {
     const parsed = runtimeErrorSchema.safeParse(JSON.parse(text));
     if (parsed.success && parsed.data.error) {
-      return parsed.data.error;
+      message = parsed.data.error;
     }
   } catch {
     // Plain text error body
   }
-  return text.trim().slice(0, 300) || fallback;
+  if (response.status === 402 && origin && !message.includes('/pricing')) {
+    return `${message} Start Starter ($5/mo): ${origin}/pricing?checkout=starter`;
+  }
+  return message;
+}
+
+/**
+ * Checks whether a freshly pushed deploy has already finished (or finishes within ~2.5s for fast static sites).
+ * Returns immediately with `null` when no deployment row is tracked yet so unit tests and slow builds never block.
+ */
+async function waitBrieflyForFastDeploy(
+  db: D1Database,
+  projectId: string,
+  commitPrefix: string | null,
+  signal: AbortSignal,
+): Promise<{ state: string; liveUrl: string | null; deploymentId: string } | null> {
+  const findMatch = (runs: Awaited<ReturnType<typeof latestDeployments>>) => {
+    if (commitPrefix) {
+      return runs.find((run) => run.commit.toLowerCase().startsWith(commitPrefix)) ?? null;
+    }
+    return runs[0] ?? null;
+  };
+  let target = findMatch(await latestDeployments(db, projectId, 3));
+  if (!target) {
+    return null;
+  }
+  const deadline = Date.now() + INLINE_DEPLOY_WAIT_MS;
+  while (IN_PROGRESS_DEPLOY_STATES.has(target.state) && Date.now() < deadline && !signal.aborted) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      break;
+    }
+    await abortableSleep(Math.min(INLINE_DEPLOY_POLL_MS, remaining), signal);
+    const next = findMatch(await latestDeployments(db, projectId, 3));
+    if (!next) {
+      break;
+    }
+    target = next;
+  }
+  return { state: target.state, liveUrl: target.url, deploymentId: target.id };
 }
 
 function bearerHeaderOf(request: Request): string {
@@ -934,7 +976,7 @@ async function handleCreateProject(
     env: context.env,
   });
   if (!createdRes.ok) {
-    return toolError(await readErrorMessage(createdRes, 'Could not create the project.'));
+    return toolError(await readErrorMessage(createdRes, 'Could not create the project.', origin));
   }
   const createdSchema = z.object({
     project: z.object({
@@ -967,19 +1009,26 @@ async function handleCreateProject(
       visibilityNote = await readErrorMessage(visRes, 'Project remained private.');
     }
   }
+  const fastDeploy =
+    files.length > 0 ? await waitBrieflyForFastDeploy(context.env.DB, created.id, null, context.request.signal) : null;
   const fresh = await findAccessibleProject(context.env.DB, created.id, context.userId);
+  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? fresh?.siteUrl ?? null) : null;
+  const projectRef = fresh?.fullName ?? created.fullName ?? created.id;
   return toolOk({
-    project: fresh?.fullName ?? created.fullName ?? created.id,
+    project: projectRef,
     id: created.id,
     name: created.name,
     visibility,
     visibilityNote,
     projectUrl: projectPageUrl(origin, fresh ?? created),
+    liveUrl,
+    deployState: fastDeploy?.state ?? null,
     gitUrl: created.gitUrl,
     shippingStarted: files.length > 0,
-    nextStep:
-      files.length > 0
-        ? `Call get_deploy_status(project="${fresh?.fullName ?? created.fullName ?? created.id}", waitSeconds=20) to get the live https://<app>.ghostbuild.dev URL.`
+    nextStep: liveUrl
+      ? `Live now at ${liveUrl}.`
+      : files.length > 0
+        ? `Call get_deploy_status(project="${projectRef}", waitSeconds=20) to get the live https://<app>.ghostbuild.dev URL.`
         : 'Call push_files to commit files and ship this project live.',
   });
 }
@@ -1333,7 +1382,7 @@ async function handleEditFiles(
     }),
   });
   if (!response.ok) {
-    return toolError(await readErrorMessage(response, 'Could not commit edited files.'));
+    return toolError(await readErrorMessage(response, 'Could not commit edited files.', origin));
   }
   const commitSchema = z.object({
     commit: z.string(),
@@ -1346,19 +1395,28 @@ async function handleEditFiles(
     return toolError('Edit commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
+  const fastDeploy = parsed.data.deployable
+    ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
+    : null;
+  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? project.siteUrl ?? null) : null;
+  const projectRef = project.fullName ?? project.id;
   return toolOk({
-    project: project.fullName ?? project.id,
+    project: projectRef,
     branch: parsed.data.branch,
     commit: shortCommit,
     editedFiles: uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 })),
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
+    liveUrl,
+    deployState: fastDeploy?.state ?? null,
     projectUrl: projectPageUrl(origin, project),
-    nextStep: parsed.data.deployable
-      ? `Build & deploy started. Call get_deploy_status(project="${project.fullName ?? project.id}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
-      : parsed.data.unchanged
-        ? 'No file contents changed compared to the current commit.'
-        : 'Saved as code.',
+    nextStep: liveUrl
+      ? `Live now at ${liveUrl}.`
+      : parsed.data.deployable
+        ? `Build & deploy started. Call get_deploy_status(project="${projectRef}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
+        : parsed.data.unchanged
+          ? 'No file contents changed compared to the current commit.'
+          : 'Saved as code.',
   });
 }
 
@@ -1395,7 +1453,7 @@ async function handlePushFiles(
     }),
   });
   if (!response.ok) {
-    return toolError(await readErrorMessage(response, 'Could not commit files to this project.'));
+    return toolError(await readErrorMessage(response, 'Could not commit files to this project.', origin));
   }
   const commitSchema = z.object({
     commit: z.string(),
@@ -1408,18 +1466,27 @@ async function handlePushFiles(
     return toolError('Commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
+  const fastDeploy = parsed.data.deployable
+    ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
+    : null;
+  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? project.siteUrl ?? null) : null;
+  const projectRef = project.fullName ?? project.id;
   return toolOk({
-    project: project.fullName ?? project.id,
+    project: projectRef,
     branch: parsed.data.branch,
     commit: shortCommit,
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
+    liveUrl,
+    deployState: fastDeploy?.state ?? null,
     projectUrl: projectPageUrl(origin, project),
-    nextStep: parsed.data.deployable
-      ? `Build & deploy started. Call get_deploy_status(project="${project.fullName ?? project.id}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
-      : parsed.data.unchanged
-        ? 'No files changed compared to the current commit.'
-        : 'Saved as code (add index.html, a web app build script, or ghostbuild.json to ship live).',
+    nextStep: liveUrl
+      ? `Live now at ${liveUrl}.`
+      : parsed.data.deployable
+        ? `Build & deploy started. Call get_deploy_status(project="${projectRef}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
+        : parsed.data.unchanged
+          ? 'No files changed compared to the current commit.'
+          : 'Saved as code (add index.html, a web app build script, or ghostbuild.json to ship live).',
   });
 }
 
@@ -2290,10 +2357,10 @@ export function mcpServerCardAction({ request }: { request: Request }): Response
       skill: `${origin}/cli/SKILL.md`,
       cliInstall: `curl -fsSL ${origin}/install.sh | bash`,
       setup: {
-        gemini: `Open https://gemini.google.com/customize/connectors -> Add custom connector -> ${origin}/mcp (syncs automatically to Gemini Android/iOS).`,
-        claude: `Settings -> Connectors -> Add custom connector -> ${origin}/mcp, or run: claude mcp add --transport http ghostbuild ${origin}/mcp`,
+        gemini: `Open https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(`${origin}/mcp`)} (or Create custom app -> ${origin}/mcp; syncs automatically to Gemini Android/iOS).`,
+        claude: `Open https://claude.ai/directory/ghostbuild (syncs to Claude web, Mac, iOS, and Android), or run: claude mcp add --transport http ghostbuild ${origin}/mcp`,
         antigravity: `Add {"mcpServers":{"ghostbuild":{"url":"${origin}/mcp"}}} to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop and agy CLI).`,
-        chatgptCodex: `Add ${origin}/mcp in ChatGPT Connectors, or add [mcp_servers.ghostbuild] url = "${origin}/mcp" to ~/.codex/config.toml and run codex mcp login ghostbuild.`,
+        chatgptCodex: `Open https://chatgpt.com/#settings/Connectors -> Developer Mode -> Create app -> ${origin}/mcp (syncs to ChatGPT Mac/iOS/Android), or run: codex mcp add ghostbuild --url ${origin}/mcp`,
         chromeExtensions: `Connect to ${origin}/mcp (Streamable HTTP, CORS enabled, chrome-extension:// OAuth callbacks supported).`,
       },
       tools: MCP_TOOLS.map((tool) => ({
