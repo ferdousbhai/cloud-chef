@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from '@cloudchef/account-runtime/protocol';
 import { readOnlyDb, type D1ReadClient } from '~/lib/.server/d1-read';
+import { fetchAccountRuntime, type AccountRuntimeTarget } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { isSecretFilePath } from '~/lib/.server/cloudflare/secret-scanner';
 import { secretFileRefusal } from '~/lib/.server/cloudflare/git-proxy';
@@ -966,6 +967,7 @@ async function handleCreateProject(
   if (files.length === 0) {
     createUrl.searchParams.set('empty', '1');
   } else {
+    createUrl.searchParams.set('waitForStatic', '1');
     headers.set('content-type', 'application/zip');
     const encoder = new TextEncoder();
     body = zipStream(
@@ -984,13 +986,15 @@ async function handleCreateProject(
   if (!createdRes.ok) {
     return toolError(await readErrorMessage(createdRes, 'Could not create the project.', origin));
   }
-  const createdSchema = z.object({
+  const createdSchema = z.looseObject({
     project: z.object({
       id: z.string(),
       name: z.string(),
       fullName: z.nullable(z.string()),
       gitUrl: z.string(),
     }),
+    deployState: z.optional(z.string()),
+    liveUrl: z.optional(z.nullable(z.string())),
   });
   const createdParsed = createdSchema.safeParse(await createdRes.json().catch(() => null));
   if (!createdParsed.success) {
@@ -1015,10 +1019,21 @@ async function handleCreateProject(
       visibilityNote = await readErrorMessage(visRes, 'Project remained private.');
     }
   }
-  const fastDeploy =
-    files.length > 0 ? await waitBrieflyForFastDeploy(context.env.DB, created.id, null, context.request.signal) : null;
+  const inlineState = createdParsed.data.deployState ?? null;
+  const inlineLiveUrl = createdParsed.data.liveUrl ?? null;
+  const shouldPollFastDeploy =
+    files.length > 0 && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
+  const fastDeploy = shouldPollFastDeploy
+    ? await waitBrieflyForFastDeploy(context.env.DB, created.id, null, context.request.signal)
+    : null;
   const fresh = await findAccessibleProject(context.env.DB, created.id, context.userId);
-  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? fresh?.siteUrl ?? null) : null;
+  const deployState = fastDeploy?.state ?? inlineState;
+  const liveUrl =
+    inlineState === 'live'
+      ? (inlineLiveUrl ?? fresh?.siteUrl ?? null)
+      : fastDeploy?.state === 'live'
+        ? (fastDeploy.liveUrl ?? fresh?.siteUrl ?? null)
+        : null;
   const projectRef = fresh?.fullName ?? created.fullName ?? created.id;
   return toolOk({
     project: projectRef,
@@ -1028,7 +1043,7 @@ async function handleCreateProject(
     visibilityNote,
     projectUrl: projectPageUrl(origin, fresh ?? created),
     liveUrl,
-    deployState: fastDeploy?.state ?? null,
+    deployState,
     gitUrl: created.gitUrl,
     shippingStarted: files.length > 0,
     nextStep: liveUrl
@@ -1061,7 +1076,7 @@ async function handleListFiles(
   if (args.ref) {
     target.searchParams.set('ref', args.ref);
   }
-  const response = await fetch(target, {
+  const response = await fetchAccountRuntime(context.env, runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(context.request) },
   });
   if (!response.ok) {
@@ -1133,7 +1148,7 @@ async function handleReadFile(
 
   if (args.paths && args.paths.length > 0) {
     const requestedPaths = [...new Set(args.paths)];
-    const batchRes = await fetch(new URL('/v1/projects/blobs', runtime.endpoint), {
+    const batchRes = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/blobs', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -1200,7 +1215,9 @@ async function handleReadFile(
         if (args.ref) {
           target.searchParams.set('ref', args.ref);
         }
-        const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+        const res = await fetchAccountRuntime(context.env, runtime, target, {
+          headers: { authorization: `Bearer ${runtime.token}`, origin },
+        });
         if (res.status === 404) {
           return { path, missing: true };
         }
@@ -1244,7 +1261,7 @@ async function handleReadFile(
   if (args.ref) {
     target.searchParams.set('ref', args.ref);
   }
-  const response = await fetch(target, {
+  const response = await fetchAccountRuntime(context.env, runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin },
   });
   if (!response.ok) {
@@ -1323,7 +1340,7 @@ async function handleSearchFiles(
   if (args.limit !== undefined) {
     target.searchParams.set('limit', String(args.limit));
   }
-  const response = await fetch(target, {
+  const response = await fetchAccountRuntime(context.env, runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin },
   });
   if (response.status === 404) {
@@ -1333,7 +1350,7 @@ async function handleSearchFiles(
     if (args.ref) {
       treeUrl.searchParams.set('ref', args.ref);
     }
-    const treeRes = await fetch(treeUrl, {
+    const treeRes = await fetchAccountRuntime(context.env, runtime, treeUrl, {
       headers: { authorization: `Bearer ${runtime.token}`, origin },
     });
     if (!treeRes.ok) {
@@ -1414,7 +1431,7 @@ async function handleEditFiles(
   const message = args.message ?? `Edit ${uniquePaths.slice(0, 3).join(', ')} via GhostBuild MCP`;
 
   // Fast path: send surgical edits directly to the runtime so blobs are read and patched in one single hop.
-  let response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+  let response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -1426,6 +1443,7 @@ async function handleEditFiles(
       branch,
       message,
       edits: args.edits,
+      waitForStaticPublish: true,
     }),
   });
 
@@ -1458,7 +1476,9 @@ async function handleEditFiles(
           url.searchParams.set('project', project.id);
           url.searchParams.set('path', path);
           url.searchParams.set('ref', ref);
-          return fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+          return fetchAccountRuntime(context.env, runtime, url, {
+            headers: { authorization: `Bearer ${runtime.token}`, origin },
+          });
         };
         let blobRes = await fetchBlobAt(branch);
         if (blobRes.status === 404 && branch !== 'main') {
@@ -1500,7 +1520,7 @@ async function handleEditFiles(
     }
     fallbackEditedFiles = uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 }));
     const files = uniquePaths.map((path) => ({ path, content: fileContents.get(path) ?? '' }));
-    response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+    response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -1525,6 +1545,8 @@ async function handleEditFiles(
     branch: z.string(),
     unchanged: z.boolean(),
     deployable: z.boolean(),
+    deployState: z.optional(z.string()),
+    liveUrl: z.optional(z.nullable(z.string())),
     editedFiles: z.optional(z.array(z.object({ path: z.string(), replacements: z.number() }))),
   });
   const parsed = commitSchema.safeParse(await response.json().catch(() => null));
@@ -1532,10 +1554,20 @@ async function handleEditFiles(
     return toolError('Edit commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
-  const fastDeploy = parsed.data.deployable
+  const inlineState = parsed.data.deployState ?? null;
+  const inlineLiveUrl = parsed.data.liveUrl ?? null;
+  const shouldPoll =
+    parsed.data.deployable && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
+  const fastDeploy = shouldPoll
     ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
     : null;
-  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? project.siteUrl ?? null) : null;
+  const deployState = fastDeploy?.state ?? inlineState;
+  const liveUrl =
+    inlineState === 'live'
+      ? (inlineLiveUrl ?? project.siteUrl ?? null)
+      : fastDeploy?.state === 'live'
+        ? (fastDeploy.liveUrl ?? project.siteUrl ?? null)
+        : null;
   const projectRef = project.fullName ?? project.id;
   const editedFiles =
     parsed.data.editedFiles ?? fallbackEditedFiles ?? uniquePaths.map((path) => ({ path, replacements: 1 }));
@@ -1547,7 +1579,7 @@ async function handleEditFiles(
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
     liveUrl,
-    deployState: fastDeploy?.state ?? null,
+    deployState,
     projectUrl: projectPageUrl(origin, project),
     nextStep: liveUrl
       ? `Live now at ${liveUrl}.`
@@ -1576,7 +1608,7 @@ async function handlePushFiles(
     return toolError(runtime.refusal);
   }
   const origin = publicOrigin(context.request);
-  const response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+  const response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -1589,26 +1621,39 @@ async function handlePushFiles(
       message: args.message ?? 'Update project via GhostBuild MCP',
       files: args.files ?? [],
       deletePaths: args.deletePaths ?? [],
+      waitForStaticPublish: true,
     }),
   });
   if (!response.ok) {
     return toolError(await readErrorMessage(response, 'Could not commit files to this project.', origin));
   }
-  const commitSchema = z.object({
+  const commitSchema = z.looseObject({
     commit: z.string(),
     branch: z.string(),
     unchanged: z.boolean(),
     deployable: z.boolean(),
+    deployState: z.optional(z.string()),
+    liveUrl: z.optional(z.nullable(z.string())),
   });
   const parsed = commitSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
     return toolError('Commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
-  const fastDeploy = parsed.data.deployable
+  const inlineState = parsed.data.deployState ?? null;
+  const inlineLiveUrl = parsed.data.liveUrl ?? null;
+  const shouldPoll =
+    parsed.data.deployable && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
+  const fastDeploy = shouldPoll
     ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
     : null;
-  const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? project.siteUrl ?? null) : null;
+  const deployState = fastDeploy?.state ?? inlineState;
+  const liveUrl =
+    inlineState === 'live'
+      ? (inlineLiveUrl ?? project.siteUrl ?? null)
+      : fastDeploy?.state === 'live'
+        ? (fastDeploy.liveUrl ?? project.siteUrl ?? null)
+        : null;
   const projectRef = project.fullName ?? project.id;
   return toolOk({
     project: projectRef,
@@ -1617,7 +1662,7 @@ async function handlePushFiles(
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
     liveUrl,
-    deployState: fastDeploy?.state ?? null,
+    deployState,
     projectUrl: projectPageUrl(origin, project),
     nextStep: liveUrl
       ? `Live now at ${liveUrl}.`
@@ -1695,7 +1740,7 @@ async function handleGetDeployStatus(
     if (!('refusal' in runtime)) {
       const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
       target.search = new URLSearchParams({ project: project.id, deployment: logTarget.id }).toString();
-      const logRes = await fetch(target, {
+      const logRes = await fetchAccountRuntime(context.env, runtime, target, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (logRes.ok) {
@@ -1775,7 +1820,8 @@ async function handleGetRuntimeLogs(
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 
 async function resolveCommitHash(
-  runtime: { endpoint: string; token: string },
+  env: Env,
+  runtime: AccountRuntimeTarget,
   origin: string,
   projectId: string,
   rawCommit: string,
@@ -1789,7 +1835,9 @@ async function resolveCommitHash(
   url.searchParams.set('project', projectId);
   url.searchParams.set('ref', ref);
   url.searchParams.set('limit', '100');
-  const res = await fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+  const res = await fetchAccountRuntime(env, runtime, url, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin },
+  });
   if (!res.ok) {
     return { error: await readErrorMessage(res, `Could not look up commit "${rawCommit}".`) };
   }
@@ -1840,7 +1888,9 @@ async function handleInspectProject(
       if (args.ref) {
         target.searchParams.set('ref', args.ref);
       }
-      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      const res = await fetchAccountRuntime(context.env, runtime, target, {
+        headers: { authorization: `Bearer ${runtime.token}`, origin },
+      });
       const latest = recentRuns[0] ?? null;
       const latestDeploy = latest
         ? {
@@ -1894,7 +1944,9 @@ async function handleInspectProject(
       if (args.ref) {
         treeUrl.searchParams.set('ref', args.ref);
       }
-      const treeRes = await fetch(treeUrl, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      const treeRes = await fetchAccountRuntime(context.env, runtime, treeUrl, {
+        headers: { authorization: `Bearer ${runtime.token}`, origin },
+      });
       if (!treeRes.ok) {
         return toolError(await readErrorMessage(treeRes, 'Could not load project overview.'));
       }
@@ -1946,7 +1998,9 @@ async function handleInspectProject(
         target.searchParams.set('ref', args.ref);
       }
       target.searchParams.set('limit', String(limit));
-      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      const res = await fetchAccountRuntime(context.env, runtime, target, {
+        headers: { authorization: `Bearer ${runtime.token}`, origin },
+      });
       if (!res.ok) {
         return toolError(await readErrorMessage(res, 'Could not load project history.'));
       }
@@ -1989,14 +2043,23 @@ async function handleInspectProject(
       if ('refusal' in runtime) {
         return toolError(runtime.refusal);
       }
-      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit, args.ref ?? 'main');
+      const resolvedCommit = await resolveCommitHash(
+        context.env,
+        runtime,
+        origin,
+        project.id,
+        args.commit,
+        args.ref ?? 'main',
+      );
       if ('error' in resolvedCommit) {
         return toolError(resolvedCommit.error);
       }
       const target = new URL('/v1/projects/commit-diff', runtime.endpoint);
       target.searchParams.set('project', project.id);
       target.searchParams.set('commit', resolvedCommit.commit);
-      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      const res = await fetchAccountRuntime(context.env, runtime, target, {
+        headers: { authorization: `Bearer ${runtime.token}`, origin },
+      });
       if (!res.ok) {
         return toolError(await readErrorMessage(res, 'Could not read commit diff.'));
       }
@@ -2260,11 +2323,11 @@ async function handleManageProject(
       if ('refusal' in runtime) {
         return toolError(runtime.refusal);
       }
-      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit);
+      const resolvedCommit = await resolveCommitHash(context.env, runtime, origin, project.id, args.commit);
       if ('error' in resolvedCommit) {
         return toolError(resolvedCommit.error);
       }
-      const res = await fetch(new URL('/v1/projects/restore', runtime.endpoint), {
+      const res = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/restore', runtime.endpoint), {
         method: 'POST',
         headers: {
           authorization: `Bearer ${runtime.token}`,

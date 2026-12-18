@@ -77,16 +77,26 @@ function isSafeRef(ref: string): boolean {
   );
 }
 
-/** Evaluates in the Worker whether `commit` is deployable (zero-config web/static, `cloudchef.json`, or legacy config). */
-export async function isCommitDeployable(store: ProjectRepositories, repo: string, commit: string): Promise<boolean> {
+/** Evaluates in the Worker whether `commit` is deployable and whether it can publish inline without a container. */
+async function inspectCommitBuildPlan(
+  store: ProjectRepositories,
+  repo: string,
+  commit: string,
+): Promise<{ deployable: boolean; isFastStatic: boolean }> {
   const tree = await store.readTreeAt(repo, commit).catch(() => null);
   if (!tree) {
-    return true;
+    return { deployable: true, isFastStatic: false };
   }
   if (!hasDeployableProjectFiles(tree.files)) {
-    return false;
+    return { deployable: false, isFastStatic: false };
   }
-  return (await store.withBlobReader(repo, (read) => readBuildPlan(tree.files, read))).deployable;
+  const plan = await store.withBlobReader(repo, (read) => readBuildPlan(tree.files, read));
+  return { deployable: plan.deployable, isFastStatic: plan.deployable && plan.mode === 'static-raw' };
+}
+
+/** Evaluates in the Worker whether `commit` is deployable (zero-config web/static, `cloudchef.json`, or legacy config). */
+export async function isCommitDeployable(store: ProjectRepositories, repo: string, commit: string): Promise<boolean> {
+  return (await inspectCommitBuildPlan(store, repo, commit)).deployable;
 }
 
 /** Enqueues a build when the commit is deployable (static site, web app, `cloudchef.json`, or legacy config); code-only commits skip silently. */
@@ -99,18 +109,33 @@ async function enqueueDeployIfConfigured(args: {
   branch: string;
   commit: string;
   event: string;
-}): Promise<void> {
-  if (!(await isCommitDeployable(args.store, args.repo, args.commit))) {
-    return;
+  waitForStaticPublish?: boolean;
+}): Promise<{
+  deployable: boolean;
+  deployState?: 'live' | 'failed' | 'not_deployable' | 'building' | 'deploying';
+  liveUrl?: string | null;
+}> {
+  const plan = await inspectCommitBuildPlan(args.store, args.repo, args.commit);
+  if (!plan.deployable) {
+    return { deployable: false };
   }
-  await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(args.orgProjectId))
+  const enqueued = await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(args.orgProjectId))
     .enqueue({
       orgProjectId: args.orgProjectId,
       userId: args.userId,
       branch: args.branch,
       commit: args.commit,
+      runInline: Boolean(args.waitForStaticPublish && plan.isFastStatic),
     })
-    .catch((error: Error) => console.warn({ event: args.event, message: error.message }));
+    .catch((error: Error) => {
+      console.warn({ event: args.event, message: error.message });
+      return null;
+    });
+  return {
+    deployable: true,
+    deployState: enqueued?.state ?? (plan.isFastStatic ? 'deploying' : 'building'),
+    liveUrl: enqueued?.liveUrl ?? null,
+  };
 }
 
 function jsonError(error: string, status: number): Response {
@@ -243,9 +268,10 @@ export async function accountProjectUploadAction(args: {
       await store.deleteRepo(repo).catch(() => undefined);
       throw error;
     }
+    let deployResult: Awaited<ReturnType<typeof enqueueDeployIfConfigured>> = { deployable: false };
     try {
       await registerUploadedProject(args.env, identity, { orgProjectId: projectId, name, repo });
-      await enqueueDeployIfConfigured({
+      deployResult = await enqueueDeployIfConfigured({
         env: args.env,
         store,
         repo,
@@ -254,6 +280,7 @@ export async function accountProjectUploadAction(args: {
         branch: MAIN_BRANCH,
         commit,
         event: 'upload_deploy_not_started',
+        waitForStaticPublish: args.url.searchParams.get('waitForStatic') === '1',
       });
     } catch (error) {
       if (error instanceof ProjectRefusalError) {
@@ -264,7 +291,15 @@ export async function accountProjectUploadAction(args: {
         "CloudChef couldn't confirm the project was added. Reload the projects page: if it's there, it's ready; if not, upload the ZIP again.",
       );
     }
-    return Response.json({ projectId, initialId: projectId }, { status: 201, headers: NO_STORE });
+    return Response.json(
+      {
+        projectId,
+        initialId: projectId,
+        deployState: deployResult.deployState,
+        liveUrl: deployResult.liveUrl,
+      },
+      { status: 201, headers: NO_STORE },
+    );
   } catch (error) {
     return error instanceof Error
       ? mapErrorResponse(error, 'The ZIP could not be uploaded. Try again.')
@@ -1612,6 +1647,7 @@ const commitFilesBodySchema = z.strictObject({
     z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
   ),
   replaceAll: z.optional(z.boolean()),
+  waitForStaticPublish: z.optional(z.boolean()),
 });
 
 function isSafeRepoFilePath(path: string): boolean {
@@ -1864,23 +1900,25 @@ export async function accountProjectCommitAction(args: {
         console.warn({ event: 'mcp_commit_push_not_recorded', orgProjectId, message: error.message }),
       );
     }
-    const deployable = await isCommitDeployable(store, repo, committed.commit);
-    if (deployable) {
-      await args.env.PROJECT_BUILDER.get(args.env.PROJECT_BUILDER.idFromName(orgProjectId))
-        .enqueue({
-          orgProjectId,
-          userId: args.userId,
-          branch,
-          commit: committed.commit,
-        })
-        .catch((error: Error) => console.warn({ event: 'mcp_commit_deploy_not_started', message: error.message }));
-    }
+    const deployResult = await enqueueDeployIfConfigured({
+      env: args.env,
+      store,
+      repo,
+      orgProjectId,
+      userId: args.userId,
+      branch,
+      commit: committed.commit,
+      event: 'mcp_commit_deploy_not_started',
+      waitForStaticPublish: parsed.data.waitForStaticPublish,
+    });
     return Response.json(
       {
         commit: committed.commit,
         branch,
         unchanged: false,
-        deployable,
+        deployable: deployResult.deployable,
+        deployState: deployResult.deployState,
+        liveUrl: deployResult.liveUrl,
         editedFiles: editedFilesSummary,
       },
       { status: 201, headers: NO_STORE },

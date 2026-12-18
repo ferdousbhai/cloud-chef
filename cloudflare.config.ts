@@ -47,6 +47,8 @@ export default defineConfig({
       APP_BASE_DOMAIN: bindings.text(process.env.APP_BASE_DOMAIN || 'ghostbuild.dev'),
       // Migrations live in migrations/; scripts/apply-d1-migrations.mjs applies them to this database id.
       DB: bindings.d1({ name: 'cloudchef', id: '04680db0-07a0-468d-9547-e07f5091756c' }),
+      // Zero-hop Worker-to-Worker binding to the shared managed platform runtime in the same account.
+      PLATFORM_RUNTIME: bindings.worker({ worker: 'cloudchef-account-5d0a747e955a0d42' }),
       ACCOUNT_RUNTIME_PROVISIONING: bindings.workflow({
         name: 'cloudchef-account-runtime-provisioning',
         worker: 'cloudchef',

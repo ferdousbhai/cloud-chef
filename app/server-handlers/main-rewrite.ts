@@ -1,5 +1,6 @@
 import * as z from 'zod/mini';
 import { MAIN_REWRITE_OWNER_ONLY } from '~/lib/.server/cloudflare/linked-project-client';
+import { fetchAccountRuntime } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import {
@@ -75,7 +76,7 @@ export async function commandLineRewriteMainAction({
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
-  const answer = await fetch(new URL('/v1/projects/rewrite-main', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/rewrite-main', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,

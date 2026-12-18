@@ -313,6 +313,53 @@ describe('account-runtime projects limits', { timeout: 30_000 }, () => {
       },
     });
   });
+
+  it('requests inline publish for static-raw commits when waitForStaticPublish is set and returns liveUrl', async () => {
+    const artifacts = fakeArtifacts();
+    await artifacts.create('t-large');
+    await artifacts.commitDirect('t-large', 'main', { 'index.html': '<h1>Hello</h1>\n' });
+    stubFetchWith(artifacts.fetch);
+
+    const enqueue = vi.fn(async () => ({
+      queued: true,
+      deploymentId: 'dep-static-1',
+      state: 'live' as const,
+      liveUrl: 'https://demo.ghostbuild.dev',
+    }));
+    const builders = Object.assign(Object.create(null), {
+      idFromName: String,
+      get: () => ({ enqueue }),
+    });
+
+    const response = await accountProjectCommitAction({
+      request: new Request('https://runtime.test/v1/projects/commit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          edits: [{ path: 'index.html', oldText: 'Hello', newText: 'World' }],
+          waitForStaticPublish: true,
+        }),
+      }),
+      env: { ...fakeEnv(artifacts), PROJECT_BUILDER: builders },
+      userId: 'ada',
+    });
+
+    expect(response.status).toBe(201);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgProjectId: PROJECT_ID,
+        branch: 'main',
+        runInline: true,
+      }),
+    );
+    expect(await response.json()).toMatchObject({
+      branch: 'main',
+      deployable: true,
+      deployState: 'live',
+      liveUrl: 'https://demo.ghostbuild.dev',
+    });
+  });
 });
 
 describe('a build done in a member’s tab', () => {

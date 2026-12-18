@@ -10,6 +10,7 @@ import {
 } from '~/lib/.server/cloudflare/project-deletion';
 import { CloudflareAccountApiError } from '~/lib/.server/cloudflare/user-account-api';
 import { deleteProjectCoverBestEffort } from '~/lib/.server/showcase/cover-media';
+import { fetchAccountRuntime } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { deleteProjectRecord, requireManagedProject, type Project } from '~/lib/cloudflare/data/org-projects.server';
@@ -224,7 +225,7 @@ const deleteRepositoryThroughRuntime: DeleteProjectRepository = async ({ request
   if ('refusal' in runtime) {
     throw new Error(runtime.refusal);
   }
-  const answer = await fetch(new URL('/v1/projects/delete-repository', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/delete-repository', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,

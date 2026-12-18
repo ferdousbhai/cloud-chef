@@ -2,8 +2,10 @@ import * as z from 'zod/mini';
 import {
   assertCanCreateProject,
   ensureManagedUserSpace,
+  fetchAccountRuntime,
   findDefaultPlatformBackend,
   getHostingProvider,
+  type ResolvedRuntime,
 } from '~/lib/.server/hosting';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
@@ -128,7 +130,7 @@ export async function accountRuntimeFor(
   userId: string,
   connectionId: string,
   options: { subject?: string; requireMember?: boolean } = {},
-): Promise<{ endpoint: string; token: string } | { refusal: string; status: number }> {
+): Promise<ResolvedRuntime | { refusal: string; status: number }> {
   return getHostingProvider('cloudflare').resolveRuntime({
     request,
     env,
@@ -169,7 +171,7 @@ export async function commandLineGitAction({ request, env }: { request: Request;
   }
   const forwardTo = new URL(`/v1/git/${target.id}/${rest}`, runtime.endpoint);
   forwardTo.search = new URL(request.url).search;
-  return fetch(forwardTo, {
+  return fetchAccountRuntime(env, runtime, forwardTo, {
     method: request.method,
     headers,
     body: request.method === 'POST' ? request.body : null,
@@ -257,7 +259,7 @@ export async function commandLineLogAction({ request, env }: { request: Request;
   }
   const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
   target.search = new URLSearchParams({ project: projectId, deployment: deploymentId }).toString();
-  const answer = await fetch(target, {
+  const answer = await fetchAccountRuntime(env, runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
   });
   return new Response(answer.body, {
@@ -528,7 +530,7 @@ export async function commandLineRerunAction({ request, env }: { request: Reques
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
-  const answer = await fetch(new URL('/v1/projects/deploy', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/deploy', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -579,7 +581,10 @@ export async function commandLineCreateProjectAction({
   const empty = url.searchParams.get('empty') === '1';
   const target = new URL(empty ? '/v1/projects/create-empty' : '/v1/projects/upload', runtime.endpoint);
   target.searchParams.set('name', name);
-  const answer = await fetch(target, {
+  if (!empty && url.searchParams.get('waitForStatic') === '1') {
+    target.searchParams.set('waitForStatic', '1');
+  }
+  const answer = await fetchAccountRuntime(env, runtime, target, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -588,12 +593,18 @@ export async function commandLineCreateProjectAction({
     },
     body: empty ? null : request.body,
   });
-  const created = z.object({ projectId: z.string() }).safeParse(
-    await answer
-      .clone()
-      .json()
-      .catch(() => null),
-  );
+  const created = z
+    .looseObject({
+      projectId: z.string(),
+      deployState: z.optional(z.string()),
+      liveUrl: z.optional(z.nullable(z.string())),
+    })
+    .safeParse(
+      await answer
+        .clone()
+        .json()
+        .catch(() => null),
+    );
   if (!answer.ok || !created.success) {
     return new Response(answer.body, {
       status: answer.ok ? 502 : answer.status,
@@ -605,6 +616,8 @@ export async function commandLineCreateProjectAction({
   return Response.json(
     {
       project: { id: made.id, name: made.name, fullName: made.fullName, gitUrl: gitUrl(publicOrigin(request), made) },
+      deployState: created.data.deployState,
+      liveUrl: created.data.liveUrl,
     },
     { status: 201 },
   );
@@ -711,7 +724,7 @@ async function copyReadable(
     return reader;
   }
   const origin = publicOrigin(request);
-  const readAnswer = await fetch(new URL('/v1/projects/read-access', reader.endpoint), {
+  const readAnswer = await fetchAccountRuntime(env, reader, new URL('/v1/projects/read-access', reader.endpoint), {
     method: 'POST',
     headers: { authorization: `Bearer ${reader.token}`, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ orgProjectId: args.source.id }),
@@ -731,7 +744,7 @@ async function copyReadable(
   } finally {
     // The token was for this one copy, made or not: the copier's runtime, in their own account, read with it.
     if (tokenId) {
-      await fetch(new URL('/v1/read-access/revoke', reader.endpoint), {
+      await fetchAccountRuntime(env, reader, new URL('/v1/read-access/revoke', reader.endpoint), {
         method: 'POST',
         headers: { authorization: `Bearer ${reader.token}`, origin, 'content-type': 'application/json' },
         body: JSON.stringify({ orgProjectId: args.source.id, tokenId }),
@@ -758,7 +771,7 @@ async function copyFrom(
   if ('refusal' in target) {
     return target;
   }
-  const copyAnswer = await fetch(new URL('/v1/projects/copy', target.endpoint), {
+  const copyAnswer = await fetchAccountRuntime(env, target, new URL('/v1/projects/copy', target.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${target.token}`,
@@ -961,7 +974,7 @@ export async function scanProjectSafety(
   try {
     const target = new URL('/v1/projects/safety-scan', runtime.endpoint);
     target.searchParams.set('project', project.id);
-    const answer = await fetch(target, {
+    const answer = await fetchAccountRuntime(env, runtime, target, {
       headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
       signal: AbortSignal.timeout(SAFETY_SCAN_TIMEOUT_MS),
     });

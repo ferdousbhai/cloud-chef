@@ -152,6 +152,8 @@ const TAB_WAIT_SECONDS = 10;
  * stay within the time one call may run.
  */
 const SAME_CALL_MS = 60_000;
+/** Max time an inline static publish waits inside `enqueue()` before returning while finishing in the background. */
+const INLINE_STATIC_PUBLISH_BUDGET_MS = 8_000;
 /** The account's token is asked for again this often while a deploy runs, so a stopped one loses it soon. */
 const TOKEN_REUSE_MS = 20_000;
 const MAX_LOG_CHARACTERS = 64 * 1024;
@@ -252,6 +254,8 @@ const jobSchema = z.object({
   pushedBy: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
   /** A change someone offered: held to what the project already uses, whoever builds it. */
   asCollaborator: z.optional(z.literal(true)),
+  /** Run immediately inline (bounded to 8s) for fast container-free static publishes initiated by MCP. */
+  runInline: z.optional(z.boolean()),
 });
 
 const planSchema = z.looseObject({
@@ -315,6 +319,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
   readonly #tabs = new TabBuilds();
   /** When the scheduled call the next step runs in started, if a step just ended in it. */
   #callStartedAt: number | null = null;
+  /** Terminal outcome recorded in-memory for recent inline static publishes so `enqueue()` can return `liveUrl`. */
+  readonly #outcomes = new Map<string, { state: 'live' | 'failed' | 'not_deployable'; liveUrl: string | null }>();
 
   constructor(ctx: DurableObjectState<{}>, env: BuilderEnv) {
     super(ctx, env);
@@ -475,7 +481,13 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     headReadAt?: number;
     pushedBy?: string;
     asCollaborator?: true;
-  }): Promise<{ queued: boolean }> {
+    runInline?: boolean;
+  }): Promise<{
+    queued: boolean;
+    deploymentId?: string;
+    state?: 'live' | 'failed' | 'not_deployable' | 'building' | 'deploying';
+    liveUrl?: string | null;
+  }> {
     const request = jobSchema.parse(value);
     const claimed = await claimProjectDeployment(this.env, this.identityFor(request.userId), {
       orgProjectId: request.orgProjectId,
@@ -488,7 +500,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!claimed.claimed) {
       return { queued: false };
     }
-    await this.addJob({
+    const jobRecord = {
       deploymentId: claimed.deploymentId,
       orgProjectId: request.orgProjectId,
       userId: request.userId,
@@ -503,8 +515,46 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       allowAddons: claimed.allowAddons !== false,
       appBaseDomain: claimed.appBaseDomain ?? null,
       isPublic: claimed.isPublic === true,
-    });
-    return { queued: true };
+    };
+    const earlierPending = request.runInline
+      ? first(
+          this.ctx.storage.sql.exec<{ found: number }>(
+            "SELECT 1 AS found FROM builder_jobs WHERE status IN ('pending', 'running') AND deployment_id != ? LIMIT 1",
+            claimed.deploymentId,
+          ),
+        )
+      : null;
+    if (request.runInline && !earlierPending) {
+      this.#outcomes.delete(claimed.deploymentId);
+      await this.addJob(jobRecord, { scheduleAlarm: false });
+      const inlineWork = this.runNext({ immediate: true });
+      this.ctx.waitUntil(inlineWork.catch(() => undefined));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          inlineWork,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, INLINE_STATIC_PUBLISH_BUDGET_MS);
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+      }
+      const outcome = this.#outcomes.get(claimed.deploymentId);
+      if (outcome) {
+        return {
+          queued: true,
+          deploymentId: claimed.deploymentId,
+          state: outcome.state,
+          liveUrl: outcome.liveUrl,
+        };
+      }
+      return { queued: true, deploymentId: claimed.deploymentId, state: 'deploying', liveUrl: null };
+    }
+    await this.addJob(jobRecord);
+    return { queued: true, deploymentId: claimed.deploymentId };
   }
 
   /** Starts a failed deploy again, or one that went to a derived name again to its config's Worker, as a new attempt. */
@@ -589,6 +639,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       | 'appBaseDomain'
       | 'isPublic'
     >,
+    options: { scheduleAlarm?: boolean } = {},
   ): Promise<void> {
     this.ctx.storage.sql.exec(
       `INSERT INTO builder_jobs (deployment_id, org_project_id, user_id, repo, branch, commit_sha, kind, recorded_worker, status,
@@ -617,16 +668,18 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       job.appBaseDomain,
       job.isPublic ? 1 : 0,
     );
-    await this.schedule(0, 'runNext', {});
+    if (options.scheduleAlarm !== false) {
+      await this.schedule(0, 'runNext', {});
+    }
   }
 
   /** Runs one step of the oldest unfinished job, then the next: in the same call while it is young, else scheduled. */
-  async runNext(): Promise<void> {
+  async runNext(options?: { immediate?: boolean }): Promise<void> {
     const chained = this.#callStartedAt;
     const callStartedAt = chained ?? Date.now();
     this.#callStartedAt = null;
     this.closeGate();
-    if (chained === null && Date.now() - this.#lastStepEndedAt < 900) {
+    if (!options?.immediate && chained === null && Date.now() - this.#lastStepEndedAt < 900) {
       // Another call already ran a step in this scheduled run; the next goes in a run of its own.
       await this.schedule(1, 'runNext', {});
       return;
@@ -694,7 +747,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         "DELETE FROM builder_jobs WHERE status = 'done' AND deployment_id != ?",
         job.deploymentId,
       );
-      await this.schedule(1, 'runNext', {});
+      const morePending = first(
+        this.ctx.storage.sql.exec<{ found: number }>(
+          "SELECT 1 AS found FROM builder_jobs WHERE status IN ('pending', 'running') LIMIT 1",
+        ),
+      );
+      if (morePending) {
+        await this.schedule(1, 'runNext', {});
+      } else {
+        await this.markBusy(false);
+      }
       return;
     }
     if ('waitSeconds' in outcome) {
@@ -787,6 +849,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     const plan = await readBuildPlan(opened.files, opened.read);
     if (!plan.deployable) {
       await this.report(job, { state: 'not_deployable', reason: plan.reason });
+      this.#recordOutcome(job.deploymentId, { state: 'not_deployable', liveUrl: null });
       return { outcome: 'done' };
     }
     if (!job.allowAddons && (plan.addons?.database || plan.addons?.storage || plan.addons?.kv)) {
@@ -1107,6 +1170,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       succeeded.wantedWorkerName = plan.workerName;
     }
     await reportProjectDeployment(this.env, this.identityFor(job.userId), succeeded);
+    this.#recordOutcome(job.deploymentId, { state: 'live', liveUrl: url ?? null });
     return 'done';
   }
 
@@ -1267,9 +1331,23 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       return;
     }
     this.appendLog(job, `\n${error.message}\n`);
+    this.#recordOutcome(job.deploymentId, { state: 'failed', liveUrl: null });
     await this.report(job, { state: 'failed', failureStage: error.stage, reason: error.message }).catch(
       () => undefined,
     );
+  }
+
+  #recordOutcome(
+    deploymentId: string,
+    outcome: { state: 'live' | 'failed' | 'not_deployable'; liveUrl: string | null },
+  ): void {
+    if (this.#outcomes.size >= 20) {
+      const oldest = this.#outcomes.keys().next().value;
+      if (oldest !== undefined) {
+        this.#outcomes.delete(oldest);
+      }
+    }
+    this.#outcomes.set(deploymentId, outcome);
   }
 
   private async report(job: Job, fields: ReportFields): Promise<DeploymentReportOutcome> {

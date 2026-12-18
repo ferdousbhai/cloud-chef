@@ -1,7 +1,8 @@
 import { cloudflareHostingProvider } from './cloudflare-provider';
 import type { HostingProvider, HostingProviderId } from './types';
 
-export { readPlatformHostingConfig, type HostingProvider, type HostingProviderId } from './types';
+export { readPlatformHostingConfig, type HostingProvider, type HostingProviderId, type ResolvedRuntime } from './types';
+export { fetchAccountRuntime, type AccountRuntimeTarget } from './runtime-fetch';
 export {
   ensureManagedUserSpace,
   findDefaultPlatformBackend,
