@@ -1,3 +1,4 @@
+import type { D1ReadClient } from '~/lib/.server/d1-read';
 import {
   findCloudflareConnectionForOrganization,
   findCloudflareConnectionForPerson,
@@ -322,7 +323,7 @@ export async function listAccessibleProjects(
  * Every project across all active spaces `userId` belongs to that they may view or edit now, in a single query.
  * Eliminates the `listWorkspaceContexts` + N `listAccessibleProjects` round-trips on MCP and CLI project lookups.
  */
-export async function listAllAccessibleProjects(db: D1Database, userId: string): Promise<AccessibleProject[]> {
+export async function listAllAccessibleProjects(db: D1ReadClient, userId: string): Promise<AccessibleProject[]> {
   const { results } = await db
     .prepare(
       `SELECT ${PROJECT_COLUMNS},
@@ -373,7 +374,7 @@ export async function listSharedProjects(
 
 /** One project with `userId`'s role on it, if they may view or edit it now. Every runtime project call asks this. */
 export async function findAccessibleProject(
-  db: D1Database,
+  db: D1ReadClient,
   projectId: string,
   userId: string,
 ): Promise<AccessibleProject | null> {
@@ -426,7 +427,7 @@ async function freeSlug(db: D1Database, authorId: string, name: string): Promise
  * in may read (`public`: no role of theirs, so nothing they may change).
  */
 export async function findReadableProject(
-  db: D1Database,
+  db: D1ReadClient,
   ref: { id: string } | { owner: string; slug: string },
   userId: string,
 ): Promise<(Project & { role: ProjectRole | 'public' }) | null> {
@@ -562,7 +563,7 @@ export async function renameProject(
 
 /** The project `<username>/<slug>` with `userId`'s role on it, if they may view or edit it now. */
 async function findAccessibleProjectByFullName(
-  db: D1Database,
+  db: D1ReadClient,
   fullName: { owner: string; slug: string },
   userId: string,
 ): Promise<AccessibleProject | null> {

@@ -1,5 +1,6 @@
 import * as z from 'zod/mini';
 import { ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from '@cloudchef/account-runtime/protocol';
+import { readOnlyDb, type D1ReadClient } from '~/lib/.server/d1-read';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { isSecretFilePath } from '~/lib/.server/cloudflare/secret-scanner';
 import { secretFileRefusal } from '~/lib/.server/cloudflare/git-proxy';
@@ -761,7 +762,7 @@ function projectGitUrl(origin: string, project: Pick<Project, 'id' | 'fullName'>
 type ResolvedProject = Project & { role: 'edit' | 'view' | 'public' };
 
 async function resolveProjectRef(
-  db: D1Database,
+  db: D1ReadClient,
   userId: string,
   rawRef: string,
 ): Promise<{ project: ResolvedProject } | { error: string }> {
@@ -880,12 +881,13 @@ async function handleListProjects(
 ): Promise<ToolResult> {
   const origin = publicOrigin(context.request);
   const needle = args.query?.trim().toLowerCase() ?? '';
+  const readDb = readOnlyDb(context.env.DB);
   if (args.public) {
     const cursor = args.cursor ? decodeExploreCursor(args.cursor) : null;
     if (args.cursor && !cursor) {
       return toolError('Invalid cursor. Pass the nextCursor value returned by a previous list_projects call.');
     }
-    const page = await listExploreProjects(context.env.DB, {
+    const page = await listExploreProjects(readDb, {
       sort: 'latest',
       viewerId: context.userId,
       query: args.query ?? null,
@@ -910,7 +912,7 @@ async function handleListProjects(
     });
   }
 
-  const owned = await listAllAccessibleProjects(context.env.DB, context.userId);
+  const owned = await listAllAccessibleProjects(readDb, context.userId);
   const filtered = owned.filter(
     (project) =>
       !needle ||
@@ -918,7 +920,7 @@ async function handleListProjects(
       (project.fullName?.toLowerCase().includes(needle) ?? false),
   );
   const deployments = await latestProductionDeployments(
-    context.env.DB,
+    readDb,
     filtered.map((project) => project.id),
   );
   const projects = filtered.map((project) => {
@@ -1041,7 +1043,7 @@ async function handleListFiles(
   args: z.infer<typeof listFilesArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const resolved = await resolveProjectRef(readOnlyDb(context.env.DB), context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1105,7 +1107,7 @@ async function handleReadFile(
   if (args.startLine !== undefined && args.endLine !== undefined && args.endLine < args.startLine) {
     return toolError('endLine must be greater than or equal to startLine.');
   }
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const resolved = await resolveProjectRef(readOnlyDb(context.env.DB), context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1289,7 +1291,7 @@ async function handleSearchFiles(
   if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 200)) {
     return toolError('limit must be an integer between 1 and 200.');
   }
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const resolved = await resolveProjectRef(readOnlyDb(context.env.DB), context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1637,7 +1639,7 @@ async function handleGetDeployStatus(
   ) {
     return toolError(`waitSeconds must be an integer between 0 and ${MAX_DEPLOY_WAIT_SECONDS}.`);
   }
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const resolved = await resolveProjectRef(readOnlyDb(context.env.DB), context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1645,13 +1647,15 @@ async function handleGetDeployStatus(
   const origin = publicOrigin(context.request);
   const commitPrefix = args.commit?.toLowerCase();
   const deadline = args.waitSeconds ? Date.now() + args.waitSeconds * 1_000 : 0;
+  // Fresh commit/wait polling reads primary D1 so status immediately reflects newly written deployment rows.
+  const statusDb: D1ReadClient = commitPrefix || deadline > 0 ? context.env.DB : readOnlyDb(context.env.DB);
 
-  let runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
+  let runs = await latestDeployments(statusDb, project.id, KEPT_DEPLOYMENTS);
   const pickTarget = async (list: typeof runs) => {
     if (args.deploymentId) {
       return (
         list.find((run) => run.id === args.deploymentId) ??
-        (await findProjectDeployment(context.env.DB, project.id, args.deploymentId))
+        (await findProjectDeployment(statusDb, project.id, args.deploymentId))
       );
     }
     if (commitPrefix) {
@@ -1737,7 +1741,7 @@ async function handleGetRuntimeLogs(
   args: z.infer<typeof runtimeLogsArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const resolved = await resolveProjectRef(readOnlyDb(context.env.DB), context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1809,7 +1813,8 @@ async function handleInspectProject(
   args: z.infer<typeof inspectProjectArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
-  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  const readDb = readOnlyDb(context.env.DB);
+  const resolved = await resolveProjectRef(readDb, context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
@@ -1825,7 +1830,7 @@ async function handleInspectProject(
           connectionId: project.connectionId,
           readsAsPublic: project.role === 'public',
         }),
-        latestDeployments(context.env.DB, project.id, 3),
+        latestDeployments(readDb, project.id, 3),
       ]);
       if ('refusal' in runtime) {
         return toolError(runtime.refusal);

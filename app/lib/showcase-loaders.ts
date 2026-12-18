@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
+import { readOnlyDb } from '~/lib/.server/d1-read';
 import {
   findPersonPage,
   findProjectByAddress,
@@ -37,7 +38,7 @@ export const loadPersonPage = createServerFn({ method: 'GET' })
     if (!db || !USERNAME.test(username)) {
       return null;
     }
-    return findPersonPage(db, username);
+    return findPersonPage(readOnlyDb(db), username);
   });
 
 export type ProjectPageData = PublicProjectView | null;
@@ -50,7 +51,7 @@ export const loadProjectPage = createServerFn({ method: 'GET' })
     if (!db || !USERNAME.test(data.owner) || !SLUG.test(data.slug)) {
       return null;
     }
-    return findProjectByAddress(db, data.owner, data.slug);
+    return findProjectByAddress(readOnlyDb(db), data.owner, data.slug);
   });
 
 export type ExplorePageData = {
@@ -111,7 +112,7 @@ export const loadExplorePage = createServerFn({ method: 'GET' }).handler(async (
     return { projects: [], next: null };
   }
   return cachedPublicJson(EXPLORE_CACHE_KEY, EXPLORE_CACHE_TTL_SECONDS, () =>
-    listExploreProjects(db, { sort: 'latest', viewerId: null }),
+    listExploreProjects(readOnlyDb(db), { sort: 'latest', viewerId: null }),
   );
 });
 
@@ -122,6 +123,8 @@ export const loadFeaturedProjects = createServerFn({ method: 'GET' }).handler(
     if (!db) {
       return [];
     }
-    return cachedPublicJson(FEATURED_CACHE_KEY, FEATURED_CACHE_TTL_SECONDS, () => listFeaturedProjects(db, 6));
+    return cachedPublicJson(FEATURED_CACHE_KEY, FEATURED_CACHE_TTL_SECONDS, () =>
+      listFeaturedProjects(readOnlyDb(db), 6),
+    );
   },
 );

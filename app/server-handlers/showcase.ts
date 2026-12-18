@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import { findAccessibleProject, requireManagedProject } from '~/lib/cloudflare/data/org-projects.server';
 import { getAuthSession, type CloudflareAuthSession } from '~/lib/.server/auth';
+import { readOnlyDb } from '~/lib/.server/d1-read';
 import { readJsonRequest } from '~/lib/.server/request-guards';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { sha256Hex } from '~/lib/hex-digest';
@@ -165,7 +166,7 @@ export const exploreProjectsAction: Handler = ({ request, env }) =>
     const query = url.searchParams.get('q')?.trim().slice(0, 80) || null;
     const session = sort === 'following' ? await getAuthSession(env, request) : null;
     return json(
-      await listExploreProjects(env.DB, {
+      await listExploreProjects(readOnlyDb(env.DB), {
         sort,
         viewerId: session?.user.id ?? null,
         query,
@@ -207,7 +208,8 @@ export const personPageAction: Handler = async ({ request, env }) => {
   }
   const includePrivate = url.searchParams.get('includePrivate') === '1';
   const session = includePrivate ? await getAuthSession(env, request) : null;
-  return json(await listPersonProjects(env.DB, username.data, cursorFrom(url), session?.user.id ?? null));
+  const readDb = includePrivate ? env.DB : readOnlyDb(env.DB);
+  return json(await listPersonProjects(readDb, username.data, cursorFrom(url), session?.user.id ?? null));
 };
 
 /** `GET /api/showcase/threads?projectId=<id>` (or legacy `postId=<id>`): a project's paginated comment threads. */

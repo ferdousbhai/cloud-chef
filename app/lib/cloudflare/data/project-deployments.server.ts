@@ -1,3 +1,5 @@
+import type { D1ReadClient } from '~/lib/.server/d1-read';
+
 /**
  * The builds and deploys CloudChef runs for a project,
  * one row per branch and commit. A runtime claims a commit, reports each step, and holds a lease while it works: a
@@ -403,7 +405,7 @@ export async function projectWorkerNames(db: D1Database, projectId: string): Pro
   return results.map((row) => row.worker_name);
 }
 
-export async function latestDeployments(db: D1Database, projectId: string, limit = 10): Promise<ProjectDeployment[]> {
+export async function latestDeployments(db: D1ReadClient, projectId: string, limit = 10): Promise<ProjectDeployment[]> {
   const { results } = await db
     .prepare(`SELECT ${COLUMNS} FROM project_deployments WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`)
     .bind(projectId, limit)
@@ -413,7 +415,7 @@ export async function latestDeployments(db: D1Database, projectId: string, limit
 
 /** One deployment row belonging to `projectId`, by id, regardless of how many newer runs exist. */
 export async function findProjectDeployment(
-  db: D1Database,
+  db: D1ReadClient,
   projectId: string,
   deploymentId: string,
 ): Promise<ProjectDeployment | null> {
@@ -426,7 +428,7 @@ export async function findProjectDeployment(
 
 /** Each project's newest production deployment, by project id: one query across every listed project. */
 export async function latestProductionDeployments(
-  db: D1Database,
+  db: D1ReadClient,
   projectIds: readonly string[],
 ): Promise<Map<string, ProjectDeployment>> {
   const latest = new Map<string, ProjectDeployment>();

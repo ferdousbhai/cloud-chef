@@ -187,7 +187,11 @@ class SqliteD1Database implements D1Database {
   }
 
   withSession(): D1DatabaseSession {
-    throw new Error('Sessions are not part of the control-plane test database.');
+    return {
+      prepare: (query: string) => this.prepare(query),
+      batch: <T>(statements: D1PreparedStatement[]) => this.batch<T>(statements),
+      getBookmark: () => null,
+    };
   }
 
   async dump(): Promise<ArrayBuffer> {

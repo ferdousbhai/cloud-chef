@@ -6,6 +6,7 @@ import {
   type ReportReason,
   type ShowcaseCursor,
 } from '~/lib/showcase';
+import type { D1ReadClient } from '~/lib/.server/d1-read';
 import { coverUrlFor } from '~/lib/.server/showcase/cover-media';
 import { findAccessibleProject } from './org-projects.server';
 
@@ -176,7 +177,7 @@ type PersonRow = {
   following: number;
 };
 
-function personStatement(db: D1Database, username: string): D1PreparedStatement {
+function personStatement(db: D1ReadClient, username: string): D1PreparedStatement {
   return db
     .prepare(
       `SELECT people.id, people.username, people.name, people.image, people.bio,
@@ -201,7 +202,7 @@ function toPublicPerson(row: PersonRow): PublicPerson {
 }
 
 function personProjectsStatement(
-  db: D1Database,
+  db: D1ReadClient,
   username: string,
   cursor?: ShowcaseCursor | null,
   viewerId?: string | null,
@@ -235,7 +236,7 @@ export async function findPerson(db: D1Database, username: string): Promise<Publ
 
 /** A person's projects, pinned first then newest activity first (includes private ones only for the owner). */
 export async function listPersonProjects(
-  db: D1Database,
+  db: D1ReadClient,
   username: string,
   cursor?: ShowcaseCursor | null,
   viewerId?: string | null,
@@ -246,7 +247,7 @@ export async function listPersonProjects(
 
 /** A person's public profile and first page of public projects in a single D1 batch round-trip. */
 export async function findPersonPage(
-  db: D1Database,
+  db: D1ReadClient,
   username: string,
 ): Promise<{ person: PublicPerson; projects: PublicProjectView[]; next: ShowcaseCursor | null } | null> {
   const [personResult, projectsResult] = await db.batch([
@@ -278,7 +279,7 @@ function searchLikePattern(query: string | null | undefined): string | null {
 
 /** Public live showcase gallery for `/explore`, sortable by latest, popular, or followed creators, with optional search. */
 export async function listExploreProjects(
-  db: D1Database,
+  db: D1ReadClient,
   args: {
     sort: ExploreSort;
     viewerId: string | null;
@@ -359,7 +360,7 @@ export async function listExploreProjects(
 }
 
 /** Highlighted public live projects for the signed-out `/` showcase strip. */
-export async function listFeaturedProjects(db: D1Database, limit = 6): Promise<PublicProjectView[]> {
+export async function listFeaturedProjects(db: D1ReadClient, limit = 6): Promise<PublicProjectView[]> {
   const safeLimit = Math.min(Math.max(limit, 1), 12);
   const { results } = await db
     .prepare(
@@ -459,7 +460,7 @@ export async function toggleFollowUser(
  * `project_slug_redirects` so old URLs keep working after a rename.
  */
 export async function findProjectByAddress(
-  db: D1Database,
+  db: D1ReadClient,
   owner: string,
   slug: string,
   viewerId: string | null = null,
@@ -798,7 +799,7 @@ export type PostViewer = string | null;
 
 /** Whether `viewer` may see a project: anyone for public, only members for private. */
 async function maySee(
-  db: D1Database,
+  db: D1ReadClient,
   project: { id: string; isPublic: boolean },
   viewer: PostViewer,
 ): Promise<boolean> {
