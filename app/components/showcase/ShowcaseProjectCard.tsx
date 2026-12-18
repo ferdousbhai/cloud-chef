@@ -1,4 +1,5 @@
 import { ExternalLinkIcon, HeartFilledIcon, HeartIcon } from '~/components/ui/inline-icons';
+import { trackFunnelEvent } from '~/lib/funnel';
 import type { PublicProjectView } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
@@ -29,7 +30,15 @@ export function ShowcaseProjectCard({
   };
 }) {
   return (
-    <li className="gallery-tile min-w-0">
+    <li
+      className="gallery-tile min-w-0"
+      onClick={(event) => {
+        const target = event.target instanceof Element ? event.target.closest('a') : null;
+        if (target?.getAttribute('href') === project.path) {
+          trackFunnelEvent('featured_app_click', project.path);
+        }
+      }}
+    >
       <ProjectPreviewTile
         name={project.name}
         seed={`${project.owner.username}/${project.slug}`}
@@ -88,6 +97,7 @@ export function ShowcaseProjectCard({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open ${project.name} live site`}
+              onClick={() => trackFunnelEvent('featured_app_click', `visit:${project.path}`)}
               className="inline-flex min-h-8 items-center gap-1 rounded-full bg-black/55 px-2.5 text-xs font-medium text-white/95 no-underline backdrop-blur-md transition-colors hover:bg-white hover:text-zinc-950"
             >
               Visit

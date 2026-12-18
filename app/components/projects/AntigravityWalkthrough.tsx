@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
 import { ANTIGRAVITY_DOWNLOAD_URL, buildPersonalProjectPrompt, saveProjectPrompt } from '~/lib/ai-prompts';
+import { trackFunnelEvent } from '~/lib/funnel';
 import { classNames } from '~/utils/classNames';
 import { McpSetupCard } from './McpSetupCard';
 
@@ -35,6 +36,7 @@ export function AntigravityWalkthrough({
   const copyPrompt = async () => {
     try {
       await navigator.clipboard.writeText(prompt);
+      trackFunnelEvent('prompt_copy', promptLabel.toLowerCase());
       setFailed(false);
       setCopiedPrompt(prompt);
       window.setTimeout(() => setCopiedPrompt((current) => (current === prompt ? null : current)), 2_000);
@@ -79,7 +81,15 @@ export function AntigravityWalkthrough({
             size="sm"
             variant="neutral"
             aria-expanded={setupPanel === 'mcp'}
-            onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
+            onClick={() => {
+              setSetupPanel((current) => {
+                const next = current === 'mcp' ? 'none' : 'mcp';
+                if (next === 'mcp') {
+                  trackFunnelEvent('connect_ai_open', 'walkthrough');
+                }
+                return next;
+              });
+            }}
           >
             {setupPanel === 'mcp' ? 'Hide setup' : 'Connect your AI app'}
           </Button>

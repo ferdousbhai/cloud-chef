@@ -110,6 +110,21 @@ export function hasAuthSessionCookie(request: Request): boolean {
   return readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request)) !== null;
 }
 
+/** Lightweight session user-id lookup (no space provisioning side effects) for optional telemetry attribution. */
+export async function getSessionUserId(env: Env, request: Request): Promise<string | null> {
+  const token = readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request));
+  if (!token) {
+    return null;
+  }
+  const tokenHash = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    'SELECT user_id FROM cloudflare_auth_sessions WHERE token_hash = ?1 AND expires_at > ?2',
+  )
+    .bind(tokenHash, Date.now())
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
 export async function getAuthSession(env: Env, request: Request): Promise<CloudflareAuthSession | null> {
   const token = readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request));
   if (!token) {

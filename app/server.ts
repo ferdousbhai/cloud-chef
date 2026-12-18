@@ -79,6 +79,7 @@ import {
 } from './server-handlers/main-rewrite';
 import handler from '@tanstack/react-start/server-entry';
 import { healthAction } from './server-handlers/health';
+import { pruneFunnelEventsBestEffort, telemetryAction } from './server-handlers/telemetry';
 import { versionAction } from './server-handlers/version';
 
 export { AccountRuntimeProvisioningWorkflow } from './workflows/account-runtime-provisioning';
@@ -436,6 +437,7 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/api/operator/invites/add': ['POST', operatorAddInviteAction],
     '/api/operator/invites/remove': ['POST', operatorRemoveInviteAction],
     '/api/version': ['GET', versionAction],
+    '/api/t': ['POST', telemetryAction],
     '/api/command-line/projects': ['GET', commandLineProjectsAction],
     '/api/command-line/projects/create': ['POST', commandLineCreateProjectAction],
     '/api/command-line/runs': ['GET', commandLineRunsAction],
@@ -534,6 +536,7 @@ export default {
     ctx.waitUntil(
       Promise.all([
         pruneCloudflareAuthDataBestEffort(env.DB),
+        pruneFunnelEventsBestEffort(env.DB, controller.scheduledTime),
         sweepAccountRuntimesBestEffort(env, controller.scheduledTime),
         sweepManagedHostingUsageBestEffort(env, controller.scheduledTime),
         retireEmptySpacesBestEffort(env),

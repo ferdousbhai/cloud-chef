@@ -299,7 +299,7 @@ overrides:
         {
           observability: {
             enabled: true,
-            logs: { enabled: true, head_sampling_rate: 0.6 },
+            logs: { enabled: true, head_sampling_rate: 1 },
             traces: { enabled: true, head_sampling_rate: 0.05 },
           },
         },
@@ -309,7 +309,7 @@ overrides:
 
     expect(findWorkerObservabilityErrors({ observability: { enabled: true } }, 'wrangler.jsonc')).toEqual([
       'wrangler.jsonc observability.logs.enabled must be true; found undefined.',
-      'wrangler.jsonc observability.logs.head_sampling_rate must be 0.6; found undefined.',
+      'wrangler.jsonc observability.logs.head_sampling_rate must be 1; found undefined.',
       'wrangler.jsonc observability.traces.enabled must be true; found undefined.',
       'wrangler.jsonc observability.traces.head_sampling_rate must be 0.05; found undefined.',
     ]);

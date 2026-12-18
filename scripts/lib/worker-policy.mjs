@@ -18,11 +18,7 @@ export function findWorkerRuntimeSecretErrors(config, label, guidance) {
     : [`${label} secrets may declare only unique, non-empty names in secrets.required; ${guidance}.`];
 }
 
-export function findWorkerObservabilityErrors(
-  config,
-  label,
-  { logsSamplingRate = 0.6, tracesSamplingRate = 0.05 } = {},
-) {
+export function findWorkerObservabilityErrors(config, label, { logsSamplingRate = 1, tracesSamplingRate = 0.05 } = {}) {
   const observability = config?.observability;
   return [
     ['observability.enabled', observability?.enabled, true],

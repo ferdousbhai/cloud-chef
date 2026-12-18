@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, buttonClassNames } from '@ui/Button';
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from '~/components/ui/inline-icons';
+import { trackFunnelEvent } from '~/lib/funnel';
 import { classNames } from '~/utils/classNames';
 
 type McpClientId = 'gemini' | 'claude' | 'antigravity' | 'codex' | 'chrome';
@@ -104,6 +105,7 @@ export function McpSetupCard({ origin }: { origin?: string }) {
   const copySnippet = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
+      trackFunnelEvent('connect_ai_cta', `copy:${app.id}`);
       setFailed(false);
       setCopiedId(app.id);
       window.setTimeout(() => setCopiedId((current) => (current === app.id ? null : current)), 2_000);
@@ -122,7 +124,10 @@ export function McpSetupCard({ origin }: { origin?: string }) {
               type="button"
               role="tab"
               aria-selected={selected === item.id}
-              onClick={() => setSelected(item.id)}
+              onClick={() => {
+                setSelected(item.id);
+                trackFunnelEvent('connect_ai_tab', item.id);
+              }}
               className={classNames(
                 'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                 selected === item.id
@@ -150,6 +155,7 @@ export function McpSetupCard({ origin }: { origin?: string }) {
             target="_blank"
             rel="noreferrer"
             onClick={() => {
+              trackFunnelEvent('connect_ai_cta', app.id);
               if (app.id === 'codex') {
                 void copySnippet();
               }

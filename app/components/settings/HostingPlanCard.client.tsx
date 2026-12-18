@@ -14,6 +14,7 @@ import {
   type OperatorInvite,
 } from '~/lib/billing-api';
 import { formatUsageRequests, formatUsageStorage, type PaidHostingPlan } from '~/lib/hosting-plans';
+import { trackFunnelEvent } from '~/lib/funnel';
 import { trackGoogleAdsPurchase } from '~/lib/google-ads';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -120,6 +121,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
   const [busyPlan, setBusyPlan] = useState<PaidHostingPlan | 'portal' | null>(null);
 
   const checkout = async (plan: PaidHostingPlan) => {
+    trackFunnelEvent('plan_click', plan);
     setBusyPlan(plan);
     try {
       const url = await startHostingCheckout(plan);
@@ -131,6 +133,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
   };
 
   const openPortal = async () => {
+    trackFunnelEvent('plan_click', 'manage_billing');
     setBusyPlan('portal');
     try {
       const url = await openBillingPortal();

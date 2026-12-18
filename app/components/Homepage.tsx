@@ -1,16 +1,28 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
-import { Modal } from '@ui/Modal';
-import { McpSetupCard } from '~/components/projects/McpSetupCard';
 import { ShowcaseProjectCard } from '~/components/showcase/ShowcaseProjectCard';
 import { LazyToaster } from '~/components/ui/LazyToaster';
 import { authClient } from '~/lib/auth-client';
+import { observeShowcaseView, trackFunnelEvent } from '~/lib/funnel';
 import type { PublicProjectView } from '~/lib/showcase';
 import { SignInPrompt } from './SignInPrompt';
 
 const LazyProjectsHome = lazy(() =>
   import('./projects/ProjectsHome.client').then((module) => ({ default: module.ProjectsHome })),
+);
+const LazyConnectAiModal = lazy(() =>
+  Promise.all([import('@ui/Modal'), import('~/components/projects/McpSetupCard')]).then(
+    ([{ Modal }, { McpSetupCard }]) => ({
+      default: function ConnectAiModal({ onClose }: { onClose: () => void }) {
+        return (
+          <Modal onClose={onClose} title="Connect your AI">
+            <McpSetupCard />
+          </Modal>
+        );
+      },
+    }),
+  ),
 );
 const getProjectsHome = createClientOnlyFn(() => LazyProjectsHome);
 
@@ -47,6 +59,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                   href="/support#connect-your-ai-app"
                   onClick={(event) => {
                     event.preventDefault();
+                    trackFunnelEvent('connect_ai_open', 'home_hero');
                     setConnectOpen(true);
                   }}
                   className="text-content-secondary no-underline hover:text-content-primary"
@@ -62,9 +75,9 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
       )}
 
       {connectOpen ? (
-        <Modal onClose={() => setConnectOpen(false)} title="Connect your AI">
-          <McpSetupCard />
-        </Modal>
+        <Suspense fallback={null}>
+          <LazyConnectAiModal onClose={() => setConnectOpen(false)} />
+        </Suspense>
       ) : null}
 
       <LazyToaster />
@@ -73,6 +86,9 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
 }
 
 function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => observeShowcaseView(sectionRef.current), []);
+
   const gridClass =
     projects.length === 1
       ? 'mx-auto grid w-full max-w-2xl gap-3'
@@ -81,7 +97,7 @@ function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
         : 'grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <section aria-label="Live on GhostBuild" className="grid gap-5">
+    <section ref={sectionRef} aria-label="Live on GhostBuild" className="grid gap-5">
       <div className="flex items-center justify-between gap-3 px-0.5">
         <h2 className="font-mono text-xs text-content-tertiary">Live on GhostBuild</h2>
         <Link

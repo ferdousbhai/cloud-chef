@@ -22,7 +22,7 @@ export default defineConfig({
     observability: {
       redactQueryString: true,
       enabled: true,
-      logs: { enabled: true, headSamplingRate: 0.6 },
+      logs: { enabled: true, headSamplingRate: 1 },
       traces: { enabled: true, headSamplingRate: 0.05 },
     },
     // Worker source maps are private uploads: vite.config.ts builds them for the Worker environment only, and
@@ -56,6 +56,8 @@ export default defineConfig({
       }),
       CF_VERSION_METADATA: bindings.versionMetadata(),
       CLOUDFLARE_OAUTH_START_RATE_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 10, period: 60 } }),
+      // First-party funnel beacons (/api/t): generous per-IP cap so real multi-page sessions never drop events.
+      CLIENT_TELEMETRY_RATE_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 120, period: 60 } }),
       SIGN_IN_RATE_LIMITER: bindings.rateLimit({ namespace: '1004', simple: { limit: 10, period: 60 } }),
       // Calls to the runtime routes (/api/cloudflare/runtime-*), keyed by the caller's bearer secret: every
       // runtime's Worker reaches CloudChef from the same Cloudflare egress address, so an IP key would be one

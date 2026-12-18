@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { Button } from '@ui/Button';
 import { authClient, retrySession, signInWithGoogle } from '~/lib/auth-client';
+import { trackFunnelEvent } from '~/lib/funnel';
 import { messageOf } from '~/lib/json-request';
 import { classNames } from '~/utils/classNames';
 
@@ -73,6 +74,7 @@ function GoogleSignInButton({
   const [busy, setBusy] = useState(false);
 
   const continueWithGoogle = async () => {
+    trackFunnelEvent('sign_in_click', compact ? 'home_hero' : 'sign_in_page');
     setBusy(true);
     setError(null);
     try {

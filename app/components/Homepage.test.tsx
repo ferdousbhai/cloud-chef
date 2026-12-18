@@ -78,10 +78,12 @@ describe('Homepage', () => {
     await act(async () => {
       mcpLink?.click();
     });
-    const geminiLink = document.querySelector<HTMLAnchorElement>(
-      'a[href^="https://gemini.google.com/customize/connectors?mcp_url="]',
-    );
-    expect(geminiLink?.textContent).toContain('Connect in Gemini');
+    await vi.waitFor(() => {
+      const geminiLink = document.querySelector<HTMLAnchorElement>(
+        'a[href^="https://gemini.google.com/customize/connectors?mcp_url="]',
+      );
+      expect(geminiLink?.textContent).toContain('Connect in Gemini');
+    });
 
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     await act(async () => {

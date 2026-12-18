@@ -4,6 +4,7 @@ import { Button } from '@ui/Button';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { loadBillingStatus, openBillingPortal, startHostingCheckout, type BillingStatus } from '~/lib/billing-api';
 import { authClient, signInWithGoogle } from '~/lib/auth-client';
+import { trackFunnelEvent } from '~/lib/funnel';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
 import { messageOf } from '~/lib/json-request';
 import { lazyToast } from '~/lib/lazy-toast';
@@ -131,6 +132,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
   const hasActivePaidSub = billing?.subscription?.status === 'active' || billing?.subscription?.status === 'trialing';
 
   const startPaid = async (plan: PaidHostingPlan) => {
+    trackFunnelEvent('plan_click', plan);
     setBusyPlan(plan);
     try {
       const url = hasActivePaidSub ? await openBillingPortal() : await startHostingCheckout(plan);
@@ -142,6 +144,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
   };
 
   const startSignIn = async (key: PaidHostingPlan | 'sign-in', returnPath: string) => {
+    trackFunnelEvent('sign_in_click', key === 'sign-in' ? 'pricing_other' : `pricing_${key}`);
     setBusyPlan(key);
     try {
       await signInWithGoogle(new URL(returnPath, window.location.origin).href);

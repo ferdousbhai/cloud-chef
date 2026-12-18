@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
+import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { BrandLink } from '~/components/BrandLink';
 import { LinkButton } from '~/components/ui/LinkButton';
@@ -107,10 +107,18 @@ function RootComponent() {
 
 function Layout({ children }: { children: ReactNode }) {
   const theme = useTheme();
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   useEffect(() => {
     document.documentElement.setAttribute('class', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (navigator.webdriver || !('sendBeacon' in navigator)) {
+      return;
+    }
+    void import('~/lib/funnel-beacon').then(({ sendPageView }) => sendPageView(pathname)).catch(() => undefined);
+  }, [pathname]);
 
   useDynamicImportRecovery();
 

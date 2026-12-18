@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button } from '@ui/Button';
 import { authClient, signInWithGoogle } from '~/lib/auth-client';
+import { trackFunnelEvent } from '~/lib/funnel';
 import { BrandLink } from '~/components/BrandLink';
 
 const LazySignedInHeaderControls = lazy(() =>
@@ -41,6 +42,7 @@ export function Header() {
   }, [signedIn]);
 
   const startSignIn = async () => {
+    trackFunnelEvent('sign_in_click', 'header');
     setSigningIn(true);
     try {
       const returnTo =

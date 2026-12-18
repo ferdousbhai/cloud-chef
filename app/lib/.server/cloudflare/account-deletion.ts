@@ -107,6 +107,7 @@ export async function eraseControlPlaneAccount(args: { env: Env; userId: string 
       )
       .bind(args.userId),
     db.prepare('DELETE FROM cloudflare_auth_sessions WHERE user_id = ?').bind(args.userId),
+    db.prepare('UPDATE funnel_events SET user_id = NULL WHERE user_id = ?').bind(args.userId),
     // The space made for them goes, with its connection; one others still build in carries on without being theirs.
     ...(ownSpace ? [db.prepare('DELETE FROM organizations WHERE id = ?').bind(ownSpace)] : []),
     db.prepare('UPDATE organizations SET personal_user_id = NULL WHERE personal_user_id = ?').bind(args.userId),

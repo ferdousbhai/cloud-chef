@@ -46,6 +46,11 @@ function PrivacyPage() {
             <strong>Optional GitHub imports:</strong> when you choose to import from GitHub, installation metadata used
             for one-time repository import.
           </li>
+          <li>
+            <strong>First-party product analytics:</strong> privacy-preserving page views and button clicks on{' '}
+            <code>ghostbuild.dev</code> (without third-party trackers, advertising cookies, IP addresses, or raw browser
+            fingerprints), kept for up to 90 days to improve onboarding and reliability.
+          </li>
         </ul>
       </TrustSection>
 

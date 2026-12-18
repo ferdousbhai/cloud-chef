@@ -111,6 +111,7 @@ const migrationPolicies = [
       '0091_mcp_oauth.sql': 'f4226a8b5763829e458159e9724e61c69129f05c640c1e9fc9e82ebfef8005f3',
       '0092_scale_tier_and_usage_monitor.sql': 'e3024e5ff5524fbf72b6b2490fd354f713902c10153631463e7c348aa7e4d309',
       '0093_mcp_oauth_tokens.sql': '7ccad47ebe2b5c3e71568f8adc844a5d5757523d48612417e5c6796e6430a1f5',
+      '0094_funnel_events.sql': '5ecc006a75d1dce6f677682ee6d39e9ba90796cc445aaed32132dc463a923959',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this
