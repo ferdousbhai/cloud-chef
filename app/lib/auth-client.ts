@@ -52,11 +52,22 @@ function setState(next: AuthState) {
   sessionStore.set(next);
 }
 
+function readSessionHint(): '0' | '1' | null {
+  const value = globalThis.document?.querySelector('meta[name="ghostbuild-session-hint"]')?.getAttribute('content');
+  return value === '0' || value === '1' ? value : null;
+}
+
 async function loadSession(force = false) {
   if (loading) {
     return loading;
   }
   if (!force && loadedFetch === globalThis.fetch && Date.now() - loadedAt < SESSION_CACHE_MS) {
+    return;
+  }
+  if (!force && readSessionHint() === '0') {
+    loadedFetch = globalThis.fetch;
+    loadedAt = Date.now();
+    setState({ data: null, isPending: false, error: null });
     return;
   }
   const activeFetch = globalThis.fetch;

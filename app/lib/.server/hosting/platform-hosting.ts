@@ -1,6 +1,6 @@
-import { findAccountRuntime, type AccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
+import * as z from 'zod/mini';
+import type { AccountRuntime } from '~/lib/.server/cloudflare/account-runtime-repository';
 import {
-  findActiveCloudflareConnection,
   findCloudflareConnectionForPerson,
   type CloudflareConnection,
 } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
@@ -15,6 +15,145 @@ type PlatformBackendRow = {
   host_connection_id: string | null;
   is_default: number;
 };
+
+type RuntimeResolutionConnectionRow = {
+  id: string;
+  org_id: string;
+  personal_user_id: string | null;
+  account_id: string;
+  account_name: string | null;
+  status: 'active' | 'revoked';
+  credential_handle: string | null;
+  granted_oauth_scopes_json: string | null;
+  connected_at: number | null;
+  updated_at: number;
+  connection_generation: number;
+  is_member: number | null;
+};
+
+type RuntimeResolutionHostRow = {
+  connection_id: string;
+  connection_generation: number;
+  worker_name: string;
+  endpoint: string;
+  runtime_version: string;
+  image_digest: string;
+  protocol_version: number;
+  host_account_id: string;
+};
+
+const storedScopesSchema = z.array(z.string());
+
+function parseStoredScopes(raw: string | null): string[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = storedScopesSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+export type ResolvedRuntimeConnectionContext = {
+  connection: CloudflareConnection;
+  isMember: boolean;
+  runtime: AccountRuntime | null;
+  hostConnection: { id: string; accountId: string; generation: number } | null;
+};
+
+/**
+ * Resolves the active connection, member authorization, and live runtime (direct or shared platform runtime
+ * for the same account) in a single D1 batch round-trip instead of 5 sequential queries.
+ */
+export async function resolveRuntimeConnectionContext(
+  db: D1Database,
+  args: { connectionId: string; userId: string },
+): Promise<ResolvedRuntimeConnectionContext | null> {
+  const connectionStmt = db
+    .prepare(
+      `SELECT connections.id, connections.org_id, spaces.personal_user_id, connections.account_id,
+              connections.account_name, connections.status, authorizations.credential_handle,
+              authorizations.granted_oauth_scopes_json, connections.connected_at, connections.updated_at,
+              connections.connection_generation,
+              (SELECT 1 FROM organization_members AS members
+               WHERE members.org_id = connections.org_id AND members.user_id = ?2 AND members.paused_at IS NULL
+               LIMIT 1) AS is_member
+       FROM cloudflare_connections AS connections
+       JOIN organizations AS spaces ON spaces.id = connections.org_id
+       LEFT JOIN cloudflare_authorizations AS authorizations ON authorizations.account_id = connections.account_id
+       WHERE connections.id = ?1 AND connections.status = 'active'
+       LIMIT 1`,
+    )
+    .bind(args.connectionId, args.userId);
+
+  const runtimeStmt = db
+    .prepare(
+      `SELECT runtimes.connection_id, runtimes.connection_generation, runtimes.worker_name,
+              runtimes.endpoint, runtimes.runtime_version, runtimes.image_digest, runtimes.protocol_version,
+              host.account_id AS host_account_id
+       FROM account_runtimes AS runtimes
+       JOIN cloudflare_connections AS host ON host.id = runtimes.connection_id
+       WHERE host.status = 'active'
+         AND runtimes.status = 'ready'
+         AND runtimes.connection_generation = host.connection_generation
+         AND (
+           runtimes.connection_id = ?1
+           OR host.account_id = (
+             SELECT target.account_id FROM cloudflare_connections AS target
+             WHERE target.id = ?1 AND target.status = 'active'
+             LIMIT 1
+           )
+         )
+       ORDER BY CASE WHEN runtimes.connection_id = ?1 THEN 0 ELSE 1 END, runtimes.updated_at DESC
+       LIMIT 1`,
+    )
+    .bind(args.connectionId);
+
+  const [connectionResult, runtimeResult] = await db.batch([connectionStmt, runtimeStmt]);
+  // SAFETY: batch[0] executes `connectionStmt` selecting `RuntimeResolutionConnectionRow`.
+  const connectionRow = (connectionResult?.results[0] as RuntimeResolutionConnectionRow | undefined) ?? null;
+  if (!connectionRow) {
+    return null;
+  }
+  // SAFETY: batch[1] executes `runtimeStmt` selecting `RuntimeResolutionHostRow`.
+  const hostRow = (runtimeResult?.results[0] as RuntimeResolutionHostRow | undefined) ?? null;
+  return {
+    connection: {
+      id: connectionRow.id,
+      orgId: connectionRow.org_id,
+      personalUserId: connectionRow.personal_user_id,
+      accountId: connectionRow.account_id,
+      accountName: connectionRow.account_name,
+      status: connectionRow.status,
+      credentialHandle: connectionRow.credential_handle,
+      grantedOAuthScopes: parseStoredScopes(connectionRow.granted_oauth_scopes_json),
+      connectedAt: connectionRow.connected_at,
+      updatedAt: connectionRow.updated_at,
+      generation: connectionRow.connection_generation,
+    },
+    isMember: connectionRow.is_member === 1,
+    runtime: hostRow
+      ? {
+          connectionId: hostRow.connection_id,
+          connectionGeneration: hostRow.connection_generation,
+          workerName: hostRow.worker_name,
+          endpoint: hostRow.endpoint,
+          runtimeVersion: hostRow.runtime_version,
+          imageDigest: hostRow.image_digest,
+          protocolVersion: hostRow.protocol_version,
+        }
+      : null,
+    hostConnection: hostRow
+      ? {
+          id: hostRow.connection_id,
+          accountId: hostRow.host_account_id,
+          generation: hostRow.connection_generation,
+        }
+      : null,
+  };
+}
 
 /**
  * Returns the default internal platform hosting backend.
@@ -84,45 +223,6 @@ export async function isPlatformHostConnection(db: D1Database, connectionId: str
   } catch {
     return false;
   }
-}
-
-/**
- * Resolves the live runtime record + host connection for a user's managed space.
- * First checks for a runtime directly keyed to `connection.id`, then shares the single platform runtime
- * serving `connection.accountId` so every user starts with zero per-user runtime provisioning delay.
- */
-export async function findRuntimeForConnection(
-  db: D1Database,
-  connection: CloudflareConnection,
-): Promise<{ runtime: AccountRuntime; hostConnection: CloudflareConnection } | null> {
-  const direct = await findAccountRuntime(db, connection.id).catch(() => null);
-  if (direct && direct.connectionGeneration === connection.generation) {
-    return { runtime: direct, hostConnection: connection };
-  }
-
-  const shared = await db
-    .prepare(
-      `SELECT runtimes.connection_id
-       FROM account_runtimes AS runtimes
-       JOIN cloudflare_connections AS connections ON connections.id = runtimes.connection_id
-       WHERE connections.account_id = ? AND connections.status = 'active' AND runtimes.status = 'ready'
-       ORDER BY runtimes.updated_at DESC
-       LIMIT 1`,
-    )
-    .bind(connection.accountId)
-    .first<{ connection_id: string }>()
-    .catch(() => null);
-  if (!shared) {
-    return null;
-  }
-  const [hostConnection, hostRuntime] = await Promise.all([
-    findActiveCloudflareConnection(db, shared.connection_id),
-    findAccountRuntime(db, shared.connection_id).catch(() => null),
-  ]);
-  if (!hostConnection || !hostRuntime || hostRuntime.connectionGeneration !== hostConnection.generation) {
-    return null;
-  }
-  return { runtime: hostRuntime, hostConnection };
 }
 
 /**

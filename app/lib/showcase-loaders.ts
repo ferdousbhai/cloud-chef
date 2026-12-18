@@ -58,13 +58,61 @@ export type ExplorePageData = {
   next: ShowcaseCursor | null;
 };
 
+const FEATURED_CACHE_KEY = 'https://ghostbuild.dev/__internal/cache/featured-projects/v1';
+const FEATURED_CACHE_TTL_SECONDS = 45;
+const EXPLORE_CACHE_KEY = 'https://ghostbuild.dev/__internal/cache/explore-latest/v1';
+const EXPLORE_CACHE_TTL_SECONDS = 30;
+
+function edgeCache(): Cache | null {
+  if (!('caches' in globalThis)) {
+    return null;
+  }
+  // SAFETY: Cloudflare Workers exposes `caches.default` on the standard global `CacheStorage`.
+  const cacheStorage = globalThis.caches as CacheStorage & { default?: Cache };
+  return cacheStorage.default ?? null;
+}
+
+async function cachedPublicJson<T>(cacheKey: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
+  const cache = edgeCache();
+  if (!cache) {
+    return load();
+  }
+  const key = new Request(cacheKey);
+  try {
+    const hit = await cache.match(key);
+    if (hit) {
+      // SAFETY: only JSON payloads serialized by this helper are stored under these internal cache keys.
+      return (await hit.json()) as T;
+    }
+  } catch {
+    // Fall through to live D1 read if edge cache lookup fails.
+  }
+  const fresh = await load();
+  try {
+    await cache.put(
+      key,
+      new Response(JSON.stringify(fresh), {
+        headers: {
+          'content-type': 'application/json',
+          'cache-control': `public, max-age=${ttlSeconds}`,
+        },
+      }),
+    );
+  } catch {
+    // Non-fatal: serve fresh data even if cache write is skipped.
+  }
+  return fresh;
+}
+
 /** `/explore`: initial page of public live projects for SSR. */
 export const loadExplorePage = createServerFn({ method: 'GET' }).handler(async (): Promise<ExplorePageData> => {
   const db = database();
   if (!db) {
     return { projects: [], next: null };
   }
-  return listExploreProjects(db, { sort: 'latest', viewerId: null });
+  return cachedPublicJson(EXPLORE_CACHE_KEY, EXPLORE_CACHE_TTL_SECONDS, () =>
+    listExploreProjects(db, { sort: 'latest', viewerId: null }),
+  );
 });
 
 /** `/`: highlighted public live projects for the signed-out visual showcase strip. */
@@ -74,6 +122,6 @@ export const loadFeaturedProjects = createServerFn({ method: 'GET' }).handler(
     if (!db) {
       return [];
     }
-    return listFeaturedProjects(db, 6);
+    return cachedPublicJson(FEATURED_CACHE_KEY, FEATURED_CACHE_TTL_SECONDS, () => listFeaturedProjects(db, 6));
   },
 );

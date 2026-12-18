@@ -105,6 +105,11 @@ function parseContexts(contextsJson: string | null): WorkspaceContext[] {
     );
 }
 
+/** Fast cookie-presence check (zero D1 calls) used to hint client session hydration on public SSR pages. */
+export function hasAuthSessionCookie(request: Request): boolean {
+  return readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request)) !== null;
+}
+
 export async function getAuthSession(env: Env, request: Request): Promise<CloudflareAuthSession | null> {
   const token = readCookie(request, hostCookieName(SESSION_COOKIE_BASE, request));
   if (!token) {

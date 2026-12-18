@@ -18,6 +18,7 @@ export type ResolvedRuntime = {
   token: string;
   provider: HostingProviderId;
   hostConnectionId: string;
+  workerName: string;
 };
 
 export type PlatformHostingEnv = Omit<Partial<Env>, 'APP_BASE_DOMAIN' | 'OPERATOR_USER_IDS'> & {

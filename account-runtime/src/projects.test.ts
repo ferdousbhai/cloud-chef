@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeArtifacts } from '../../app/test/fake-artifacts';
 import { ACCOUNT_RUNTIME_MAX_FILES, ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from './protocol';
 import {
+  accountProjectBlobsAction,
   accountProjectCommitAction,
+  accountProjectOverviewAction,
   accountProjectSafetyScanAction,
   accountProjectSearchAction,
   accountProjectTabBuildAction,
@@ -192,6 +194,123 @@ describe('account-runtime projects limits', { timeout: 30_000 }, () => {
       commit: head,
       skippedFiles: 1,
       matches: [{ path: 'src/pricing.ts', line: 2 }],
+    });
+  });
+
+  it('applies surgical edits in-runtime on /v1/projects/commit, batch-reads via /v1/projects/blobs, and summarizes via /v1/projects/overview', async () => {
+    const artifacts = fakeArtifacts();
+    await artifacts.create('t-large');
+    await artifacts.commitDirect('t-large', 'main', {
+      'package.json': '{"name":"demo","scripts":{"build":"vite build"}}\n',
+      'src/App.tsx': 'const title = "Shop";\nconst price = "$10";\nconst note = "Shop";\n',
+      'assets/icon.bin': '\u0000\u0001\u0002',
+    });
+    stubFetchWith(artifacts.fetch);
+
+    // 1. Ambiguous edit is refused cleanly with 422.
+    const ambiguous = await accountProjectCommitAction({
+      request: new Request('https://runtime.test/v1/projects/commit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          edits: [{ path: 'src/App.tsx', oldText: 'Shop', newText: 'Store' }],
+        }),
+      }),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+    });
+    expect(ambiguous.status).toBe(422);
+    expect(await ambiguous.text()).toContain('2 matches');
+
+    // 2. Binary file edit is refused with 422.
+    const binaryErr = await accountProjectCommitAction({
+      request: new Request('https://runtime.test/v1/projects/commit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          edits: [{ path: 'assets/icon.bin', oldText: 'a', newText: 'b' }],
+        }),
+      }),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+    });
+    expect(binaryErr.status).toBe(422);
+
+    // 3. Valid sequential edits apply in one hop, preserving `$&` / `$1` verbatim.
+    const committed = await accountProjectCommitAction({
+      request: new Request('https://runtime.test/v1/projects/commit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          message: 'Update price and brand',
+          edits: [
+            { path: 'src/App.tsx', oldText: '"$10"', newText: '"$& / $1 / €20"' },
+            { path: 'src/App.tsx', oldText: 'Shop', newText: 'Store', replaceAll: true },
+          ],
+        }),
+      }),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+    });
+    expect(committed.status).toBe(201);
+    expect(await committed.json()).toMatchObject({
+      branch: 'main',
+      unchanged: false,
+      editedFiles: [{ path: 'src/App.tsx', replacements: 3 }],
+    });
+    const filesAfter = await artifacts.filesAt('t-large', 'main');
+    expect(filesAfter['src/App.tsx']).toBe(
+      'const title = "Store";\nconst price = "$& / $1 / €20";\nconst note = "Store";\n',
+    );
+
+    // 4. Batch blobs reads existing + reports missing paths in one call.
+    const blobsRes = await accountProjectBlobsAction({
+      request: new Request('https://runtime.test/v1/projects/blobs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgProjectId: PROJECT_ID,
+          paths: ['package.json', 'src/App.tsx', 'missing.txt'],
+        }),
+      }),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+      readOnly: true,
+      scopedProjectId: PROJECT_ID,
+    });
+    expect(blobsRes.status).toBe(200);
+    expect(await blobsRes.json()).toMatchObject({
+      ref: 'main',
+      files: [
+        { path: 'package.json', binary: false },
+        {
+          path: 'src/App.tsx',
+          content: 'const title = "Store";\nconst price = "$& / $1 / €20";\nconst note = "Store";\n',
+        },
+        { path: 'missing.txt', missing: true },
+      ],
+    });
+
+    // 5. Project overview returns sorted file list + keyFiles (`package.json`) in one call.
+    const overviewRes = await accountProjectOverviewAction({
+      url: new URL(`https://runtime.test/v1/projects/overview?project=${PROJECT_ID}`),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+      readOnly: true,
+      scopedProjectId: PROJECT_ID,
+    });
+    expect(overviewRes.status).toBe(200);
+    expect(await overviewRes.json()).toMatchObject({
+      ref: 'main',
+      totalFiles: 3,
+      truncated: false,
+      files: ['assets/icon.bin', 'package.json', 'src/App.tsx'],
+      keyFiles: {
+        'package.json': { content: '{"name":"demo","scripts":{"build":"vite build"}}\n', truncated: false },
+      },
     });
   });
 });

@@ -192,6 +192,7 @@ import {
   serveProjectCover,
 } from './lib/.server/showcase/cover-media';
 import { CSP_NONCE_REQUEST_HEADER } from './lib/csp-nonce';
+import { hasAuthSessionCookie } from './lib/.server/auth';
 import { encodeGoogleAdsConfig, type GoogleAdsPublicConfig } from './lib/google-ads';
 import { readGoogleAdsConfig } from './lib/.server/google-ads';
 import { sha256Hex } from './lib/hex-digest';
@@ -291,6 +292,7 @@ function withApplicationSecurityHeaders(
   pathname: string,
   nonce?: string,
   googleAds: GoogleAdsPublicConfig | null = null,
+  hasSessionCookie?: boolean,
 ) {
   const headers = new Headers(response.headers);
   const isHtml = headers.get('Content-Type')?.toLowerCase().includes('text/html') ?? false;
@@ -322,15 +324,23 @@ function withApplicationSecurityHeaders(
     statusText: response.statusText,
     headers,
   });
-  if (isHtml && nonce && googleAds && 'HTMLRewriter' in globalThis) {
-    const markup = googleAdsHeadMarkup(googleAds, nonce);
-    return new HTMLRewriter()
-      .on('head', {
-        element(el) {
-          el.append(markup, { html: true });
-        },
-      })
-      .transform(wrapped);
+  if (isHtml && 'HTMLRewriter' in globalThis) {
+    let headMarkup = '';
+    if (hasSessionCookie !== undefined) {
+      headMarkup += `<meta name="ghostbuild-session-hint" content="${hasSessionCookie ? '1' : '0'}">`;
+    }
+    if (nonce && googleAds) {
+      headMarkup += googleAdsHeadMarkup(googleAds, nonce);
+    }
+    if (headMarkup) {
+      return new HTMLRewriter()
+        .on('head', {
+          element(el) {
+            el.append(headMarkup, { html: true });
+          },
+        })
+        .transform(wrapped);
+    }
   }
   return wrapped;
 }
@@ -511,11 +521,13 @@ export default {
     const pathname = url.pathname;
     const nonce = crypto.randomUUID();
     const googleAds = readGoogleAdsConfig(env);
+    const hasSessionCookie = hasAuthSessionCookie(request);
     return withApplicationSecurityHeaders(
       await routeApplicationRequest(request, env, nonce, pathname, ctx),
       pathname,
       nonce,
       googleAds,
+      hasSessionCookie,
     );
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {

@@ -9,6 +9,7 @@ import {
   accountDeleteProjectRepositoryAction,
   accountProjectArchiveAction,
   accountProjectBlobAction,
+  accountProjectBlobsAction,
   accountProjectBranchesAction,
   accountProjectCommitAction,
   accountProjectCommitDiffAction,
@@ -19,6 +20,7 @@ import {
   accountProjectDeployLogAction,
   accountProjectDeployRetryAction,
   accountProjectImportAction,
+  accountProjectOverviewAction,
   accountProjectReadAccessAction,
   accountProjectRestoreAction,
   accountProjectSafetyScanAction,
@@ -178,6 +180,12 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/blob') {
       return accountProjectBlobAction({ url, env, userId, readOnly, scopedProjectId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/projects/blobs') {
+      return accountProjectBlobsAction({ request, env, userId, readOnly, scopedProjectId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/overview') {
+      return accountProjectOverviewAction({ url, env, userId, readOnly, scopedProjectId });
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/search') {
       return accountProjectSearchAction({ url, env, userId, readOnly, scopedProjectId });

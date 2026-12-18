@@ -319,6 +319,31 @@ export async function listAccessibleProjects(
 }
 
 /**
+ * Every project across all active spaces `userId` belongs to that they may view or edit now, in a single query.
+ * Eliminates the `listWorkspaceContexts` + N `listAccessibleProjects` round-trips on MCP and CLI project lookups.
+ */
+export async function listAllAccessibleProjects(db: D1Database, userId: string): Promise<AccessibleProject[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${PROJECT_COLUMNS},
+         CASE WHEN members.role = 'admin' THEN 'edit' ELSE access.role END AS role
+       FROM organization_members AS members
+       JOIN organizations AS spaces ON spaces.id = members.org_id
+       JOIN cloudflare_connections AS connections
+         ON connections.org_id = members.org_id AND connections.status = 'active'
+       JOIN org_projects AS projects ON projects.connection_id = connections.id
+       LEFT JOIN org_project_access AS access
+         ON access.project_id = projects.id AND access.user_id = members.user_id
+       WHERE members.user_id = ?1 AND members.paused_at IS NULL
+         AND (members.role = 'admin' OR access.role IS NOT NULL)
+       ORDER BY spaces.personal_user_id IS ?1 DESC, spaces.name, spaces.id, projects.name`,
+    )
+    .bind(userId)
+    .all<AccessibleRow>();
+  return results.map(toAccessible);
+}
+
+/**
  * The projects `userId` was added to in other people's accounts and may view or edit now: what "Shared with you"
  * lists, newest first, with whose each is. Not those of the account they are working in (`exceptConnectionId`),
  * which the projects home lists already.

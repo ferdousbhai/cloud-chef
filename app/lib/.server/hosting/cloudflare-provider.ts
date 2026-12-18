@@ -1,12 +1,10 @@
 import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/protocol';
 import { deriveAccountRuntimeSecret } from '~/lib/.server/cloudflare/account-runtime-secret';
-import { findActiveCloudflareConnection } from '~/lib/.server/cloudflare/cloudflare-connection-repository';
 import { openConnectionAccountApi } from '~/lib/.server/cloudflare/connection-account-api';
 import { publicOrigin } from '~/lib/.server/public-origin';
-import { canUseConnection } from '~/lib/cloudflare/data/organization-access.server';
 import { mintRuntimeCapability } from '~/lib/cloudflare/runtime-capability';
 import { isCurrentAccountRuntime, startAccountRuntimeProvisioning } from '~/workflows/account-runtime-provisioning';
-import { findRuntimeForConnection } from './platform-hosting';
+import { resolveRuntimeConnectionContext } from './platform-hosting';
 import { readPlatformHostingConfig, type HostingProvider, type ResolvedRuntime } from './types';
 
 /**
@@ -24,21 +22,21 @@ export const cloudflareHostingProvider: HostingProvider = {
     subject,
     requireMember = true,
   }): Promise<ResolvedRuntime | { refusal: string; status: number }> {
-    const connection = await findActiveCloudflareConnection(env.DB, connectionId);
-    if (!connection) {
+    const resolved = await resolveRuntimeConnectionContext(env.DB, { connectionId, userId });
+    if (!resolved) {
       return { refusal: 'You no longer have access to this project.', status: 403 };
     }
-    if (requireMember && !(await canUseConnection(env.DB, userId, connection))) {
+    const { connection, isMember, runtime, hostConnection } = resolved;
+    if (requireMember && !isMember) {
       return { refusal: 'You no longer have access to this project.', status: 403 };
     }
 
-    const resolved = await findRuntimeForConnection(env.DB, connection);
     if (
-      resolved &&
-      resolved.runtime.protocolVersion === ACCOUNT_RUNTIME_PROTOCOL_VERSION &&
+      runtime &&
+      hostConnection &&
+      runtime.protocolVersion === ACCOUNT_RUNTIME_PROTOCOL_VERSION &&
       env.CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY
     ) {
-      const { runtime, hostConnection } = resolved;
       if (!isCurrentAccountRuntime(runtime) && env.ACCOUNT_RUNTIME_PROVISIONING) {
         await startAccountRuntimeProvisioning({
           env,
@@ -63,6 +61,7 @@ export const cloudflareHostingProvider: HostingProvider = {
         token: capability.token,
         provider: 'cloudflare',
         hostConnectionId: hostConnection.id,
+        workerName: runtime.workerName,
       };
     }
 

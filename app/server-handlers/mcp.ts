@@ -4,13 +4,13 @@ import { publicOrigin } from '~/lib/.server/public-origin';
 import { isSecretFilePath } from '~/lib/.server/cloudflare/secret-scanner';
 import { secretFileRefusal } from '~/lib/.server/cloudflare/git-proxy';
 import { DEFAULT_WORKER_LOG_LIMIT, MAX_WORKER_LOG_LIMIT } from '~/lib/.server/cloudflare/user-account-api';
-import { listWorkspaceContexts } from '~/lib/cloudflare/data/organization-access.server';
 import {
   findAccessibleProject,
   findReadableProject,
-  listAccessibleProjects,
+  listAllAccessibleProjects,
   type Project,
 } from '~/lib/cloudflare/data/org-projects.server';
+import { applyTextEdit } from '~/lib/text-edit';
 import { listExploreProjects } from '~/lib/cloudflare/data/posts.server';
 import {
   findProjectDeployment,
@@ -71,10 +71,11 @@ const SERVER_INFO = {
 const SERVER_INSTRUCTIONS = [
   'GhostBuild (https://ghostbuild.dev) stores code projects and ships web apps live automatically on https://<app>.ghostbuild.dev.',
   'Use plain everyday language with the user: say project (not repo), remix (not fork), ship/put live (not deploy), and comments (not issues).',
+  'To orient on an existing project in one step, call inspect_project(project, what="overview") — it returns the file tree, key config files, and latest deploy state together.',
   'Commit changes straight to main by default — pushing or editing main ships live immediately, and manage_project(action="restore_version") rolls back main cleanly if anything breaks. Only use a separate branch when the user explicitly asks for a preview.',
-  'For existing files, prefer search_files + read_file (with startLine/endLine for large files) + edit_files (surgical search-and-replace) over rewriting entire files with push_files.',
-  'After create_project (with files), edit_files, or push_files, call get_deploy_status(project, commit, waitSeconds=20) to wait for the live URL or inspect any build error.',
-  'Use inspect_project for read-only lookups (commits, commit_diff, branches, secrets, domains, health, threads, shares).',
+  'For existing files, prefer search_files + read_file (pass paths=[...] to read up to 10 files in one call, or startLine/endLine for large files) + edit_files (surgical search-and-replace) over rewriting entire files with push_files.',
+  'After create_project (with files), edit_files, or push_files, if liveUrl is not yet present, call get_deploy_status(project, commit, waitSeconds=20) to wait for the live URL or inspect any build error.',
+  'Use inspect_project for read-only lookups (overview, commits, commit_diff, branches, secrets, domains, health, threads, shares).',
   'Never commit .env files, private keys, or API secrets into project files; use manage_project(action="set_secret") instead.',
   'Always ask the user for confirmation before making a project public, restoring an older version, or deleting a project.',
 ].join('\n');
@@ -195,8 +196,8 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'read_file',
     description:
-      'Read a text file from a GhostBuild project at a branch or commit (defaults to main). Pass startLine and endLine (1-based, inclusive) to inspect a slice of a large file.',
-    annotations: { title: 'Read project file', readOnlyHint: true, openWorldHint: false },
+      'Read one text file (path, with optional startLine/endLine) or up to 10 files in a single batch call (paths=[...]) from a GhostBuild project at a branch or commit (defaults to main).',
+    annotations: { title: 'Read project file(s)', readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
@@ -206,7 +207,13 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         path: {
           type: 'string',
-          description: 'Relative path inside the project (for example "index.html" or "src/index.ts").',
+          description:
+            'Relative path of a single file inside the project (for example "index.html" or "src/index.ts").',
+        },
+        paths: {
+          type: 'array',
+          description: 'Up to 10 relative file paths to read together in a single call instead of multiple tool turns.',
+          items: { type: 'string' },
         },
         ref: {
           type: 'string',
@@ -214,14 +221,14 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         startLine: {
           type: 'integer',
-          description: 'Optional 1-based first line to return.',
+          description: 'Optional 1-based first line to return (single-file path mode only).',
         },
         endLine: {
           type: 'integer',
-          description: 'Optional 1-based last line to return (inclusive).',
+          description: 'Optional 1-based last line to return, inclusive (single-file path mode only).',
         },
       },
-      required: ['project', 'path'],
+      required: ['project'],
     },
   },
   {
@@ -417,7 +424,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'inspect_project',
     description:
-      'Read-only inspection of a GhostBuild project: recent commits, commit diff, branches, custom domains, runtime secret names (never values), app safety & health, comment threads, or collaborator shares.',
+      'Read-only inspection of a GhostBuild project: one-shot overview (file tree + key config files + latest deploy), recent commits, commit diff, branches, custom domains, runtime secret names (never values), app safety & health, comment threads, or collaborator shares.',
     annotations: { title: 'Inspect project', readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -428,12 +435,12 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         what: {
           type: 'string',
-          enum: ['commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares'],
-          description: 'What read-only metadata to inspect.',
+          enum: ['overview', 'commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares'],
+          description: 'What read-only metadata to inspect. Use "overview" to orient on a project in one call.',
         },
         ref: {
           type: 'string',
-          description: 'Optional branch or commit SHA for what="commits" (defaults to main).',
+          description: 'Optional branch or commit SHA for what="overview" or "commits" (defaults to main).',
         },
         commit: {
           type: 'string',
@@ -606,7 +613,12 @@ const listFilesArgsSchema = z.looseObject({
 
 const readFileArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
-  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
+  path: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
+  paths: z.optional(
+    z
+      .array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)))
+      .check(z.minLength(1), z.maxLength(10)),
+  ),
   ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
   startLine: z.optional(z.number()),
   endLine: z.optional(z.number()),
@@ -673,7 +685,7 @@ const runtimeLogsArgsSchema = z.looseObject({
 
 const inspectProjectArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
-  what: z.enum(['commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares']),
+  what: z.enum(['overview', 'commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares']),
   ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
   commit: z.optional(z.string().check(z.trim(), z.regex(/^[0-9a-fA-F]{7,40}$/))),
   limit: z.optional(z.number()),
@@ -769,10 +781,7 @@ async function resolveProjectRef(
       ? { project: found }
       : { error: `Project "${ref}" was not found. Call list_projects to see available projects.` };
   }
-  const contexts = await listWorkspaceContexts(db, userId);
-  const all = (
-    await Promise.all(contexts.map((context) => listAccessibleProjects(db, context.connectionId, userId)))
-  ).flat();
+  const all = await listAllAccessibleProjects(db, userId);
   const needle = ref.toLowerCase();
   const matches = all.filter(
     (item) =>
@@ -901,12 +910,7 @@ async function handleListProjects(
     });
   }
 
-  const contexts = await listWorkspaceContexts(context.env.DB, context.userId);
-  const owned = (
-    await Promise.all(
-      contexts.map((space) => listAccessibleProjects(context.env.DB, space.connectionId, context.userId)),
-    )
-  ).flat();
+  const owned = await listAllAccessibleProjects(context.env.DB, context.userId);
   const filtered = owned.filter(
     (project) =>
       !needle ||
@@ -1089,6 +1093,9 @@ async function handleReadFile(
   args: z.infer<typeof readFileArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
+  if (!args.path && (!args.paths || args.paths.length === 0)) {
+    return toolError('Provide path (for one file) or paths (1-10 files).');
+  }
   if (args.startLine !== undefined && (!Number.isInteger(args.startLine) || args.startLine < 1)) {
     return toolError('startLine must be a positive integer (1-based).');
   }
@@ -1111,34 +1118,145 @@ async function handleReadFile(
   if ('refusal' in runtime) {
     return toolError(runtime.refusal);
   }
-  const target = new URL('/v1/projects/blob', runtime.endpoint);
-  target.searchParams.set('project', project.id);
-  target.searchParams.set('path', args.path);
-  if (args.ref) {
-    target.searchParams.set('ref', args.ref);
-  }
-  const response = await fetch(target, {
-    headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(context.request) },
-  });
-  if (!response.ok) {
-    return toolError(await readErrorMessage(response, `Could not read "${args.path}".`));
-  }
+  const origin = publicOrigin(context.request);
+  const ref = args.ref ?? project.defaultBranch;
   const blobSchema = z.looseObject({
     path: z.optional(z.string()),
     binary: z.optional(z.boolean()),
     truncated: z.optional(z.boolean()),
     content: z.optional(z.nullable(z.string())),
     size: z.optional(z.number()),
+    missing: z.optional(z.boolean()),
   });
+
+  if (args.paths && args.paths.length > 0) {
+    const requestedPaths = [...new Set(args.paths)];
+    const batchRes = await fetch(new URL('/v1/projects/blobs', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        orgProjectId: project.id,
+        ref: args.ref,
+        paths: requestedPaths,
+      }),
+    });
+
+    if (batchRes.ok) {
+      const batchSchema = z.looseObject({
+        commit: z.optional(z.nullable(z.string())),
+        ref: z.optional(z.string()),
+        files: z.array(blobSchema),
+      });
+      const parsedBatch = batchSchema.safeParse(await batchRes.json().catch(() => null));
+      if (!parsedBatch.success) {
+        return toolError('Could not parse batch file response.');
+      }
+      return toolOk({
+        project: project.fullName ?? project.id,
+        ref: parsedBatch.data.ref ?? ref,
+        commit: parsedBatch.data.commit?.slice(0, 7) ?? null,
+        count: parsedBatch.data.files.length,
+        files: parsedBatch.data.files.map((item, idx) => {
+          const path = item.path ?? requestedPaths[idx] ?? '';
+          if (item.missing) {
+            return { path, missing: true };
+          }
+          if (item.binary) {
+            return {
+              path,
+              binary: true,
+              size: item.size ?? null,
+              note: 'Binary file cannot be displayed as UTF-8 text.',
+            };
+          }
+          const content = item.content ?? '';
+          return {
+            path,
+            size: item.size ?? content.length,
+            totalLines: content.length === 0 ? 0 : content.split('\n').length,
+            truncated: item.truncated ?? false,
+            content,
+          };
+        }),
+      });
+    }
+
+    if (batchRes.status !== 404) {
+      return toolError(await readErrorMessage(batchRes, 'Could not read the requested files.'));
+    }
+
+    // Fallback during runtime rollout: fetch each requested blob in parallel.
+    const fallbackFiles = await Promise.all(
+      requestedPaths.map(async (path) => {
+        const target = new URL('/v1/projects/blob', runtime.endpoint);
+        target.searchParams.set('project', project.id);
+        target.searchParams.set('path', path);
+        if (args.ref) {
+          target.searchParams.set('ref', args.ref);
+        }
+        const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+        if (res.status === 404) {
+          return { path, missing: true };
+        }
+        if (!res.ok) {
+          return { path, error: await readErrorMessage(res, `Could not read "${path}".`) };
+        }
+        const parsed = blobSchema.safeParse(await res.json().catch(() => null));
+        if (!parsed.success) {
+          return { path, error: `Could not parse "${path}".` };
+        }
+        if (parsed.data.binary) {
+          return {
+            path: parsed.data.path ?? path,
+            binary: true,
+            size: parsed.data.size ?? null,
+            note: 'Binary file cannot be displayed as UTF-8 text.',
+          };
+        }
+        const content = parsed.data.content ?? '';
+        return {
+          path: parsed.data.path ?? path,
+          size: parsed.data.size ?? content.length,
+          totalLines: content.length === 0 ? 0 : content.split('\n').length,
+          truncated: parsed.data.truncated ?? false,
+          content,
+        };
+      }),
+    );
+    return toolOk({
+      project: project.fullName ?? project.id,
+      ref,
+      count: fallbackFiles.length,
+      files: fallbackFiles,
+    });
+  }
+
+  const singlePath = args.path!;
+  const target = new URL('/v1/projects/blob', runtime.endpoint);
+  target.searchParams.set('project', project.id);
+  target.searchParams.set('path', singlePath);
+  if (args.ref) {
+    target.searchParams.set('ref', args.ref);
+  }
+  const response = await fetch(target, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin },
+  });
+  if (!response.ok) {
+    return toolError(await readErrorMessage(response, `Could not read "${singlePath}".`));
+  }
   const parsed = blobSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
-    return toolError(`Could not parse "${args.path}".`);
+    return toolError(`Could not parse "${singlePath}".`);
   }
   if (parsed.data.binary) {
     return toolOk({
       project: project.fullName ?? project.id,
-      ref: args.ref ?? project.defaultBranch,
-      path: args.path,
+      ref,
+      path: singlePath,
       binary: true,
       size: parsed.data.size ?? null,
       note: 'Binary file cannot be displayed as UTF-8 text.',
@@ -1153,8 +1271,8 @@ async function handleReadFile(
   const content = sliced ? (start > totalLines ? '' : lines.slice(start - 1, end).join('\n')) : fullContent;
   return toolOk({
     project: project.fullName ?? project.id,
-    ref: args.ref ?? project.defaultBranch,
-    path: parsed.data.path ?? args.path,
+    ref,
+    path: parsed.data.path ?? singlePath,
     size: parsed.data.size ?? fullContent.length,
     totalLines,
     startLine: sliced ? start : undefined,
@@ -1267,32 +1385,6 @@ async function handleSearchFiles(
   });
 }
 
-function applyTextEdit(
-  content: string,
-  edit: { path: string; oldText: string; newText: string; replaceAll?: boolean },
-): { content: string; replacements: number } | { error: string } {
-  const parts = content.split(edit.oldText);
-  const occurrences = parts.length - 1;
-  if (occurrences === 0) {
-    return {
-      error: `Could not find oldText in "${edit.path}". Call read_file to inspect the exact lines before editing.`,
-    };
-  }
-  if (occurrences > 1 && !edit.replaceAll) {
-    return {
-      error: `Found ${occurrences} matches for oldText in "${edit.path}". Include more surrounding lines in oldText or set replaceAll=true.`,
-    };
-  }
-  if (edit.replaceAll) {
-    return { content: parts.join(edit.newText), replacements: occurrences };
-  }
-  const idx = content.indexOf(edit.oldText);
-  return {
-    content: `${content.slice(0, idx)}${edit.newText}${content.slice(idx + edit.oldText.length)}`,
-    replacements: 1,
-  };
-}
-
 async function handleEditFiles(
   args: z.infer<typeof editFilesArgsSchema>,
   context: { request: Request; env: Env; userId: string },
@@ -1317,56 +1409,10 @@ async function handleEditFiles(
   const origin = publicOrigin(context.request);
   const branch = args.branch ?? 'main';
   const uniquePaths = [...new Set(args.edits.map((edit) => edit.path))];
-  const blobSchema = z.looseObject({
-    binary: z.optional(z.boolean()),
-    truncated: z.optional(z.boolean()),
-    content: z.optional(z.nullable(z.string())),
-  });
+  const message = args.message ?? `Edit ${uniquePaths.slice(0, 3).join(', ')} via GhostBuild MCP`;
 
-  const fileContents = new Map<string, string>();
-  const replacementCounts = new Map<string, number>();
-
-  for (const path of uniquePaths) {
-    const fetchBlobAt = async (ref: string) => {
-      const url = new URL('/v1/projects/blob', runtime.endpoint);
-      url.searchParams.set('project', project.id);
-      url.searchParams.set('path', path);
-      url.searchParams.set('ref', ref);
-      return fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
-    };
-    let blobRes = await fetchBlobAt(branch);
-    if (blobRes.status === 404 && branch !== 'main') {
-      blobRes = await fetchBlobAt('main');
-    }
-    if (!blobRes.ok) {
-      return toolError(await readErrorMessage(blobRes, `Could not read "${path}" before editing.`));
-    }
-    const parsedBlob = blobSchema.safeParse(await blobRes.json().catch(() => null));
-    if (!parsedBlob.success) {
-      return toolError(`Could not parse "${path}" before editing.`);
-    }
-    if (parsedBlob.data.binary) {
-      return toolError(`"${path}" is a binary file and cannot be patched with edit_files.`);
-    }
-    if (parsedBlob.data.truncated) {
-      return toolError(`"${path}" exceeds the 512 KB patch limit. Use git or push_files instead.`);
-    }
-    fileContents.set(path, parsedBlob.data.content ?? '');
-    replacementCounts.set(path, 0);
-  }
-
-  for (const edit of args.edits) {
-    const current = fileContents.get(edit.path) ?? '';
-    const applied = applyTextEdit(current, edit);
-    if ('error' in applied) {
-      return toolError(applied.error);
-    }
-    fileContents.set(edit.path, applied.content);
-    replacementCounts.set(edit.path, (replacementCounts.get(edit.path) ?? 0) + applied.replacements);
-  }
-
-  const files = uniquePaths.map((path) => ({ path, content: fileContents.get(path) ?? '' }));
-  const response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+  // Fast path: send surgical edits directly to the runtime so blobs are read and patched in one single hop.
+  let response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -1376,19 +1422,108 @@ async function handleEditFiles(
     body: JSON.stringify({
       orgProjectId: project.id,
       branch,
-      message: args.message ?? `Edit ${uniquePaths.slice(0, 3).join(', ')} via GhostBuild MCP`,
-      files,
-      deletePaths: [],
+      message,
+      edits: args.edits,
     }),
   });
+
+  let fallbackEditedFiles: Array<{ path: string; replacements: number }> | undefined;
+  if (response.status === 400) {
+    const rawError = await response.text().catch(() => '');
+    let errorMessage = rawError.trim().slice(0, 300) || 'Could not commit edited files.';
+    try {
+      const parsedErr = runtimeErrorSchema.safeParse(JSON.parse(rawError));
+      if (parsedErr.success && parsedErr.data.error) {
+        errorMessage = parsedErr.data.error;
+      }
+    } catch {
+      // Plain text error body
+    }
+    // Graceful rollout fallback if an older runtime rejects `edits` on /v1/projects/commit:
+    // fetch blobs in parallel and patch before committing.
+    if (!errorMessage.includes('at least one file or deletePath')) {
+      return toolError(errorMessage);
+    }
+    const blobSchema = z.looseObject({
+      binary: z.optional(z.boolean()),
+      truncated: z.optional(z.boolean()),
+      content: z.optional(z.nullable(z.string())),
+    });
+    const fetched = await Promise.all(
+      uniquePaths.map(async (path): Promise<{ path: string; error: string } | { path: string; content: string }> => {
+        const fetchBlobAt = async (ref: string) => {
+          const url = new URL('/v1/projects/blob', runtime.endpoint);
+          url.searchParams.set('project', project.id);
+          url.searchParams.set('path', path);
+          url.searchParams.set('ref', ref);
+          return fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+        };
+        let blobRes = await fetchBlobAt(branch);
+        if (blobRes.status === 404 && branch !== 'main') {
+          blobRes = await fetchBlobAt('main');
+        }
+        if (!blobRes.ok) {
+          return { path, error: await readErrorMessage(blobRes, `Could not read "${path}" before editing.`) };
+        }
+        const parsedBlob = blobSchema.safeParse(await blobRes.json().catch(() => null));
+        if (!parsedBlob.success) {
+          return { path, error: `Could not parse "${path}" before editing.` };
+        }
+        if (parsedBlob.data.binary) {
+          return { path, error: `"${path}" is a binary file and cannot be patched with edit_files.` };
+        }
+        if (parsedBlob.data.truncated) {
+          return { path, error: `"${path}" exceeds the 512 KB patch limit. Use git or push_files instead.` };
+        }
+        return { path, content: parsedBlob.data.content ?? '' };
+      }),
+    );
+    const fileContents = new Map<string, string>();
+    const replacementCounts = new Map<string, number>();
+    for (const item of fetched) {
+      if ('error' in item) {
+        return toolError(item.error);
+      }
+      fileContents.set(item.path, item.content);
+      replacementCounts.set(item.path, 0);
+    }
+    for (const edit of args.edits) {
+      const current = fileContents.get(edit.path) ?? '';
+      const applied = applyTextEdit(current, edit);
+      if ('error' in applied) {
+        return toolError(applied.error);
+      }
+      fileContents.set(edit.path, applied.content);
+      replacementCounts.set(edit.path, (replacementCounts.get(edit.path) ?? 0) + applied.replacements);
+    }
+    fallbackEditedFiles = uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 }));
+    const files = uniquePaths.map((path) => ({ path, content: fileContents.get(path) ?? '' }));
+    response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runtime.token}`,
+        origin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        orgProjectId: project.id,
+        branch,
+        message,
+        files,
+        deletePaths: [],
+      }),
+    });
+  }
+
   if (!response.ok) {
     return toolError(await readErrorMessage(response, 'Could not commit edited files.', origin));
   }
-  const commitSchema = z.object({
+  const commitSchema = z.looseObject({
     commit: z.string(),
     branch: z.string(),
     unchanged: z.boolean(),
     deployable: z.boolean(),
+    editedFiles: z.optional(z.array(z.object({ path: z.string(), replacements: z.number() }))),
   });
   const parsed = commitSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
@@ -1400,11 +1535,13 @@ async function handleEditFiles(
     : null;
   const liveUrl = fastDeploy?.state === 'live' ? (fastDeploy.liveUrl ?? project.siteUrl ?? null) : null;
   const projectRef = project.fullName ?? project.id;
+  const editedFiles =
+    parsed.data.editedFiles ?? fallbackEditedFiles ?? uniquePaths.map((path) => ({ path, replacements: 1 }));
   return toolOk({
     project: projectRef,
     branch: parsed.data.branch,
     commit: shortCommit,
-    editedFiles: uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 })),
+    editedFiles,
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
     liveUrl,
@@ -1681,6 +1818,110 @@ async function handleInspectProject(
   const auth = bearerHeaderOf(context.request);
 
   switch (args.what) {
+    case 'overview': {
+      const [runtime, recentRuns] = await Promise.all([
+        readerRuntime(context.request, context.env, context.userId, {
+          id: project.id,
+          connectionId: project.connectionId,
+          readsAsPublic: project.role === 'public',
+        }),
+        latestDeployments(context.env.DB, project.id, 3),
+      ]);
+      if ('refusal' in runtime) {
+        return toolError(runtime.refusal);
+      }
+      const target = new URL('/v1/projects/overview', runtime.endpoint);
+      target.searchParams.set('project', project.id);
+      if (args.ref) {
+        target.searchParams.set('ref', args.ref);
+      }
+      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      const latest = recentRuns[0] ?? null;
+      const latestDeploy = latest
+        ? {
+            id: latest.id,
+            branch: latest.branch,
+            commit: latest.commit.slice(0, 7),
+            state: latest.state,
+            step: latest.step,
+            url: latest.url,
+            reason: latest.reason,
+          }
+        : null;
+      if (res.ok) {
+        const overviewSchema = z.looseObject({
+          commit: z.nullable(z.string()),
+          ref: z.string(),
+          totalFiles: z.number(),
+          files: z.array(z.string()),
+          truncated: z.boolean(),
+          keyFiles: z.record(z.string(), z.object({ content: z.string(), truncated: z.boolean() })),
+        });
+        const parsed = overviewSchema.safeParse(await res.json().catch(() => null));
+        if (!parsed.success) {
+          return toolError('Could not parse project overview.');
+        }
+        return toolOk({
+          project: project.fullName ?? project.id,
+          id: project.id,
+          name: project.name,
+          role: project.role,
+          visibility: project.visibility,
+          defaultBranch: project.defaultBranch,
+          liveUrl: project.siteUrl ?? latest?.url ?? null,
+          projectUrl: projectPageUrl(origin, project),
+          gitUrl: projectGitUrl(origin, project),
+          ref: parsed.data.ref,
+          commit: parsed.data.commit?.slice(0, 7) ?? null,
+          latestDeploy,
+          totalFiles: parsed.data.totalFiles,
+          files: parsed.data.files,
+          filesTruncated: parsed.data.truncated || undefined,
+          keyFiles: parsed.data.keyFiles,
+        });
+      }
+      if (res.status !== 404) {
+        return toolError(await readErrorMessage(res, 'Could not load project overview.'));
+      }
+      // Graceful rollout fallback: fetch file tree while older runtime upgrades.
+      const treeUrl = new URL('/v1/projects/tree', runtime.endpoint);
+      treeUrl.searchParams.set('project', project.id);
+      if (args.ref) {
+        treeUrl.searchParams.set('ref', args.ref);
+      }
+      const treeRes = await fetch(treeUrl, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      if (!treeRes.ok) {
+        return toolError(await readErrorMessage(treeRes, 'Could not load project overview.'));
+      }
+      const treeParsed = z
+        .looseObject({
+          commit: z.optional(z.nullable(z.looseObject({ hash: z.string() }))),
+          files: z.array(z.looseObject({ path: z.string() })),
+        })
+        .safeParse(await treeRes.json().catch(() => null));
+      if (!treeParsed.success) {
+        return toolError('Could not parse project overview.');
+      }
+      const paths = treeParsed.data.files.map((file) => file.path).sort();
+      return toolOk({
+        project: project.fullName ?? project.id,
+        id: project.id,
+        name: project.name,
+        role: project.role,
+        visibility: project.visibility,
+        defaultBranch: project.defaultBranch,
+        liveUrl: project.siteUrl ?? latest?.url ?? null,
+        projectUrl: projectPageUrl(origin, project),
+        gitUrl: projectGitUrl(origin, project),
+        ref: args.ref ?? project.defaultBranch,
+        commit: treeParsed.data.commit?.hash.slice(0, 7) ?? null,
+        latestDeploy,
+        totalFiles: paths.length,
+        files: paths.slice(0, 80),
+        filesTruncated: paths.length > 80 || undefined,
+        keyFiles: {},
+      });
+    }
     case 'commits': {
       const limit = args.limit ?? 20;
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {

@@ -969,6 +969,8 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     let committedBody: string | null = null;
     let restoredBody: string | null = null;
     let searchStatus = 200;
+    let blobReadCount = 0;
+    let legacyCommitMode = false;
     const commitHashA = 'a'.repeat(40);
     const commitHashB = 'b'.repeat(40);
 
@@ -990,6 +992,33 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
             matches: [{ path: 'src/App.tsx', line: 2, text: 'const price = "$10";' }],
           });
         }
+        if (url.includes('/v1/projects/overview')) {
+          return Response.json({
+            commit: commitHashB,
+            ref: 'main',
+            totalFiles: 2,
+            files: ['index.html', 'package.json'],
+            truncated: false,
+            keyFiles: { 'package.json': { content: '{"name":"palette-studio"}', truncated: false } },
+          });
+        }
+        if (url.includes('/v1/projects/blobs')) {
+          return Response.json({
+            commit: commitHashB,
+            ref: 'main',
+            files: [
+              {
+                path: 'index.html',
+                oid: '1'.repeat(40),
+                size: 12,
+                binary: false,
+                truncated: false,
+                content: '<h1>Hi</h1>',
+              },
+              { path: 'missing.ts', missing: true },
+            ],
+          });
+        }
         if (url.includes('/v1/projects/tree')) {
           return Response.json({
             commit: { hash: commitHashB },
@@ -997,6 +1026,7 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
           });
         }
         if (url.includes('/v1/projects/blob')) {
+          blobReadCount += 1;
           return Response.json({
             path: 'src/App.tsx',
             oid: '1'.repeat(40),
@@ -1038,8 +1068,24 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
         }
         if (url.includes('/v1/projects/commit')) {
           committedBody = String(init?.body ?? '');
+          const parsedBody = z
+            .looseObject({ edits: z.optional(z.array(z.looseObject({ path: z.string() }))) })
+            .safeParse(JSON.parse(committedBody));
+          const hasEdits = Boolean(parsedBody.success && parsedBody.data.edits);
+          if (legacyCommitMode && hasEdits) {
+            return Response.json(
+              { error: 'Provide orgProjectId and at least one file or deletePath.' },
+              { status: 400 },
+            );
+          }
           return Response.json(
-            { commit: 'e'.repeat(40), branch: 'main', unchanged: false, deployable: true },
+            {
+              commit: 'e'.repeat(40),
+              branch: 'main',
+              unchanged: false,
+              deployable: true,
+              editedFiles: hasEdits ? [{ path: 'src/App.tsx', replacements: 3 }] : undefined,
+            },
             { status: 201 },
           );
         }
@@ -1060,6 +1106,7 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     type MobileToolArgs = {
       project: string;
       query?: string;
+      paths?: string[];
       edits?: Array<{ path: string; oldText: string; newText: string; replaceAll?: boolean }>;
       message?: string;
       what?: string;
@@ -1092,6 +1139,15 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     expect(searchRes.isError).toBeUndefined();
     expect(searchRes.content[0]!.text).toContain('src/App.tsx');
 
+    // Batch read_file reads multiple paths in one /v1/projects/blobs call.
+    const batchRead = await callTool('read_file', {
+      project: 'alice/palette-studio',
+      paths: ['index.html', 'missing.ts'],
+    });
+    expect(batchRead.isError).toBeUndefined();
+    expect(batchRead.content[0]!.text).toContain('<h1>Hi</h1>');
+    expect(batchRead.content[0]!.text).toContain('"missing": true');
+
     // Graceful fallback when runtime returns 404 for /v1/projects/search.
     searchStatus = 404;
     const fallbackSearch = await callTool('search_files', { project: 'alice/palette-studio', query: 'price' });
@@ -1099,7 +1155,29 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     expect(fallbackSearch.content[0]!.text).toContain('src/price-card.tsx');
     searchStatus = 200;
 
-    // 2. edit_files rejects ambiguous oldText unless replaceAll=true, and preserves `$&` / `$1` verbatim.
+    // 2a. edit_files fast path sends surgical edits directly in one /v1/projects/commit hop (0 /v1/projects/blob reads).
+    blobReadCount = 0;
+    const fastEdited = await callTool('edit_files', {
+      project: 'alice/palette-studio',
+      edits: [
+        { path: 'src/App.tsx', oldText: '"$10"', newText: '"$& / $1 / €20"' },
+        { path: 'src/App.tsx', oldText: 'Shop', newText: 'Store', replaceAll: true },
+      ],
+      message: 'Update currency and brand',
+    });
+    expect(fastEdited.isError).toBeUndefined();
+    expect(blobReadCount).toBe(0);
+    expect(JSON.parse(committedBody ?? '{}')).toMatchObject({
+      branch: 'main',
+      message: 'Update currency and brand',
+      edits: [
+        { path: 'src/App.tsx', oldText: '"$10"', newText: '"$& / $1 / €20"' },
+        { path: 'src/App.tsx', oldText: 'Shop', newText: 'Store', replaceAll: true },
+      ],
+    });
+
+    // 2b. Legacy runtime fallback rejects ambiguous oldText unless replaceAll=true, and preserves `$&` / `$1` verbatim.
+    legacyCommitMode = true;
     const ambiguous = await callTool('edit_files', {
       project: 'alice/palette-studio',
       edits: [{ path: 'src/App.tsx', oldText: 'Shop', newText: 'Store' }],
@@ -1126,8 +1204,13 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
         },
       ],
     });
+    legacyCommitMode = false;
 
-    // 3. inspect_project reads commits, commit_diff (resolving short 7-char prefix), branches, and threads.
+    // 3. inspect_project reads overview, commits, commit_diff (resolving short 7-char prefix), branches, and threads.
+    const overviewRes = await callTool('inspect_project', { project: 'alice/palette-studio', what: 'overview' });
+    expect(overviewRes.isError).toBeUndefined();
+    expect(overviewRes.content[0]!.text).toContain('palette-studio');
+    expect(overviewRes.content[0]!.text).toContain('package.json');
     const commitsRes = await callTool('inspect_project', { project: 'alice/palette-studio', what: 'commits' });
     expect(commitsRes.isError).toBeUndefined();
     expect(commitsRes.content[0]!.text).toContain('"commit": "aaaaaaa"');

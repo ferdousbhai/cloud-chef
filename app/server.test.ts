@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as AuthModule from './lib/.server/auth';
 import type * as RuntimeProjects from './server-handlers/runtime-projects';
 
 const tanstackFetch = vi.hoisted(() => vi.fn<(request: Request, env: Env) => Promise<Response>>());
@@ -10,7 +11,10 @@ const pruneCloudflareAuthDataBestEffort = vi.hoisted(() => vi.fn());
 const runtimeOpenProjectAction = vi.hoisted(() => vi.fn());
 
 vi.mock('@tanstack/react-start/server-entry', () => ({ default: { fetch: tanstackFetch } }));
-vi.mock('./lib/.server/auth', () => ({ getAuthSession }));
+vi.mock('./lib/.server/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthSession,
+}));
 vi.mock('./server-handlers/auth', () => ({ authSessionAction: vi.fn(), signOutAction: vi.fn() }));
 vi.mock('./server-handlers/google-auth', () => ({
   GOOGLE_RETURN_PATH: '/api/auth/google/callback',

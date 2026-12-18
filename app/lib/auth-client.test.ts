@@ -120,4 +120,32 @@ describe('a session that could not be checked', () => {
       second.unmount();
     });
   });
+
+  test('skips /api/auth/session network fetch when SSR emits ghostbuild-session-hint=0', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'ghostbuild-session-hint';
+    meta.content = '0';
+    document.head.appendChild(meta);
+    const fetchMock = vi.fn(async () => Response.json(null));
+    vi.stubGlobal('fetch', fetchMock);
+    const seen: Array<{ data: unknown; isPending: boolean }> = [];
+    function Probe() {
+      const { data, isPending } = authClient.useSession();
+      seen.push({ data, isPending });
+      return null;
+    }
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const root = createRoot(document.createElement('div'));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(seen.at(-1)).toEqual({ data: null, isPending: false });
+
+      await act(async () => refreshSession());
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      meta.remove();
+    }
+  });
 });

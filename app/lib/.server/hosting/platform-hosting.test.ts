@@ -8,9 +8,9 @@ import {
 import {
   ensureManagedUserSpace,
   findDefaultPlatformBackend,
-  findRuntimeForConnection,
   isPlatformHostConnection,
   isPlatformHostingAccount,
+  resolveRuntimeConnectionContext,
 } from './platform-hosting';
 
 describe('managed platform hosting layer', () => {
@@ -98,11 +98,14 @@ describe('managed platform hosting layer', () => {
     expect(adaConn?.accountId).toBe('platform-acct');
     expect(samConn?.accountId).toBe('platform-acct');
 
-    const adaRuntime = await findRuntimeForConnection(db, adaConn!);
-    const samRuntime = await findRuntimeForConnection(db, samConn!);
-    expect(adaRuntime?.hostConnection.id).toBe('host-conn');
-    expect(adaRuntime?.runtime.endpoint).toBe('https://runtime.example');
-    expect(samRuntime?.hostConnection.id).toBe('host-conn');
+    const adaRuntime = await resolveRuntimeConnectionContext(db, { connectionId: adaConn!.id, userId: 'ada' });
+    const samRuntime = await resolveRuntimeConnectionContext(db, { connectionId: samConn!.id, userId: 'sam' });
+    expect(adaRuntime?.isMember).toBe(true);
+    expect(adaRuntime?.hostConnection?.id).toBe('host-conn');
+    expect(adaRuntime?.runtime?.endpoint).toBe('https://runtime.example');
+    expect(adaRuntime?.runtime?.workerName).toBe('cloudchef-runtime-main');
+    expect(samRuntime?.isMember).toBe(true);
+    expect(samRuntime?.hostConnection?.id).toBe('host-conn');
   });
 
   it('never marks or deletes the platform hosting backend authorization as unused', async () => {

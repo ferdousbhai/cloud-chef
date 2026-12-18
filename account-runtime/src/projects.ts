@@ -32,6 +32,7 @@ import { isSecretFilePath, scanCommit } from '../../app/lib/.server/cloudflare/s
 import { PayloadTooLargeError, readBodyBytesWithLimit } from '../../app/lib/bounded-body';
 import { base64ToBytes } from '../../app/lib/hex-digest';
 import { IMPORT_DIALOG_ACCESS_FIX } from '../../app/lib/github-return-messages';
+import { applyTextEdit } from '../../app/lib/text-edit';
 import {
   ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES,
   ACCOUNT_RUNTIME_MAX_FILE_BYTES,
@@ -942,6 +943,186 @@ export async function accountProjectBlobAction(args: {
   }
 }
 
+const MAX_BATCH_BLOBS = 10;
+const MAX_BATCH_BLOBS_TOTAL_BYTES = 1_536 * 1024;
+const MAX_OVERVIEW_TREE_PATHS = 80;
+const OVERVIEW_KEY_FILE_LIMITS: readonly { path: string; maxBytes: number }[] = [
+  { path: 'ghostbuild.json', maxBytes: 16 * 1024 },
+  { path: 'cloudchef.json', maxBytes: 16 * 1024 },
+  { path: 'package.json', maxBytes: 16 * 1024 },
+  { path: 'README.md', maxBytes: 4 * 1024 },
+];
+
+const batchBlobsBodySchema = z.strictObject({
+  orgProjectId: z.uuid(),
+  ref: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
+  paths: z
+    .array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)))
+    .check(z.minLength(1), z.maxLength(MAX_BATCH_BLOBS)),
+});
+
+function decodeBlobEntry(path: string, oid: string, bytes: Uint8Array, maxBytes: number): AccountRuntimeBlob {
+  const sample = bytes.subarray(0, Math.min(bytes.byteLength, 8_192));
+  const binary = sample.includes(0);
+  const truncated = bytes.byteLength > maxBytes;
+  const content = binary
+    ? null
+    : new TextDecoder('utf-8', { fatal: false }).decode(truncated ? bytes.subarray(0, maxBytes) : bytes);
+  return {
+    path,
+    oid,
+    size: bytes.byteLength,
+    binary,
+    truncated,
+    content,
+  };
+}
+
+/** `POST /v1/projects/blobs`: reads up to 10 project files in parallel within one repository session. */
+export async function accountProjectBlobsAction(args: {
+  request: Request;
+  env: AccountProjectsEnv;
+  userId: string;
+  readOnly: boolean;
+  scopedProjectId?: string;
+}): Promise<Response> {
+  const parsed = batchBlobsBodySchema.safeParse(await args.request.json().catch(() => null));
+  if (!parsed.success) {
+    return jsonError(`Provide orgProjectId and 1-${MAX_BATCH_BLOBS} file paths.`, 400);
+  }
+  const { orgProjectId, paths } = parsed.data;
+  const ref = parsed.data.ref ?? MAIN_BRANCH;
+  if (!isSafeRef(ref)) {
+    return jsonError('Name a valid branch or version.', 400);
+  }
+  if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
+    return jsonError('Forbidden', 403);
+  }
+  const uniquePaths = [...new Set(paths)];
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to GhostBuild.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId, args.readOnly ? { readOnly: true } : {});
+    if (!project.repo) {
+      return Response.json(
+        { commit: null, ref, files: uniquePaths.map((path) => ({ path, missing: true })) },
+        { headers: NO_STORE },
+      );
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    const { commit, files: treeFiles } = await store.readTreeAt(project.repo, ref);
+    const entryByPath = new Map(treeFiles.map((file) => [file.path, file]));
+    const results = await store.withBlobReader(project.repo, async (read) => {
+      const loaded = await Promise.all(
+        uniquePaths.map(async (path) => {
+          const entry = entryByPath.get(path);
+          if (!entry) {
+            return { path, missing: true as const };
+          }
+          const bytes = await read(entry.oid);
+          return { entry, bytes };
+        }),
+      );
+      let remainingBytes = MAX_BATCH_BLOBS_TOTAL_BYTES;
+      return loaded.map((item) => {
+        if ('missing' in item) {
+          return item;
+        }
+        const budget = Math.min(ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES, Math.max(remainingBytes, 0));
+        const decoded = decodeBlobEntry(item.entry.path, item.entry.oid, item.bytes, budget);
+        if (!decoded.binary && decoded.content) {
+          remainingBytes -= Math.min(item.bytes.byteLength, budget);
+        }
+        return decoded;
+      });
+    });
+    return Response.json({ commit: commit.hash, ref, files: results }, { headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Those files could not be read.')
+      : jsonError('Those files could not be read.', 500);
+  }
+}
+
+/** `GET /v1/projects/overview?project=<id>&ref=<branch|commit>`: compact file list + key config files in one hop. */
+export async function accountProjectOverviewAction(args: {
+  url: URL;
+  env: AccountProjectsEnv;
+  userId: string;
+  readOnly: boolean;
+  scopedProjectId?: string;
+}): Promise<Response> {
+  const orgProjectId = args.url.searchParams.get('project') ?? '';
+  const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
+    return jsonError('Name one project and a valid branch or version.', 400);
+  }
+  if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
+    return jsonError('Forbidden', 403);
+  }
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to GhostBuild.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId, args.readOnly ? { readOnly: true } : {});
+    if (!project.repo) {
+      return Response.json(
+        { commit: null, ref, totalFiles: 0, files: [], truncated: false, keyFiles: {} },
+        { headers: NO_STORE },
+      );
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    if (!(await store.resolve(project.repo, ref))) {
+      return Response.json(
+        { commit: null, ref, totalFiles: 0, files: [], truncated: false, keyFiles: {} },
+        { headers: NO_STORE },
+      );
+    }
+    const outcome = await store.withCommit(project.repo, ref, async ({ commit, files, read }) => {
+      const sortedPaths = files.map((file) => file.path).sort();
+      const byPath = new Map(files.map((file) => [file.path, file]));
+      const targets = [...OVERVIEW_KEY_FILE_LIMITS];
+      if (!byPath.has('package.json') && byPath.has('index.html')) {
+        targets.push({ path: 'index.html', maxBytes: 16 * 1024 });
+      }
+      const keyFiles: Record<string, { content: string; truncated: boolean }> = {};
+      await Promise.all(
+        targets.map(async ({ path, maxBytes }) => {
+          const entry = byPath.get(path);
+          if (!entry) {
+            return;
+          }
+          try {
+            const bytes = await read(entry.oid);
+            const decoded = decodeBlobEntry(entry.path, entry.oid, bytes, maxBytes);
+            if (!decoded.binary && decoded.content !== null) {
+              keyFiles[path] = { content: decoded.content, truncated: decoded.truncated };
+            }
+          } catch {
+            // Skip unreadable optional overview files cleanly.
+          }
+        }),
+      );
+      return {
+        commit: commit.hash,
+        ref,
+        totalFiles: sortedPaths.length,
+        files: sortedPaths.slice(0, MAX_OVERVIEW_TREE_PATHS),
+        truncated: sortedPaths.length > MAX_OVERVIEW_TREE_PATHS,
+        keyFiles,
+      };
+    });
+    return Response.json(outcome, { headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Project overview could not be read.')
+      : jsonError('Project overview could not be read.', 500);
+  }
+}
+
 /** `GET /v1/projects/search?project=<id>&q=<query>[&ref=main&prefix=...&caseSensitive=1&regex=1&limit=50]` */
 export async function accountProjectSearchAction(args: {
   url: URL;
@@ -1414,11 +1595,19 @@ const commitFileEntrySchema = z.strictObject({
   encoding: z.optional(z.enum(['utf8', 'base64'])),
 });
 
+const commitEditEntrySchema = z.strictObject({
+  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
+  oldText: z.string().check(z.minLength(1)),
+  newText: z.string(),
+  replaceAll: z.optional(z.boolean()),
+});
+
 const commitFilesBodySchema = z.strictObject({
   orgProjectId: z.uuid(),
   branch: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
   message: z.optional(z.string().check(z.trim(), z.minLength(1))),
   files: z.optional(z.array(commitFileEntrySchema)),
+  edits: z.optional(z.array(commitEditEntrySchema).check(z.maxLength(50))),
   deletePaths: z.optional(
     z.array(z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
   ),
@@ -1464,15 +1653,19 @@ export async function accountProjectCommitAction(args: {
     return jsonError('Commit body must be valid JSON.', 400);
   }
   if (!parsed.success) {
-    return jsonError('Provide orgProjectId and at least one file or deletePath.', 400);
+    return jsonError('Provide orgProjectId and at least one file, edit, or deletePath.', 400);
   }
   const { orgProjectId, replaceAll = false } = parsed.data;
   const branch = parsed.data.branch ?? MAIN_BRANCH;
   const filesInput = parsed.data.files ?? [];
+  const editsInput = parsed.data.edits ?? [];
   const deletePaths = parsed.data.deletePaths ?? [];
   const message = parsed.data.message ?? 'Update project via GhostBuild MCP';
-  if (filesInput.length === 0 && deletePaths.length === 0) {
-    return jsonError('Provide at least one file to write or path to delete.', 400);
+  if (filesInput.length === 0 && editsInput.length === 0 && deletePaths.length === 0) {
+    return jsonError('Provide at least one file, edit, or path to delete.', 400);
+  }
+  if (replaceAll && editsInput.length > 0) {
+    return jsonError('Cannot combine replaceAll with surgical edits.', 400);
   }
   if (!isSafeRef(branch) || COMMIT_PATTERN.test(branch)) {
     return jsonError('Use a valid branch name (such as main or feature/nav).', 400);
@@ -1480,6 +1673,14 @@ export async function accountProjectCommitAction(args: {
   for (const path of deletePaths) {
     if (!isSafeRepoFilePath(path)) {
       return jsonError(`Invalid file path "${path}". Use clean relative paths inside the project.`, 400);
+    }
+  }
+  for (const edit of editsInput) {
+    if (!isSafeRepoFilePath(edit.path)) {
+      return jsonError(`Invalid file path "${edit.path}". Use clean relative paths inside the project.`, 400);
+    }
+    if (isSecretFilePath(edit.path)) {
+      return jsonError(secretFileRefusal(edit.path), 422);
     }
   }
   const decodedFiles: Array<{ path: string; bytes: Uint8Array }> = [];
@@ -1549,11 +1750,87 @@ export async function accountProjectCommitAction(args: {
       const mode = previous && previous.mode === 0o100755 ? 0o755 : 0o644;
       treeMap.set(file.path, { path: file.path, mode, bytes: file.bytes });
     }
+
+    let editedFilesSummary: Array<{ path: string; replacements: number }> | undefined;
+    if (editsInput.length > 0) {
+      const uniqueEditPaths = [...new Set(editsInput.map((edit) => edit.path))];
+      const loadedTexts = new Map<string, string>();
+      const replacementCounts = new Map<string, number>();
+
+      const patchProblem = await store.withBlobReader(repo, async (read): Promise<Response | null> => {
+        const readResults = await Promise.all(
+          uniqueEditPaths.map(
+            async (path): Promise<{ path: string; error: Response } | { path: string; text: string }> => {
+              const existingEntry = treeMap.get(path);
+              if (!existingEntry) {
+                return { path, error: jsonError(`File "${path}" was not found in this project.`, 404) };
+              }
+              const bytes = 'bytes' in existingEntry ? existingEntry.bytes : await read(existingEntry.oid);
+              if (bytes.byteLength > ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES) {
+                return {
+                  path,
+                  error: jsonError(`"${path}" exceeds the 512 KB patch limit. Use git or push_files instead.`, 413),
+                };
+              }
+              const sample = bytes.subarray(0, Math.min(bytes.byteLength, 8_192));
+              if (sample.includes(0)) {
+                return {
+                  path,
+                  error: jsonError(`"${path}" is a binary file and cannot be patched with edit_files.`, 422),
+                };
+              }
+              return { path, text: new TextDecoder('utf-8', { fatal: false }).decode(bytes) };
+            },
+          ),
+        );
+        for (const item of readResults) {
+          if ('error' in item) {
+            return item.error;
+          }
+          loadedTexts.set(item.path, item.text);
+          replacementCounts.set(item.path, 0);
+        }
+        return null;
+      });
+      if (patchProblem) {
+        return patchProblem;
+      }
+
+      for (const edit of editsInput) {
+        const current = loadedTexts.get(edit.path) ?? '';
+        const applied = applyTextEdit(current, edit);
+        if ('error' in applied) {
+          return jsonError(applied.error, 422);
+        }
+        loadedTexts.set(edit.path, applied.content);
+        replacementCounts.set(edit.path, (replacementCounts.get(edit.path) ?? 0) + applied.replacements);
+      }
+
+      const encoder = new TextEncoder();
+      for (const path of uniqueEditPaths) {
+        const bytes = encoder.encode(loadedTexts.get(path) ?? '');
+        if (bytes.byteLength > ACCOUNT_RUNTIME_MAX_FILE_BYTES) {
+          return jsonError(`File "${path}" exceeds the per-file size limit.`, 413);
+        }
+        totalAddedBytes += bytes.byteLength;
+        if (totalAddedBytes > MAX_COMMIT_PAYLOAD_BYTES) {
+          return jsonError('Total written file bytes exceed 8 MB in a single commit.', 413);
+        }
+        const previous = treeMap.get(path);
+        const mode = previous && previous.mode === 0o100755 ? 0o755 : 0o644;
+        treeMap.set(path, { path, mode, bytes });
+      }
+      editedFilesSummary = uniqueEditPaths.map((path) => ({
+        path,
+        replacements: replacementCounts.get(path) ?? 0,
+      }));
+    }
+
     if (treeMap.size === 0) {
       return jsonError('A commit must leave at least one file in the project.', 400);
     }
 
-    const author = await commitAuthorFor(args.env, identity);
+    const author = project.member ?? (await commitAuthorFor(args.env, identity));
     const committed = await store.commitFiles({
       repo,
       branch,
@@ -1568,7 +1845,13 @@ export async function accountProjectCommitAction(args: {
     }
     if (committed.unchanged) {
       return Response.json(
-        { commit: committed.commit, branch, unchanged: true, deployable: false },
+        {
+          commit: committed.commit,
+          branch,
+          unchanged: true,
+          deployable: false,
+          editedFiles: editedFilesSummary,
+        },
         { status: 200, headers: NO_STORE },
       );
     }
@@ -1593,7 +1876,13 @@ export async function accountProjectCommitAction(args: {
         .catch((error: Error) => console.warn({ event: 'mcp_commit_deploy_not_started', message: error.message }));
     }
     return Response.json(
-      { commit: committed.commit, branch, unchanged: false, deployable },
+      {
+        commit: committed.commit,
+        branch,
+        unchanged: false,
+        deployable,
+        editedFiles: editedFilesSummary,
+      },
       { status: 201, headers: NO_STORE },
     );
   } catch (error) {
