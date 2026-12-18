@@ -227,7 +227,7 @@ function shouldBypassLegacyHostRedirect(pathname: string): boolean {
 }
 
 const GOOGLE_ADS_CONNECT_SOURCES =
-  'https://www.google-analytics.com https://analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://pagead2.googlesyndication.com';
+  'https://www.google-analytics.com https://analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://ad.doubleclick.net https://www.google.com https://pagead2.googlesyndication.com';
 
 function applyContentSecurityPolicy(headers: Headers, nonce?: string, googleAdsEnabled = false) {
   const connectSrc = googleAdsEnabled ? `connect-src 'self' ${GOOGLE_ADS_CONNECT_SOURCES}` : "connect-src 'self'";

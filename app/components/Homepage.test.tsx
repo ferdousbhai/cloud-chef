@@ -6,7 +6,7 @@ import { createBrowserHistory, createRootRoute, createRouter, RouterProvider } f
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareAuthSession } from '~/lib/.server/auth';
 import type { PublicProjectView } from '~/lib/showcase';
-import { Homepage } from './Homepage.client';
+import { Homepage } from './Homepage';
 
 const signedInSession: CloudflareAuthSession = {
   session: { id: 'session-1', userId: 'user-1', expiresAt: Date.now() + 86_400_000, createdAt: Date.now() },
@@ -67,6 +67,8 @@ describe('Homepage', () => {
     expect(text).toContain('Use your own AI. Ship live.');
     expect(text).toContain('Continue with Google');
     expect(text).toContain('$5/mo');
+    expect(text).toContain('https://ghostbuild.dev/mcp');
+    expect(document.querySelector('a[href="/compare"]')).not.toBeNull();
     expect(text).not.toContain('—');
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');

@@ -86,6 +86,23 @@ describe('server Agent routing boundary', () => {
     expect(tanstackFetch).toHaveBeenCalledOnce();
   });
 
+  it('allows Google Ads conversion beacons including ad.doubleclick.net in CSP when GOOGLE_ADS_ID is set', async () => {
+    tanstackFetch.mockResolvedValueOnce(
+      new Response('<html><head></head><body>ok</body></html>', {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }),
+    );
+
+    const response = await server.fetch(
+      new Request('https://ghostbuild.dev/'),
+      Object.assign(testEnv(), { GOOGLE_ADS_ID: 'AW-18633756569' }),
+    );
+
+    const csp = response.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain('https://googleads.g.doubleclick.net');
+    expect(csp).toContain('https://ad.doubleclick.net');
+  });
+
   it.each([
     ['HTTP', 'http://ghostbuild.dev/share?from=http', 'https://ghostbuild.dev/share?from=http'],
     ['www', 'https://www.ghostbuild.dev/share?from=www', 'https://ghostbuild.dev/share?from=www'],

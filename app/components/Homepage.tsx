@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
 import { ShowcaseProjectCard } from '~/components/showcase/ShowcaseProjectCard';
 import { LazyToaster } from '~/components/ui/LazyToaster';
@@ -6,22 +7,41 @@ import { authClient } from '~/lib/auth-client';
 import type { PublicProjectView } from '~/lib/showcase';
 import { SignInPrompt } from './SignInPrompt';
 
-const ProjectsHome = lazy(() =>
+const LazyProjectsHome = lazy(() =>
   import('./projects/ProjectsHome.client').then((module) => ({ default: module.ProjectsHome })),
 );
+const getProjectsHome = createClientOnlyFn(() => LazyProjectsHome);
+
+const HOW_IT_WORKS = [
+  {
+    step: '01',
+    title: 'Connect your AI or git',
+    body: 'Add https://ghostbuild.dev/mcp in Claude, Gemini, Antigravity, or Codex, or push with standard git.',
+  },
+  {
+    step: '02',
+    title: 'Code and deploys together',
+    body: 'Static HTML, React, Vite, or Astro with branches, commit history, and ZIP export anytime.',
+  },
+  {
+    step: '03',
+    title: 'Live on HTTPS',
+    body: 'Every push ships to *.ghostbuild.dev with isolated DB, storage, and KV on Pro. No AI token markup.',
+  },
+] as const;
 
 export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicProjectView[] }) {
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session } = authClient.useSession();
   const signedIn = Boolean(session);
+  const ProjectsHome = signedIn ? getProjectsHome() : undefined;
 
   return (
     <div className="cloudchef-home-shell grow px-3 pb-12 pt-4 sm:px-6 lg:px-8">
-      {isPending ? (
-        <h1 className="sr-only">GhostBuild</h1>
-      ) : signedIn ? (
+      {ProjectsHome ? (
         <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-5 pb-12">
           <h1 className="sr-only">GhostBuild</h1>
           <Suspense fallback={null}>
+            {/* oxlint-disable-next-line react/static-components */}
             <ProjectsHome />
           </Suspense>
         </div>
@@ -34,19 +54,41 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                 Use your own AI. Ship live.
               </h1>
               <p className="mx-auto max-w-md text-sm leading-relaxed text-content-secondary text-pretty sm:text-[15px]">
-                Bring the AI subscription you already pay for. Edit and ship live from desktop, web, or mobile from
-                $5/mo.
+                Bring the AI subscription you already pay for. Store your code and deploy live from desktop, web, or
+                mobile from $5/mo.
               </p>
             </div>
             <div className="grid w-full justify-items-center gap-2.5">
               <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
               <p className="text-xs text-content-tertiary">
-                Browse free · Hosting from{' '}
+                Hosting from{' '}
                 <Link to="/pricing" className="text-content-secondary underline hover:text-content-primary">
                   $5/mo
+                </Link>{' '}
+                ·{' '}
+                <Link to="/compare" className="text-content-secondary underline hover:text-content-primary">
+                  Compare
+                </Link>{' '}
+                ·{' '}
+                <Link
+                  to="/support"
+                  hash="connect-your-ai-app-mcp"
+                  className="text-content-secondary underline hover:text-content-primary"
+                >
+                  Connect MCP
                 </Link>
               </p>
             </div>
+          </section>
+
+          <section aria-label="How GhostBuild works" className="mx-auto grid w-full max-w-4xl gap-3 sm:grid-cols-3">
+            {HOW_IT_WORKS.map((item) => (
+              <div key={item.step} className="showcase-card grid content-start gap-2 p-4 sm:p-5">
+                <p className="font-mono text-[11px] text-content-tertiary">{item.step}</p>
+                <h2 className="text-sm font-semibold text-content-primary">{item.title}</h2>
+                <p className="text-xs leading-relaxed text-content-secondary">{item.body}</p>
+              </div>
+            ))}
           </section>
 
           {featuredProjects.length > 0 ? <FeaturedGallery projects={featuredProjects} /> : null}

@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ClientHomepage } from '~/components/ClientRouteComponents';
+import { Homepage } from '~/components/Homepage';
 import { Header } from '~/components/header/Header';
 import { loadFeaturedProjects } from '~/lib/showcase-loaders';
 import { createSocialPageHead } from '~/lib/social-meta';
@@ -24,7 +24,7 @@ function Index() {
   return (
     <div className="flex min-h-full flex-col bg-bolt-elements-background-depth-1">
       <Header />
-      <ClientHomepage featuredProjects={featuredProjects} />
+      <Homepage featuredProjects={featuredProjects} />
       <TrustFooter />
     </div>
   );
