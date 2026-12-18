@@ -5,11 +5,14 @@ import {
   consumeMcpOAuthCode,
   createMcpOAuthCode,
   findMcpOAuthClient,
+  findMcpRefreshTokenClientId,
   isAllowedMcpRedirectUri,
-  issueMcpAccessToken,
+  issueMcpTokenPair,
   isValidPkceChallenge,
   registerMcpOAuthClient,
+  rotateMcpRefreshToken,
   upsertMcpOAuthClient,
+  verifyMcpClientSecret,
   verifyPkceS256,
   type McpOAuthClient,
 } from '~/lib/cloudflare/data/mcp-oauth.server';
@@ -24,7 +27,8 @@ export function mcpCorsHeaders() {
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id',
+    'access-control-allow-headers':
+      'Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID',
     'access-control-expose-headers': 'WWW-Authenticate, Mcp-Session-Id',
   } as const;
 }
@@ -39,11 +43,14 @@ type OAuthResponseBody =
       grant_types: string[];
       response_types: string[];
       token_endpoint_auth_method: string;
+      client_secret?: string;
+      client_secret_expires_at?: number;
     }
   | {
       access_token: string;
       token_type: 'Bearer';
       expires_in: number;
+      refresh_token: string;
       scope: string;
     };
 
@@ -105,8 +112,8 @@ export function oauthAuthorizationServerMetadataAction({ request }: { request: R
       registration_endpoint: `${origin}/oauth/register`,
       response_types_supported: ['code'],
       response_modes_supported: ['query'],
-      grant_types_supported: ['authorization_code'],
-      token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
       code_challenge_methods_supported: ['S256'],
       scopes_supported: [MCP_SCOPE],
       client_id_metadata_document_supported: true,
@@ -121,14 +128,15 @@ export function oauthAuthorizationServerMetadataAction({ request }: { request: R
 }
 
 const registerBodySchema = z.looseObject({
-  client_name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
-  redirect_uris: z.array(z.string()).check(z.minLength(1), z.maxLength(10)),
+  client_name: z.optional(z.string().check(z.trim(), z.maxLength(256))),
+  redirect_uris: z.array(z.string()).check(z.minLength(1), z.maxLength(20)),
   token_endpoint_auth_method: z.optional(z.string()),
 });
 
 /** `POST /oauth/register`: RFC 7591 Dynamic Client Registration for MCP clients. */
 export async function oauthRegisterAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
-  if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
+  const limiter = env.MCP_OAUTH_RATE_LIMITER ?? env.SIGN_IN_RATE_LIMITER;
+  if (limiter && !(await withinAddressRateLimit(limiter, request))) {
     return oauthJson(
       { error: 'too_many_requests', error_description: 'Too many registrations. Try again shortly.' },
       429,
@@ -146,27 +154,28 @@ export async function oauthRegisterAction({ request, env }: { request: Request; 
     return oauthJson(
       {
         error: 'invalid_redirect_uri',
-        error_description: 'Redirect URIs must use https, localhost http, or a supported desktop app scheme.',
+        error_description: 'Redirect URIs must use https, localhost http, chrome-extension, or a supported app scheme.',
       },
       400,
     );
   }
   const clientName = parsed.data.client_name?.trim() || inferClientName(redirectUris[0]!);
-  const client = await registerMcpOAuthClient(env.DB, {
+  const { client, clientSecret } = await registerMcpOAuthClient(env.DB, {
     clientName,
     redirectUris,
     tokenEndpointAuthMethod: parsed.data.token_endpoint_auth_method,
   });
+  const registrationBase = {
+    client_id: client.clientId,
+    client_id_issued_at: Math.floor(client.createdAt / 1_000),
+    client_name: client.clientName,
+    redirect_uris: client.redirectUris,
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: client.tokenEndpointAuthMethod,
+  };
   return oauthJson(
-    {
-      client_id: client.clientId,
-      client_id_issued_at: Math.floor(client.createdAt / 1_000),
-      client_name: client.clientName,
-      redirect_uris: client.redirectUris,
-      grant_types: ['authorization_code'],
-      response_types: ['code'],
-      token_endpoint_auth_method: client.tokenEndpointAuthMethod,
-    },
+    clientSecret ? { ...registrationBase, client_secret: clientSecret, client_secret_expires_at: 0 } : registrationBase,
     201,
   );
 }
@@ -175,27 +184,43 @@ function inferClientName(redirectUri: string): string {
   try {
     const parsed = new URL(redirectUri);
     const host = parsed.hostname.toLowerCase();
-    if (host.includes('claude')) {
+    if (
+      parsed.protocol === 'gemini:' ||
+      host.includes('gemini') ||
+      host === 'googleusercontent.com' ||
+      host.endsWith('.googleusercontent.com') ||
+      host === 'google.com' ||
+      host.endsWith('.google.com')
+    ) {
+      return 'Gemini';
+    }
+    if (parsed.protocol === 'chrome-extension:' || host.endsWith('.chromiumapp.org')) {
+      return 'Chrome extension';
+    }
+    if (host.includes('claude') || host.includes('anthropic')) {
       return 'Claude';
     }
-    if (host.includes('chatgpt') || host.includes('openai')) {
+    if (host.includes('chatgpt')) {
+      return 'ChatGPT';
+    }
+    if (host.includes('openai')) {
       return 'Codex';
     }
     if (parsed.protocol === 'antigravity:') {
       return 'Antigravity';
     }
     if (parsed.protocol === 'claude:') {
-      return 'Claude Desktop';
+      return 'Claude';
     }
     if (parsed.protocol === 'codex:') {
-      return 'Codex Desktop';
+      return 'Codex';
     }
     if (parsed.protocol === 'cursor:') {
       return 'Cursor';
     }
-    return parsed.hostname || 'Desktop coding agent';
+    return parsed.hostname || 'AI app';
   } catch {
-    return 'Desktop coding agent';
+    return 'AI app';
   }
 }
 
@@ -339,7 +364,7 @@ async function validateAuthorizeParams(
   }
   const client = await resolveClientForAuthorize(db, params.clientId);
   if (!client) {
-    return { error: 'This app is not registered with GhostBuild yet. Try connecting again from your desktop app.' };
+    return { error: 'This app is not registered with GhostBuild yet. Try connecting again from your app.' };
   }
   if (!client.redirectUris.includes(params.redirectUri) || !isAllowedMcpRedirectUri(params.redirectUri)) {
     return { error: 'The redirect address does not match the registered app.' };
@@ -405,9 +430,9 @@ const approveBodySchema = z.strictObject({
   response_type: z.literal('code'),
   code_challenge: z.string().check(z.minLength(43), z.maxLength(128)),
   code_challenge_method: z.literal('S256'),
-  state: z.optional(z.nullable(z.string().check(z.maxLength(1_024)))),
-  scope: z.optional(z.nullable(z.string().check(z.maxLength(256)))),
-  resource: z.optional(z.nullable(z.string().check(z.maxLength(512)))),
+  state: z.optional(z.nullable(z.string().check(z.maxLength(8_192)))),
+  scope: z.optional(z.nullable(z.string().check(z.maxLength(512)))),
+  resource: z.optional(z.nullable(z.string().check(z.maxLength(1_024)))),
   decision: z.enum(['allow', 'deny']),
 });
 
@@ -460,7 +485,10 @@ const tokenParamsSchema = z.looseObject({
   code: z.optional(z.string()),
   redirect_uri: z.optional(z.string()),
   client_id: z.optional(z.string()),
+  client_secret: z.optional(z.string()),
   code_verifier: z.optional(z.string()),
+  refresh_token: z.optional(z.string()),
+  resource: z.optional(z.string()),
 });
 
 async function readTokenParams(request: Request): Promise<z.infer<typeof tokenParamsSchema> | null> {
@@ -476,27 +504,38 @@ async function readTokenParams(request: Request): Promise<z.infer<typeof tokenPa
     code: form.get('code') ?? undefined,
     redirect_uri: form.get('redirect_uri') ?? undefined,
     client_id: form.get('client_id') ?? undefined,
+    client_secret: form.get('client_secret') ?? undefined,
     code_verifier: form.get('code_verifier') ?? undefined,
+    refresh_token: form.get('refresh_token') ?? undefined,
+    resource: form.get('resource') ?? undefined,
   };
 }
 
-function basicAuthClientId(request: Request): string | null {
+function parseBasicAuth(request: Request): { clientId: string; clientSecret: string } | null {
   const header = request.headers.get('authorization');
-  if (!header || !header.startsWith('Basic ')) {
+  if (!header || !header.toLowerCase().startsWith('basic ')) {
     return null;
   }
   try {
-    const decoded = atob(header.slice('Basic '.length).trim());
+    const decoded = atob(header.slice('basic '.length).trim());
     const idx = decoded.indexOf(':');
-    return idx >= 0 ? decodeURIComponent(decoded.slice(0, idx)) : null;
+    if (idx < 0) {
+      return null;
+    }
+    const decode = (part: string) => decodeURIComponent(part.replace(/\+/g, '%20'));
+    return {
+      clientId: decode(decoded.slice(0, idx)),
+      clientSecret: decode(decoded.slice(idx + 1)),
+    };
   } catch {
     return null;
   }
 }
 
-/** `POST /oauth/token`: exchanges a single-use PKCE authorization code for a GhostBuild Bearer access token. */
+/** `POST /oauth/token`: exchanges a single-use PKCE auth code or rotating refresh token for a Bearer token pair. */
 export async function oauthTokenAction({ request, env }: { request: Request; env: Env }): Promise<Response> {
-  if (env.SIGN_IN_RATE_LIMITER && !(await withinAddressRateLimit(env.SIGN_IN_RATE_LIMITER, request))) {
+  const limiter = env.MCP_OAUTH_RATE_LIMITER ?? env.SIGN_IN_RATE_LIMITER;
+  if (limiter && !(await withinAddressRateLimit(limiter, request))) {
     return oauthJson(
       { error: 'too_many_requests', error_description: 'Too many token requests. Try again shortly.' },
       429,
@@ -506,16 +545,54 @@ export async function oauthTokenAction({ request, env }: { request: Request; env
   if (!params) {
     return oauthJson({ error: 'invalid_request', error_description: 'Could not read token request.' }, 400);
   }
+  const basic = parseBasicAuth(request);
+  const clientId = params.client_id?.trim() || basic?.clientId || '';
+  const clientSecret = params.client_secret?.trim() || basic?.clientSecret || null;
+
+  const declaredClient = clientId ? await findMcpOAuthClient(env.DB, clientId) : null;
+  if (declaredClient && !(await verifyMcpClientSecret(declaredClient, clientSecret))) {
+    return oauthJson({ error: 'invalid_client', error_description: 'Invalid client credentials.' }, 401);
+  }
+
+  if (params.grant_type === 'refresh_token') {
+    const refreshToken = params.refresh_token?.trim() ?? '';
+    if (!refreshToken) {
+      return oauthJson({ error: 'invalid_request', error_description: 'refresh_token is required.' }, 400);
+    }
+    const ownerClientId = await findMcpRefreshTokenClientId(env.DB, refreshToken);
+    if (!ownerClientId || (clientId && ownerClientId !== clientId)) {
+      return oauthJson({ error: 'invalid_grant', error_description: 'Refresh token is invalid or expired.' }, 400);
+    }
+    const ownerClient =
+      declaredClient?.clientId === ownerClientId ? declaredClient : await findMcpOAuthClient(env.DB, ownerClientId);
+    if (ownerClient && !(await verifyMcpClientSecret(ownerClient, clientSecret))) {
+      return oauthJson({ error: 'invalid_client', error_description: 'Invalid client credentials.' }, 401);
+    }
+    const rotated = await rotateMcpRefreshToken(env.DB, {
+      refreshToken,
+      clientId: clientId || ownerClientId,
+    });
+    if (!rotated) {
+      return oauthJson({ error: 'invalid_grant', error_description: 'Refresh token is invalid or expired.' }, 400);
+    }
+    return oauthJson({
+      access_token: rotated.accessToken,
+      token_type: 'Bearer',
+      expires_in: rotated.expiresInSeconds,
+      refresh_token: rotated.refreshToken,
+      scope: rotated.scope,
+    });
+  }
+
   if (params.grant_type !== 'authorization_code') {
     return oauthJson(
-      { error: 'unsupported_grant_type', error_description: 'Only authorization_code is supported.' },
+      { error: 'unsupported_grant_type', error_description: 'Use authorization_code or refresh_token.' },
       400,
     );
   }
   const code = params.code?.trim() ?? '';
   const redirectUri = params.redirect_uri?.trim() ?? '';
   const codeVerifier = params.code_verifier?.trim() ?? '';
-  const clientId = params.client_id?.trim() || basicAuthClientId(request) || '';
   if (!code || !redirectUri || !codeVerifier) {
     return oauthJson(
       { error: 'invalid_request', error_description: 'code, redirect_uri, and code_verifier are required.' },
@@ -529,18 +606,28 @@ export async function oauthTokenAction({ request, env }: { request: Request; env
   if ((clientId && record.clientId !== clientId) || record.redirectUri !== redirectUri) {
     return oauthJson({ error: 'invalid_grant', error_description: 'Authorization code mismatch.' }, 400);
   }
+  const client =
+    declaredClient?.clientId === record.clientId ? declaredClient : await findMcpOAuthClient(env.DB, record.clientId);
+  if (client && !(await verifyMcpClientSecret(client, clientSecret))) {
+    return oauthJson({ error: 'invalid_client', error_description: 'Invalid client credentials.' }, 401);
+  }
   const pkceOk = await verifyPkceS256(codeVerifier, record.codeChallenge);
   if (!pkceOk) {
     return oauthJson({ error: 'invalid_grant', error_description: 'PKCE code_verifier verification failed.' }, 400);
   }
-  const client = await findMcpOAuthClient(env.DB, record.clientId);
   try {
-    const issued = await issueMcpAccessToken(env.DB, record.userId, client?.clientName ?? 'MCP client');
+    const issued = await issueMcpTokenPair(env.DB, {
+      userId: record.userId,
+      clientId: record.clientId,
+      clientName: client?.clientName ?? 'MCP client',
+      scope: record.scope,
+    });
     return oauthJson({
-      access_token: issued.token,
+      access_token: issued.accessToken,
       token_type: 'Bearer',
       expires_in: issued.expiresInSeconds,
-      scope: record.scope,
+      refresh_token: issued.refreshToken,
+      scope: issued.scope,
     });
   } catch (error) {
     if (error instanceof TooManyCommandLineTokensError) {

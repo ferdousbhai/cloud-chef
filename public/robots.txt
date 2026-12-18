@@ -1,3 +1,8 @@
+# Agent guide: https://ghostbuild.dev/llms.txt
+# Agent skill: https://ghostbuild.dev/cli/SKILL.md
+# Remote MCP server (OAuth 2.1 Streamable HTTP): https://ghostbuild.dev/mcp
+# MCP server card: https://ghostbuild.dev/.well-known/mcp/server-card.json
+
 User-agent: *
 Allow: /
 Disallow: /api/

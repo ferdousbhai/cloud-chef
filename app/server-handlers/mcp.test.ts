@@ -4,7 +4,7 @@ import { ACCOUNT_RUNTIME_PROTOCOL_VERSION } from '@cloudchef/account-runtime/pro
 import { ACCOUNT_RUNTIME_SHA256 } from '~/generated/account-runtime.generated';
 import { ACCOUNT_RUNTIME_IMAGE } from '~/lib/.server/cloudflare/account-runtime-image';
 import { createAuthSession } from '~/lib/.server/auth';
-import { listCommandLineTokens } from '~/lib/cloudflare/data/command-line-tokens.server';
+import { listCommandLineTokens, revokeCommandLineToken } from '~/lib/cloudflare/data/command-line-tokens.server';
 import { isAllowedMcpRedirectUri } from '~/lib/cloudflare/data/mcp-oauth.server';
 import { claimDeployment, reportDeployment } from '~/lib/cloudflare/data/project-deployments.server';
 import { bytesToBase64Url } from '~/lib/hex-digest';
@@ -69,13 +69,19 @@ afterEach(() => {
 });
 
 describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
-  it('validates redirect URIs safely for desktop apps and web clients', () => {
+  it('validates redirect URIs safely for desktop apps, Chrome extensions, Gemini, and web clients', () => {
     expect(isAllowedMcpRedirectUri('https://claude.ai/api/mcp/auth_callback')).toBe(true);
+    expect(isAllowedMcpRedirectUri('https://oauth-redirect.googleusercontent.com/r/ghostbuild')).toBe(true);
+    expect(isAllowedMcpRedirectUri('https://vertexaisearch.cloud.google.com/oauth-redirect')).toBe(true);
+    expect(isAllowedMcpRedirectUri('chrome-extension://abcdefghijklmnopabcdefghijklmnop/callback.html')).toBe(true);
     expect(isAllowedMcpRedirectUri('http://127.0.0.1:43210/oauth/callback')).toBe(true);
     expect(isAllowedMcpRedirectUri('http://localhost:8787/callback')).toBe(true);
     expect(isAllowedMcpRedirectUri('antigravity://oauth/callback')).toBe(true);
+    expect(isAllowedMcpRedirectUri('gemini://oauth/callback')).toBe(true);
     expect(isAllowedMcpRedirectUri('codex://callback')).toBe(true);
+    expect(isAllowedMcpRedirectUri('vscode-insiders://oauth/callback')).toBe(true);
 
+    expect(isAllowedMcpRedirectUri('chrome-extension:///callback')).toBe(false);
     expect(isAllowedMcpRedirectUri('http://evil.example/callback')).toBe(false);
     expect(isAllowedMcpRedirectUri('javascript:alert(1)')).toBe(false);
     expect(isAllowedMcpRedirectUri('https://claude.ai/cb#frag')).toBe(false);
@@ -274,7 +280,7 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     const notifRes = await callMcp({ jsonrpc: '2.0', method: 'notifications/initialized' });
     expect(notifRes.status).toBe(202);
 
-    // tools/list returns our 8 minimalist tools.
+    // tools/list returns our 11 mobile-ready tools.
     const toolsRes = await callMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolsJson = z
       .object({ result: z.object({ tools: z.array(z.looseObject({ name: z.string() })) }) })
@@ -284,9 +290,12 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
       'create_project',
       'list_files',
       'read_file',
+      'search_files',
+      'edit_files',
       'push_files',
       'get_deploy_status',
       'get_runtime_logs',
+      'inspect_project',
       'manage_project',
     ]);
 
@@ -359,8 +368,13 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
       cursor?: string;
       project?: string;
       path?: string;
+      prefix?: string;
+      startLine?: number;
+      endLine?: number;
       includeLog?: boolean;
       deploymentId?: string;
+      commit?: string;
+      waitSeconds?: number;
       files?: Array<{ path: string; content: string }>;
       message?: string;
       limit?: number;
@@ -460,9 +474,27 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
         if (url.includes('/v1/projects/blob')) {
           return Response.json({
             path: new URL(url).searchParams.get('path'),
+            oid: '1'.repeat(40),
+            size: 16,
             binary: false,
-            text: 'ok',
+            content: 'line1\nline2\nline3',
             truncated: false,
+          });
+        }
+        if (url.includes('/v1/projects/tree')) {
+          return Response.json({
+            commit: {
+              hash: 'd'.repeat(40),
+              message: 'init',
+              author: { name: 'Alice', email: 'alice@example.com' },
+              committedAt: 1,
+              parents: [],
+            },
+            files: [
+              { path: 'index.html', mode: '100644', oid: '2'.repeat(40) },
+              { path: 'src/app.ts', mode: '100644', oid: '3'.repeat(40) },
+              { path: 'src/lib/util.ts', mode: '100644', oid: '4'.repeat(40) },
+            ],
           });
         }
         if (url.includes('/v1/projects/commit')) {
@@ -495,11 +527,46 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
     });
     expect(missingDepRes.isError).toBe(true);
 
-    // 4. read_file and push_files accept >300-char paths, >200 files, and >500-char commit messages.
+    // 4. read_file returns real AccountRuntimeBlob `content` (with line slicing), list_files supports prefix + commit,
+    // and push_files accepts >300-char paths, >200 files, and >500-char commit messages.
     const deepPath = `packages/${'nested/'.repeat(50)}file.ts`;
     expect(deepPath.length).toBeGreaterThan(300);
     const readDeep = await callTool('read_file', { project: 'alice/palette-studio', path: deepPath });
     expect(readDeep.isError).toBeUndefined();
+    const readPayload = z
+      .object({ content: z.string(), totalLines: z.number(), size: z.number() })
+      .parse(JSON.parse(readDeep.content[0]!.text));
+    expect(readPayload.content).toBe('line1\nline2\nline3');
+    expect(readPayload.totalLines).toBe(3);
+
+    const readSlice = await callTool('read_file', {
+      project: 'alice/palette-studio',
+      path: deepPath,
+      startLine: 2,
+      endLine: 2,
+    });
+    expect(readSlice.isError).toBeUndefined();
+    expect(
+      z
+        .object({ content: z.string(), startLine: z.number(), endLine: z.number() })
+        .parse(JSON.parse(readSlice.content[0]!.text)),
+    ).toEqual({
+      content: 'line2',
+      startLine: 2,
+      endLine: 2,
+    });
+
+    const filteredTree = await callTool('list_files', { project: 'alice/palette-studio', prefix: 'src/' });
+    expect(filteredTree.isError).toBeUndefined();
+    expect(
+      z
+        .object({ commit: z.string(), count: z.number(), files: z.array(z.string()) })
+        .parse(JSON.parse(filteredTree.content[0]!.text)),
+    ).toEqual({
+      commit: 'ddddddd',
+      count: 2,
+      files: ['src/app.ts', 'src/lib/util.ts'],
+    });
 
     const manyFiles = Array.from({ length: 210 }, (_, idx) => ({
       path: `src/generated/item-${idx}.ts`,
@@ -599,5 +666,504 @@ describe('MCP OAuth 2.1 + Streamable HTTP server', () => {
       env,
     });
     expect(tokenRes.status).toBe(200);
+  });
+
+  it('infers Gemini and Chrome extension client names, accepts long Google state, and auto-includes failure build logs', async () => {
+    const { db, env: baseEnv, alice, cookie } = await setupWorld();
+    const env = { ...baseEnv, CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa('0'.repeat(32)) };
+
+    // Gemini Google redirect URIs infer client_name = "Gemini"
+    for (const uri of [
+      'https://oauth-redirect.googleusercontent.com/r/ghostbuild',
+      'https://vertexaisearch.cloud.google.com/oauth-redirect',
+    ]) {
+      const regRes = await oauthRegisterAction({
+        request: new Request(`${ORIGIN}/oauth/register`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ redirect_uris: [uri] }),
+        }),
+        env,
+      });
+      expect(regRes.status).toBe(201);
+      const reg = z.looseObject({ client_id: z.string(), client_name: z.string() }).parse(await regRes.json());
+      expect(reg.client_name).toBe('Gemini');
+
+      // Long Google OAuth state (>1024 chars) is accepted on approve.
+      const longState = 'g'.repeat(2_048);
+      const challenge = await pkceChallenge('c'.repeat(64));
+      const approveRes = await oauthApproveAuthorizeAction({
+        request: new Request(`${ORIGIN}/api/oauth/authorize/approve`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: ORIGIN, cookie },
+          body: JSON.stringify({
+            client_id: reg.client_id,
+            redirect_uri: uri,
+            response_type: 'code',
+            code_challenge: challenge,
+            code_challenge_method: 'S256',
+            state: longState,
+            scope: 'ghostbuild',
+            resource: `${ORIGIN}/mcp`,
+            decision: 'allow',
+          }),
+        }),
+        env,
+      });
+      expect(approveRes.status).toBe(200);
+      const { redirectTo } = z.object({ redirectTo: z.string() }).parse(await approveRes.json());
+      expect(new URL(redirectTo).searchParams.get('state')).toBe(longState);
+    }
+
+    // Chrome extension redirect URI infers "Chrome extension".
+    const extReg = await oauthRegisterAction({
+      request: new Request(`${ORIGIN}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: ['chrome-extension://abcdefghijklmnopabcdefghijklmnop/oauth.html'] }),
+      }),
+      env,
+    });
+    expect(extReg.status).toBe(201);
+    expect(z.looseObject({ client_name: z.string() }).parse(await extReg.json()).client_name).toBe('Chrome extension');
+
+    // Failed deploy auto-includes build log tail and failureStage without requiring includeLog=true.
+    const { createCommandLineToken } = await import('~/lib/cloudflare/data/command-line-tokens.server');
+    const accessToken = (await createCommandLineToken(db, alice.id, 'gemini-test')).token;
+    const failedAt = Date.now() + 10_000;
+    const failedDep = await claimDeployment(db, {
+      projectId: '11111111-1111-4111-8111-111111111111',
+      userId: alice.id,
+      defaultBranch: 'main',
+      branch: 'main',
+      commit: 'f'.repeat(40),
+      now: failedAt,
+    });
+    await reportDeployment(db, {
+      id: failedDep.deployment.id,
+      userId: alice.id,
+      state: 'failed',
+      failureStage: 'build',
+      reason: 'vite build failed',
+      now: failedAt + 1_000,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Error: Cannot find module ./missing\n', { status: 200 })),
+    );
+
+    const statusRes = await mcpAction({
+      request: new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'get_deploy_status', arguments: { project: 'alice/palette-studio' } },
+        }),
+      }),
+      env,
+    });
+    const statusJson = z
+      .object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) })
+      .parse(await statusRes.json());
+    const parsedStatus = z
+      .looseObject({
+        buildLog: z.string(),
+        deployments: z.array(z.looseObject({ failureStage: z.nullable(z.string()) })),
+      })
+      .parse(JSON.parse(statusJson.result.content[0]!.text));
+    expect(parsedStatus.buildLog).toContain('Cannot find module ./missing');
+    expect(parsedStatus.deployments[0]?.failureStage).toBe('build');
+
+    // JSON-RPC notification with id: null returns 202 Accepted.
+    const nullNotif = await mcpAction({
+      request: new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: null, method: 'notifications/initialized' }),
+      }),
+      env,
+    });
+    expect(nullNotif.status).toBe(202);
+  });
+
+  it('supports confidential DCR secrets (client_secret_basic/post), rotating refresh tokens, and Settings revocation cascade', async () => {
+    const { db, env, alice, cookie } = await setupWorld();
+    const redirectUri = 'https://oauth-redirect.googleusercontent.com/r/ghostbuild';
+
+    // 1. Metadata advertises refresh_token and client_secret_basic.
+    const asm = z
+      .looseObject({
+        grant_types_supported: z.array(z.string()),
+        token_endpoint_auth_methods_supported: z.array(z.string()),
+      })
+      .parse(
+        await oauthAuthorizationServerMetadataAction({
+          request: new Request(`${ORIGIN}/.well-known/oauth-authorization-server/mcp`),
+        }).json(),
+      );
+    expect(asm.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
+    expect(asm.token_endpoint_auth_methods_supported).toEqual(['none', 'client_secret_post', 'client_secret_basic']);
+
+    // 2. DCR with client_secret_basic issues a client_secret.
+    const regRes = await oauthRegisterAction({
+      request: new Request(`${ORIGIN}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: 'client_secret_basic',
+        }),
+      }),
+      env,
+    });
+    expect(regRes.status).toBe(201);
+    const reg = z
+      .looseObject({
+        client_id: z.string(),
+        client_secret: z.string(),
+        client_name: z.string(),
+        grant_types: z.array(z.string()),
+        token_endpoint_auth_method: z.string(),
+      })
+      .parse(await regRes.json());
+    expect(reg.client_name).toBe('Gemini');
+    expect(reg.client_secret).toMatch(/^gb_mcps_/);
+    expect(reg.grant_types).toEqual(['authorization_code', 'refresh_token']);
+
+    // 3. Approve + exchange code using HTTP Basic client authentication.
+    const verifier = 'v'.repeat(64);
+    const challenge = await pkceChallenge(verifier);
+    const approveRes = await oauthApproveAuthorizeAction({
+      request: new Request(`${ORIGIN}/api/oauth/authorize/approve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie },
+        body: JSON.stringify({
+          client_id: reg.client_id,
+          redirect_uri: redirectUri,
+          response_type: 'code',
+          code_challenge: challenge,
+          code_challenge_method: 'S256',
+          state: 'gem-state',
+          scope: 'ghostbuild',
+          resource: `${ORIGIN}/mcp`,
+          decision: 'allow',
+        }),
+      }),
+      env,
+    });
+    const code = new URL(
+      z.object({ redirectTo: z.string() }).parse(await approveRes.json()).redirectTo,
+    ).searchParams.get('code')!;
+
+    const basicHeader = `Basic ${btoa(`${encodeURIComponent(reg.client_id)}:${encodeURIComponent(reg.client_secret)}`)}`;
+    const tokenRes = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicHeader },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+          resource: `${ORIGIN}/mcp`,
+        }).toString(),
+      }),
+      env,
+    });
+    expect(tokenRes.status).toBe(200);
+    const pair1 = z
+      .looseObject({ access_token: z.string(), refresh_token: z.string(), expires_in: z.number() })
+      .parse(await tokenRes.json());
+    expect(pair1.refresh_token).toMatch(/^gbr_/);
+    expect(await listCommandLineTokens(db, alice.id)).toHaveLength(1);
+
+    // 4. Refresh with wrong client_secret fails 401 without burning the refresh token.
+    const badSecretRefresh = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: pair1.refresh_token,
+          client_id: reg.client_id,
+          client_secret: 'wrong',
+        }).toString(),
+      }),
+      env,
+    });
+    expect(badSecretRefresh.status).toBe(401);
+
+    // 5. Valid refresh rotates both access & refresh tokens in place (still 1 row in Settings) and retires old tokens.
+    const refreshRes = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicHeader },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: pair1.refresh_token,
+          resource: `${ORIGIN}/mcp`,
+        }).toString(),
+      }),
+      env,
+    });
+    expect(refreshRes.status).toBe(200);
+    const pair2 = z.looseObject({ access_token: z.string(), refresh_token: z.string() }).parse(await refreshRes.json());
+    expect(pair2.access_token).not.toBe(pair1.access_token);
+    expect(pair2.refresh_token).not.toBe(pair1.refresh_token);
+    const tokensAfterRefresh = await listCommandLineTokens(db, alice.id);
+    expect(tokensAfterRefresh).toHaveLength(1);
+
+    // Old refresh token cannot be replayed; old access token no longer works; new access token works.
+    const replayRefresh = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicHeader },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: pair1.refresh_token }).toString(),
+      }),
+      env,
+    });
+    expect(replayRefresh.status).toBe(400);
+
+    const oldAccessCheck = await mcpAction({
+      request: new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${pair1.access_token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      }),
+      env,
+    });
+    expect(oldAccessCheck.status).toBe(401);
+
+    const newAccessCheck = await mcpAction({
+      request: new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${pair2.access_token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      }),
+      env,
+    });
+    expect(newAccessCheck.status).toBe(200);
+
+    // 6. Revoking the token in Settings cascades to invalidate the refresh token too.
+    expect(await revokeCommandLineToken(db, alice.id, tokensAfterRefresh[0]!.id)).toBe(true);
+    const afterRevokeRefresh = await oauthTokenAction({
+      request: new Request(`${ORIGIN}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicHeader },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: pair2.refresh_token }).toString(),
+      }),
+      env,
+    });
+    expect(afterRevokeRefresh.status).toBe(400);
+  });
+
+  it('supports search_files, surgical edit_files, inspect_project, and mobile manage_project actions', async () => {
+    const { db, env: baseEnv, alice } = await setupWorld();
+    const env = { ...baseEnv, CLOUDFLARE_CREDENTIAL_ENCRYPTION_KEY: btoa('0'.repeat(32)) };
+    const { createCommandLineToken } = await import('~/lib/cloudflare/data/command-line-tokens.server');
+    const accessToken = (await createCommandLineToken(db, alice.id, 'mobile-test')).token;
+
+    let committedBody: string | null = null;
+    let restoredBody: string | null = null;
+    let searchStatus = 200;
+    const commitHashA = 'a'.repeat(40);
+    const commitHashB = 'b'.repeat(40);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/v1/projects/search')) {
+          if (searchStatus !== 200) {
+            return new Response('Not found', { status: searchStatus });
+          }
+          return Response.json({
+            commit: commitHashB,
+            ref: 'main',
+            query: 'price',
+            truncated: false,
+            scannedFiles: 3,
+            skippedFiles: 0,
+            matches: [{ path: 'src/App.tsx', line: 2, text: 'const price = "$10";' }],
+          });
+        }
+        if (url.includes('/v1/projects/tree')) {
+          return Response.json({
+            commit: { hash: commitHashB },
+            files: [{ path: 'src/price-card.tsx' }, { path: 'index.html' }],
+          });
+        }
+        if (url.includes('/v1/projects/blob')) {
+          return Response.json({
+            path: 'src/App.tsx',
+            oid: '1'.repeat(40),
+            size: 64,
+            binary: false,
+            truncated: false,
+            content: 'const title = "Shop";\nconst price = "$10";\nconst note = "Shop";\n',
+          });
+        }
+        if (url.includes('/v1/projects/commit-diff')) {
+          return Response.json({
+            commit: { hash: commitHashA, message: 'Initial' },
+            parent: null,
+            totalChanged: 1,
+            files: [
+              { path: 'src/App.tsx', status: 'added', before: null, after: 'hi', binary: false, truncated: false },
+            ],
+          });
+        }
+        if (url.includes('/v1/projects/commits')) {
+          return Response.json({
+            commits: [
+              {
+                hash: commitHashB,
+                message: 'Second',
+                author: { name: 'Alice', email: 'alice@example.com' },
+                committedAt: 1_700_000_100,
+                parents: [commitHashA],
+              },
+              {
+                hash: commitHashA,
+                message: 'Initial',
+                author: { name: 'Alice', email: 'alice@example.com' },
+                committedAt: 1_700_000_000,
+                parents: [],
+              },
+            ],
+          });
+        }
+        if (url.includes('/v1/projects/commit')) {
+          committedBody = String(init?.body ?? '');
+          return Response.json(
+            { commit: 'e'.repeat(40), branch: 'main', unchanged: false, deployable: true },
+            { status: 201 },
+          );
+        }
+        if (url.includes('/v1/projects/restore')) {
+          restoredBody = String(init?.body ?? '');
+          return Response.json(
+            { oldCommit: commitHashB, newCommit: 'c'.repeat(40), sourceCommit: commitHashA },
+            { status: 202 },
+          );
+        }
+        if (url.includes('/v1/projects/branches')) {
+          return Response.json({ defaultBranch: 'main', branches: [{ name: 'main', commit: commitHashB }] });
+        }
+        return new Response('not found', { status: 404 });
+      }),
+    );
+
+    type MobileToolArgs = {
+      project: string;
+      query?: string;
+      edits?: Array<{ path: string; oldText: string; newText: string; replaceAll?: boolean }>;
+      message?: string;
+      what?: string;
+      commit?: string;
+      action?: string;
+      body?: string;
+    };
+
+    const callTool = async (name: string, args: MobileToolArgs) => {
+      const response = await mcpAction({
+        request: new Request(`${ORIGIN}/mcp`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        env,
+      });
+      return z
+        .object({
+          result: z.object({
+            isError: z.optional(z.boolean()),
+            content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+          }),
+        })
+        .parse(await response.json()).result;
+    };
+
+    // 1. search_files hits runtime search and returns structured matches.
+    const searchRes = await callTool('search_files', { project: 'alice/palette-studio', query: 'price' });
+    expect(searchRes.isError).toBeUndefined();
+    expect(searchRes.content[0]!.text).toContain('src/App.tsx');
+
+    // Graceful fallback when runtime returns 404 for /v1/projects/search.
+    searchStatus = 404;
+    const fallbackSearch = await callTool('search_files', { project: 'alice/palette-studio', query: 'price' });
+    expect(fallbackSearch.isError).toBeUndefined();
+    expect(fallbackSearch.content[0]!.text).toContain('src/price-card.tsx');
+    searchStatus = 200;
+
+    // 2. edit_files rejects ambiguous oldText unless replaceAll=true, and preserves `$&` / `$1` verbatim.
+    const ambiguous = await callTool('edit_files', {
+      project: 'alice/palette-studio',
+      edits: [{ path: 'src/App.tsx', oldText: 'Shop', newText: 'Store' }],
+    });
+    expect(ambiguous.isError).toBe(true);
+    expect(ambiguous.content[0]!.text).toContain('2 matches');
+
+    const edited = await callTool('edit_files', {
+      project: 'alice/palette-studio',
+      edits: [
+        { path: 'src/App.tsx', oldText: '"$10"', newText: '"$& / $1 / €20"' },
+        { path: 'src/App.tsx', oldText: 'Shop', newText: 'Store', replaceAll: true },
+      ],
+      message: 'Update currency and brand',
+    });
+    expect(edited.isError).toBeUndefined();
+    expect(JSON.parse(committedBody ?? '{}')).toMatchObject({
+      branch: 'main',
+      message: 'Update currency and brand',
+      files: [
+        {
+          path: 'src/App.tsx',
+          content: 'const title = "Store";\nconst price = "$& / $1 / €20";\nconst note = "Store";\n',
+        },
+      ],
+    });
+
+    // 3. inspect_project reads commits, commit_diff (resolving short 7-char prefix), branches, and threads.
+    const commitsRes = await callTool('inspect_project', { project: 'alice/palette-studio', what: 'commits' });
+    expect(commitsRes.isError).toBeUndefined();
+    expect(commitsRes.content[0]!.text).toContain('"commit": "aaaaaaa"');
+
+    const diffRes = await callTool('inspect_project', {
+      project: 'alice/palette-studio',
+      what: 'commit_diff',
+      commit: 'aaaaaaa',
+    });
+    expect(diffRes.isError).toBeUndefined();
+    expect(diffRes.content[0]!.text).toContain('src/App.tsx');
+
+    const branchesRes = await callTool('inspect_project', { project: 'alice/palette-studio', what: 'branches' });
+    expect(branchesRes.isError).toBeUndefined();
+    expect(branchesRes.content[0]!.text).toContain('"defaultBranch":"main"');
+
+    // 4. manage_project restores main using a short commit prefix, and handles comment threads.
+    const restoreRes = await callTool('manage_project', {
+      project: 'alice/palette-studio',
+      action: 'restore_version',
+      commit: 'aaaaaaa',
+    });
+    expect(restoreRes.isError).toBeUndefined();
+    expect(JSON.parse(restoredBody ?? '{}')).toEqual({
+      orgProjectId: '11111111-1111-4111-8111-111111111111',
+      commit: commitHashA,
+    });
+
+    const createdThread = await callTool('manage_project', {
+      project: 'alice/palette-studio',
+      action: 'create_thread',
+      body: 'Fix header alignment on mobile',
+    });
+    expect(createdThread.isError).toBeUndefined();
+    const listThreads = await callTool('inspect_project', { project: 'alice/palette-studio', what: 'threads' });
+    expect(listThreads.isError).toBeUndefined();
+    expect(listThreads.content[0]!.text).toContain('Fix header alignment on mobile');
   });
 });

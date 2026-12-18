@@ -46,3 +46,9 @@ export type AccountRuntimeCommitDiffFile = {
   binary: boolean;
   truncated: boolean;
 };
+
+export type AccountRuntimeSearchMatch = {
+  path: string;
+  line: number;
+  text: string;
+};

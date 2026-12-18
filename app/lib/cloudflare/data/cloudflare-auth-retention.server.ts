@@ -78,6 +78,20 @@ function pruneBatch(db: D1Database, now: number, limit: number): Promise<D1Resul
       .bind(now, limit),
     db
       .prepare(
+        `DELETE FROM mcp_oauth_codes
+         WHERE code_hash IN (SELECT code_hash FROM mcp_oauth_codes WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`,
+      )
+      .bind(now, limit),
+    db
+      .prepare(
+        `DELETE FROM mcp_oauth_refresh_tokens
+         WHERE token_hash IN (
+           SELECT token_hash FROM mcp_oauth_refresh_tokens WHERE expires_at <= ? ORDER BY expires_at LIMIT ?
+         )`,
+      )
+      .bind(now, limit),
+    db
+      .prepare(
         `DELETE FROM cloudflare_credentials
          WHERE handle IN (
            SELECT credential.handle

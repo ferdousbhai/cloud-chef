@@ -31,6 +31,7 @@ export async function createCommandLineToken(
   db: D1Database,
   userId: string,
   label: string,
+  lifetimeMs = TOKEN_LIFETIME_MS,
 ): Promise<{ token: string; record: CommandLineToken }> {
   const now = Date.now();
   const live = await db
@@ -46,7 +47,7 @@ export async function createCommandLineToken(
     label,
     createdAt: now,
     lastUsedAt: null,
-    expiresAt: now + TOKEN_LIFETIME_MS,
+    expiresAt: now + lifetimeMs,
   };
   await db
     .prepare(
@@ -56,6 +57,25 @@ export async function createCommandLineToken(
     .bind(record.id, userId, await sha256Hex(token), label, record.createdAt, record.expiresAt)
     .run();
   return { token, record };
+}
+
+/** Rotates an existing token's secret and expiry in place (used by OAuth 2.1 refresh); null if revoked. */
+export async function rotateCommandLineToken(
+  db: D1Database,
+  input: { id: string; userId: string; lifetimeMs?: number },
+): Promise<{ token: string; expiresAt: number } | null> {
+  const now = Date.now();
+  const token = `${TOKEN_PREFIX}${bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)))}`;
+  const expiresAt = now + (input.lifetimeMs ?? TOKEN_LIFETIME_MS);
+  const result = await db
+    .prepare(
+      `UPDATE command_line_tokens
+       SET token_hash = ?, expires_at = ?, last_used_at = ?
+       WHERE id = ? AND user_id = ?`,
+    )
+    .bind(await sha256Hex(token), expiresAt, now, input.id, input.userId)
+    .run();
+  return result.meta.changes > 0 ? { token, expiresAt } : null;
 }
 
 /** The person's tokens that haven't expired, newest first. */

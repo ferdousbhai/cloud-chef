@@ -10,39 +10,21 @@ const ErrorDisplay = lazy(() =>
   import('~/components/ErrorComponent').then((module) => ({ default: module.ErrorDisplay })),
 );
 
-const inlineBootstrapCode = [
-  'setCloudChefTheme();',
-  'installAssetLoadRecovery();',
-  'function setCloudChefTheme() {',
-  '  var theme = null;',
-  '  try {',
-  `    theme = localStorage.getItem('${THEME_KEY}');`,
-  '  } catch (storageUnavailable) {}',
-  "  if (theme === 'system') {",
-  "    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';",
-  "  } else if (theme !== 'light') {",
-  "    theme = 'dark';",
-  '  }',
-  "  document.documentElement.setAttribute('class', theme);",
-  '}',
-  'function installAssetLoadRecovery() {',
-  "  var recoveryKey = 'cloudchef:asset-load-recovery';",
-  '  window.setTimeout(function clearAssetLoadRecovery() {',
-  '    try { sessionStorage.removeItem(recoveryKey); } catch (storageUnavailable) {}',
-  '  }, 30000);',
-  "  window.addEventListener('error', function recoverAssetLoad(event) {",
-  '    var target = event.target;',
-  "    var source = target instanceof HTMLScriptElement ? target.src : target instanceof HTMLLinkElement ? target.href : '';",
-  "    if (!source.includes('/assets/')) { return; }",
-  '    var attempts;',
-  "    try { attempts = Number(sessionStorage.getItem(recoveryKey) || '0'); } catch (storageUnavailable) { return; }",
-  '    if (!Number.isFinite(attempts) || attempts >= 3) { return; }',
-  '    attempts += 1;',
-  '    try { sessionStorage.setItem(recoveryKey, String(attempts)); } catch (storageUnavailable) { return; }',
-  '    window.setTimeout(function reloadForCurrentAssets() { window.location.reload(); }, attempts * 500);',
-  '  }, true);',
-  '}',
-].join('\n');
+const inlineBootstrapCode =
+  `setCloudChefTheme();installAssetLoadRecovery();` +
+  `function setCloudChefTheme(){var t=null;try{t=localStorage.getItem('${THEME_KEY}');}catch(e){}` +
+  `if(t==='system'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}` +
+  `else if(t!=='light'){t='dark';}` +
+  `document.documentElement.setAttribute('class',t);}` +
+  `function installAssetLoadRecovery(){var k='cloudchef:asset-load-recovery';` +
+  `window.setTimeout(function(){try{sessionStorage.removeItem(k);}catch(e){}},30000);` +
+  `window.addEventListener('error',function(ev){var t=ev.target;` +
+  `var s=t instanceof HTMLScriptElement?t.src:t instanceof HTMLLinkElement?t.href:'';` +
+  `if(!s.includes('/assets/'))return;` +
+  `var a;try{a=Number(sessionStorage.getItem(k)||'0');}catch(e){return;}` +
+  `if(!Number.isFinite(a)||a>=3)return;a+=1;` +
+  `try{sessionStorage.setItem(k,String(a));}catch(e){return;}` +
+  `window.setTimeout(function(){window.location.reload();},a*500);},true);}`;
 
 const dynamicImportRecoveryKey = 'cloudchef:dynamic-import-recovery';
 
@@ -58,10 +40,21 @@ export const Route = createRootRoute({
           'Personal software hosting: one place to store your code and deploy live apps with familiar git or MCP. Bring your own AI from $5/mo.',
       },
       { name: 'application-name', content: 'GhostBuild' },
+      { name: 'mcp-server', content: 'https://ghostbuild.dev/mcp' },
+      { name: 'agent-guide', content: 'https://ghostbuild.dev/llms.txt' },
+      { name: 'agent-skill', content: 'https://ghostbuild.dev/cli/SKILL.md' },
       { name: 'color-scheme', content: 'light dark' },
       { name: 'theme-color', content: '#1a1b26' },
     ],
     links: [
+      { rel: 'alternate', type: 'text/markdown', href: '/llms.txt', title: 'Agent guide' },
+      { rel: 'describedby', type: 'text/markdown', href: '/cli/SKILL.md', title: 'Agent skill' },
+      {
+        rel: 'service-desc',
+        type: 'application/json',
+        href: '/.well-known/mcp/server-card.json',
+        title: 'MCP server card',
+      },
       { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
       {
         rel: 'icon',

@@ -12,7 +12,7 @@ import { McpSetupCard } from './McpSetupCard';
 export function AntigravityWalkthrough({
   prompt,
   promptLabel = 'AI prompt',
-  promptStepTitle = 'Paste into Antigravity, Claude Code, or Codex',
+  promptStepTitle = 'Paste into Antigravity, Claude, Codex, or Gemini',
   beforePrompt,
   promptActions,
 }: {
@@ -81,7 +81,7 @@ export function AntigravityWalkthrough({
             aria-expanded={setupPanel === 'mcp'}
             onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
           >
-            {setupPanel === 'mcp' ? 'Hide MCP setup' : 'Desktop app (MCP)'}
+            {setupPanel === 'mcp' ? 'Hide MCP setup' : 'Connect AI app (MCP)'}
           </Button>
           {promptActions}
         </div>
@@ -150,7 +150,7 @@ export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode
       promptLabel="AI prompt"
       promptStepTitle={
         mode === 'personal'
-          ? 'Paste into Antigravity, Claude Code, or Codex'
+          ? 'Paste into Antigravity, Claude, Codex, or Gemini'
           : 'Open your project folder in your AI agent and paste'
       }
       beforePrompt={

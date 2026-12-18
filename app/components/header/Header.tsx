@@ -1,6 +1,6 @@
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button } from '@ui/Button';
 import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { BrandLink } from '~/components/BrandLink';
@@ -13,13 +13,32 @@ const LazyShipAppDialog = lazy(() =>
 );
 const getSignedInHeaderControls = createClientOnlyFn(() => LazySignedInHeaderControls);
 const getShipAppDialog = createClientOnlyFn(() => LazyShipAppDialog);
+const loadWebMcp = createClientOnlyFn(() => import('~/lib/webmcp.client'));
 
 export function Header() {
   const { data: session, isPending } = authClient.useSession();
   const [showShip, setShowShip] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const signedIn = Boolean(session);
   const SignedInHeaderControls = session ? getSignedInHeaderControls() : undefined;
   const ShipAppDialog = showShip ? getShipAppDialog() : undefined;
+
+  useEffect(() => {
+    if (!document.modelContext && !navigator.modelContext) {
+      return undefined;
+    }
+    let canceled = false;
+    let unregister: (() => void) | undefined;
+    void loadWebMcp()?.then(({ registerGhostBuildWebMcp }) => {
+      if (!canceled) {
+        unregister = registerGhostBuildWebMcp({ signedIn });
+      }
+    });
+    return () => {
+      canceled = true;
+      unregister?.();
+    };
+  }, [signedIn]);
 
   const startSignIn = async () => {
     setSigningIn(true);

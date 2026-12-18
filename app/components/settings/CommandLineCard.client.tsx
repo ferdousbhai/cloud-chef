@@ -98,8 +98,8 @@ export function CommandLineCard() {
   return (
     <SettingsCard
       id="command-line"
-      title="Desktop apps & CLI"
-      description="Connect Antigravity, Claude Desktop, or Codex via MCP, or use the CLI."
+      title="AI apps & CLI"
+      description="Connect Gemini, Claude, Antigravity, ChatGPT/Codex, or Chrome extensions via MCP, or use the CLI."
     >
       <div className="mt-3 grid gap-3">
         <McpSetupCard />

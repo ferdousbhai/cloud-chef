@@ -20,6 +20,7 @@ const controlPlaneTables = [
   'hosting_usage_snapshots',
   'mcp_oauth_clients',
   'mcp_oauth_codes',
+  'mcp_oauth_refresh_tokens',
   'move_requests',
   'notifications',
   'org_project_access',

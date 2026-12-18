@@ -61,22 +61,32 @@ describe('ShipAppDialog', () => {
     expect(writeText).toHaveBeenCalledWith(promptText());
 
     const mcpToggle = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Desktop app (MCP)',
+      (button) => button.textContent === 'Connect AI app (MCP)',
     );
     await act(async () => mcpToggle?.click());
-    expect(document.querySelector('[aria-label="Antigravity MCP config"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Gemini MCP server URL"]')?.textContent).toContain('/mcp');
     const claudeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
-      (button) => button.textContent === 'Claude Desktop',
+      (button) => button.textContent === 'Claude',
     );
     await act(async () => claudeTab?.click());
-    expect(document.querySelector('[aria-label="Claude Desktop MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Claude MCP server URL"]')?.textContent).toContain('/mcp');
+    const antigravityTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
+      (button) => button.textContent === 'Antigravity',
+    );
+    await act(async () => antigravityTab?.click());
+    expect(document.querySelector('[aria-label="Antigravity MCP config"]')?.textContent).toContain('/mcp');
     const codexTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
-      (button) => button.textContent === 'Codex Desktop',
+      (button) => button.textContent === 'ChatGPT / Codex',
     );
     await act(async () => codexTab?.click());
     expect(document.querySelector('[aria-label="Codex MCP config"]')?.textContent).toContain(
       '[mcp_servers.ghostbuild]',
     );
+    const chromeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
+      (button) => button.textContent === 'Chrome / Other',
+    );
+    await act(async () => chromeTab?.click());
+    expect(document.querySelector('[aria-label="MCP server URL"]')?.textContent).toContain('/mcp');
 
     const installToggle = [...document.querySelectorAll('button')].find(
       (button) => button.textContent === 'Install CLI manually',

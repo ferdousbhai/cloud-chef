@@ -2,13 +2,13 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "dev.ghostbuild/mcp",
   "title": "GhostBuild",
-  "description": "Personal software hosting: store code and deploy live web apps with familiar git or remote MCP.",
+  "description": "Personal software hosting: inspect, edit, and deploy live web apps from Gemini, Claude, Antigravity, ChatGPT/Codex, Chrome extensions, or git.",
   "websiteUrl": "https://ghostbuild.dev",
   "repository": {
     "url": "https://github.com/ferdousbhai/ghostbuild",
     "source": "github"
   },
-  "version": "1.0.1",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",

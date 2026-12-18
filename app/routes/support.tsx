@@ -66,9 +66,67 @@ function SupportPage() {
           ]}
         />
       </TrustSection>
-      <TrustSection title="MCP and agent directories">
+      <TrustSection title="Connect your AI app (MCP)">
         <p>
-          Connect directly to <code>https://ghostbuild.dev/mcp</code>, or view GhostBuild in the{' '}
+          Connect any Streamable HTTP MCP client directly to <code>https://ghostbuild.dev/mcp</code> (OAuth 2.1 + PKCE
+          with rotating refresh tokens; no CLI or manual token needed):
+        </p>
+        <TrustPairs
+          items={[
+            {
+              term: 'Gemini (web + Android / iOS)',
+              detail: (
+                <>
+                  Open{' '}
+                  <a href="https://gemini.google.com/customize/connectors" rel="noreferrer" target="_blank">
+                    gemini.google.com/customize/connectors
+                  </a>{' '}
+                  → Add custom connector → <code>https://ghostbuild.dev/mcp</code> → sign in with Google. Syncs
+                  automatically to the Gemini mobile apps.
+                </>
+              ),
+            },
+            {
+              term: 'Claude (web, mobile, desktop, Chrome & CLI)',
+              detail: (
+                <>
+                  Settings → Connectors → Add custom connector → <code>https://ghostbuild.dev/mcp</code>. For Claude
+                  Code: <code>claude mcp add --transport http ghostbuild https://ghostbuild.dev/mcp</code>.
+                </>
+              ),
+            },
+            {
+              term: 'Antigravity (desktop & agy CLI)',
+              detail: (
+                <>
+                  Add <code>{`{ "mcpServers": { "ghostbuild": { "url": "https://ghostbuild.dev/mcp" } } }`}</code> to{' '}
+                  <code>~/.gemini/config/mcp_config.json</code>, then authenticate in MCP Servers.
+                </>
+              ),
+            },
+            {
+              term: 'ChatGPT & Codex',
+              detail: (
+                <>
+                  In ChatGPT Connectors, add <code>https://ghostbuild.dev/mcp</code>. In Codex, add{' '}
+                  <code>[mcp_servers.ghostbuild]</code> with <code>url = &quot;https://ghostbuild.dev/mcp&quot;</code>{' '}
+                  to <code>~/.codex/config.toml</code> and run <code>codex mcp login ghostbuild</code>.
+                </>
+              ),
+            },
+            {
+              term: 'Chrome agent extensions',
+              detail: (
+                <>
+                  Paste <code>https://ghostbuild.dev/mcp</code> into Claude in Chrome or another MCP browser extension.
+                  CORS and <code>chrome-extension://</code> OAuth callbacks are enabled.
+                </>
+              ),
+            },
+          ]}
+        />
+        <p>
+          Also listed in the{' '}
           <a href="https://claude.ai/directory/ghostbuild" rel="noreferrer" target="_blank">
             Claude Connectors directory
           </a>

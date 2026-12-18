@@ -6,9 +6,14 @@ Built for people who already pay for their own AI coding agents (Claude, Codex, 
 
 Sign in with Google at [ghostbuild.dev](https://ghostbuild.dev), build locally with your AI, and push with git (`main` ships live to `https://<app>.ghostbuild.dev`, other branches get preview URLs). Any language or code-only project saves cleanly with full git history; static HTML, Vite, React, Astro, Vue, Svelte, and `ghostbuild.json` server apps build and deploy automatically. Hosting starts at $5/mo (Starter $5, Pro $20 with DB/storage/KV, Scale $50).
 
-## For AI coding agents
+## For AI coding agents (desktop, web, mobile & Chrome extensions)
 
-- **Remote MCP server (Streamable HTTP, OAuth 2.1 + PKCE):** `https://ghostbuild.dev/mcp` (also in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=ghostbuild) as `dev.ghostbuild/mcp` and Anthropic's Claude Connectors directory)
+- **Remote MCP server (Streamable HTTP, OAuth 2.1 + PKCE + rotating refresh tokens):** `https://ghostbuild.dev/mcp` (also in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=ghostbuild) as `dev.ghostbuild/mcp` and Anthropic's Claude Connectors directory):
+  - **Gemini (web + Android/iOS mobile):** Open [gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → Add custom connector → `https://ghostbuild.dev/mcp` (syncs automatically to the Gemini mobile apps).
+  - **Claude (web, mobile, desktop, Chrome & Claude Code):** Settings → Connectors → Add custom connector → `https://ghostbuild.dev/mcp`, or `claude mcp add --transport http ghostbuild https://ghostbuild.dev/mcp`.
+  - **Antigravity (desktop & `agy` CLI):** Add `{ "mcpServers": { "ghostbuild": { "url": "https://ghostbuild.dev/mcp" } } }` to `~/.gemini/config/mcp_config.json`.
+  - **ChatGPT & Codex:** Add `https://ghostbuild.dev/mcp` in ChatGPT Connectors, or add `[mcp_servers.ghostbuild]` with `url = "https://ghostbuild.dev/mcp"` to `~/.codex/config.toml` and run `codex mcp login ghostbuild`.
+  - **Chrome agent extensions:** Paste `https://ghostbuild.dev/mcp` into Claude in Chrome or any MCP-compatible browser extension.
 - **CLI + skill:** `curl -fsSL https://ghostbuild.dev/install.sh | bash`
 - **Agent Skills CLI (`skills.sh`):** `npx skills add ferdousbhai/ghostbuild --skill ghostbuild`
 - **Claude Code Plugin Marketplace:** `/plugin marketplace add ferdousbhai/ghostbuild` then `/plugin install ghostbuild@ghostbuild`

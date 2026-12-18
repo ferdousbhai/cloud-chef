@@ -1,11 +1,11 @@
 ---
 name: ghostbuild
-description: Personal software hosting with GhostBuild (ghostbuild.dev) via the `ghostbuild` CLI and familiar git; one place to store code (any language) and deploy live web apps on managed hosting (zero-config static/Vite/React/Astro/Vue/Svelte or optional `ghostbuild.json`), plus branches, secrets, custom domains, runtime logs, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants one place to store and deploy personal software or a web app built with AI, or when the current folder has a git remote on ghostbuild.dev.
+description: Personal software hosting with GhostBuild (ghostbuild.dev) via remote MCP (`https://ghostbuild.dev/mcp` — works from Gemini web/mobile, Claude web/mobile/desktop/Chrome, Antigravity, ChatGPT/Codex, and browser extensions) or the `ghostbuild` CLI and familiar git. Store code (any language), edit and ship live web apps automatically (zero-config static/Vite/React/Astro/Vue/Svelte or optional `ghostbuild.json`), plus secrets, custom domains, runtime logs, rollback, comment threads, and sharing. Use when the user mentions GhostBuild or ghostbuild.dev, wants one place to store and deploy personal software or a web app built with AI, or when the current folder has a git remote on ghostbuild.dev.
 ---
 
-# GhostBuild (`ghostbuild` CLI)
+# GhostBuild (Remote MCP & `ghostbuild` CLI)
 
-GhostBuild (`ghostbuild.dev`) is built for personal software: one place to both store the code and deploy the app live on managed hosting using familiar git or remote MCP, with no cloud account setup. Users sign in with Google, build locally with their own AI coding agents, and push with git. Any language or code-only project saves cleanly, while static HTML sites, web apps (Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and go live automatically on every push (`main` live, other branches as previews). Run `ghostbuild help` for every command, and pass `--json` on list/view commands when you want machine-readable JSON.
+GhostBuild (`ghostbuild.dev`) is built for personal software: one place to store code and deploy live web apps on managed hosting using remote MCP (`https://ghostbuild.dev/mcp`) or familiar git, with no cloud account setup. Users sign in with Google and build with their own AI subscription from desktop, web, or mobile. Any language or code-only project saves cleanly, while static HTML sites, web apps (Vite, React, Astro, Vue, Svelte, Next static export, etc.), and projects with `ghostbuild.json` build and ship live automatically (`main` live; other branches as previews if explicitly requested). Run `ghostbuild help` for every CLI command, and pass `--json` on list/view commands when you want machine-readable JSON.
 
 ## How to talk to the user
 
@@ -14,7 +14,16 @@ GhostBuild (`ghostbuild.dev`) is built for personal software: one place to both 
 - Never mention internal hosting providers to the user; GhostBuild handles hosting automatically.
 - Handle git commands, branches, and `ghostbuild` CLI calls yourself; report outcomes clearly (e.g., project link, live URL, or preview URL).
 
-## Setup (handle automatically)
+## Remote MCP (no CLI needed, works on mobile & browser)
+
+When connected to `https://ghostbuild.dev/mcp` (Gemini web + Android/iOS via `gemini.google.com/customize/connectors`, Claude web/mobile/desktop/Chrome/Claude Code, Antigravity desktop + `agy` CLI via `~/.gemini/config/mcp_config.json`, ChatGPT/Codex, or Chrome agent extensions), you can inspect, edit, and ship live without a local shell or git:
+
+- **Inspect & search:** `list_projects`, `list_files` (with `prefix`), `search_files` (text/regex grep), `read_file` (with `startLine`/`endLine`), and read-only `inspect_project` (`commits`, `commit_diff`, `branches`, `domains`, `secrets`, `health`, `threads`, `shares`).
+- **Edit & ship straight to `main`:** Prefer `edit_files` (surgical search-and-replace across files in one commit) over rewriting whole files with `push_files`. Commit directly to `main` by default so changes ship live right away; use `manage_project(action="restore_version")` if anything needs rolling back.
+- **Verify & debug:** Call `get_deploy_status(project, commit, waitSeconds=20)` right after shipping (failed deploys automatically return the build log tail), and `get_runtime_logs` to inspect live errors.
+- **Lifecycle & ops:** `create_project`, `manage_project` (`remix`, `rename`, `set_visibility`, `set_secret`, `delete_secret`, `add_domain`, `delete_domain`, `restore_version`, `rerun_deploy`, `delete_branch`, `create_thread`, `reply_thread`, `close_thread`, `reopen_thread`, `add_share`, `remove_share`, `delete_project`). Always ask before making a project public, restoring a version, or deleting a project.
+
+## Local CLI setup (handle automatically)
 
 - If `ghostbuild` is not installed yet, run `curl -fsSL https://ghostbuild.dev/install.sh | bash` and put `$HOME/.local/bin` on `PATH` for this session (this also installs the skill for Antigravity, Claude Code, Codex, OpenCode, and other harnesses).
 - If not signed in (`ghostbuild auth status` fails), run `ghostbuild auth login` and tell the user in one short sentence to sign in with Google and click **Approve connection** in the browser tab that just opened.

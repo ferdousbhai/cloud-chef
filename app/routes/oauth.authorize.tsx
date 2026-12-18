@@ -26,10 +26,10 @@ const decisionSchema = z.object({
 type DescribedApp = z.infer<typeof describeSchema>;
 
 /**
- * OAuth 2.1 consent page for remote MCP clients (Antigravity Desktop, Claude Desktop, Codex Desktop).
+ * OAuth 2.1 consent page for remote MCP clients (Gemini, Claude, Antigravity, ChatGPT/Codex, Chrome extensions).
  */
 export const Route = createFileRoute('/oauth/authorize')({
-  head: () => createPrivatePageHead('Connect app | GhostBuild', 'Authorize an AI desktop app to use GhostBuild.'),
+  head: () => createPrivatePageHead('Connect app | GhostBuild', 'Authorize an AI app to use GhostBuild.'),
   component: OAuthAuthorizePage,
 });
 

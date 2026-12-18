@@ -43,6 +43,7 @@ import {
   type AccountRuntimeBranch,
   type AccountRuntimeCommit,
   type AccountRuntimeCommitDiffFile,
+  type AccountRuntimeSearchMatch,
   type AccountRuntimeTreeEntry,
 } from './protocol';
 import type { ProjectBuilder } from './project-builder';
@@ -60,6 +61,11 @@ const BRANCH_PATTERN = /^[A-Za-z0-9._/-]{1,255}$/;
 const MAX_DIFF_FILES = 40;
 const MAX_DIFF_FILE_BYTES = 32 * 1024;
 const MAX_DIFF_TOTAL_BYTES = 256 * 1024;
+const MAX_SEARCH_QUERY_CHARS = 200;
+const MAX_SEARCH_LIMIT = 200;
+const DEFAULT_SEARCH_LIMIT = 50;
+const MAX_SEARCH_LINE_CHARS = 240;
+const MAX_SEARCH_TOTAL_BYTES = 12 * 1024 * 1024;
 
 function isSafeRef(ref: string): boolean {
   if (COMMIT_PATTERN.test(ref) || ref === MAIN_BRANCH) {
@@ -933,6 +939,145 @@ export async function accountProjectBlobAction(args: {
     return error instanceof Error
       ? mapErrorResponse(error, 'That file could not be read.')
       : jsonError('That file could not be read.', 500);
+  }
+}
+
+/** `GET /v1/projects/search?project=<id>&q=<query>[&ref=main&prefix=...&caseSensitive=1&regex=1&limit=50]` */
+export async function accountProjectSearchAction(args: {
+  url: URL;
+  env: AccountProjectsEnv;
+  userId: string;
+  readOnly: boolean;
+  scopedProjectId?: string;
+}): Promise<Response> {
+  const orgProjectId = args.url.searchParams.get('project') ?? '';
+  const ref = args.url.searchParams.get('ref') ?? MAIN_BRANCH;
+  const query = args.url.searchParams.get('q') ?? '';
+  const rawPrefix = args.url.searchParams.get('prefix') ?? '';
+  const prefix = rawPrefix.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+  const caseSensitive =
+    args.url.searchParams.get('caseSensitive') === '1' || args.url.searchParams.get('caseSensitive') === 'true';
+  const useRegex = args.url.searchParams.get('regex') === '1' || args.url.searchParams.get('regex') === 'true';
+  const rawLimit = Number.parseInt(args.url.searchParams.get('limit') ?? String(DEFAULT_SEARCH_LIMIT), 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), MAX_SEARCH_LIMIT) : DEFAULT_SEARCH_LIMIT;
+
+  if (!z.uuid().safeParse(orgProjectId).success || !isSafeRef(ref)) {
+    return jsonError('Name one project and a valid branch or version.', 400);
+  }
+  if (!query || query.length > MAX_SEARCH_QUERY_CHARS) {
+    return jsonError(`Provide a search query between 1 and ${MAX_SEARCH_QUERY_CHARS} characters.`, 400);
+  }
+  if (prefix.length > ACCOUNT_RUNTIME_MAX_PATH_LENGTH) {
+    return jsonError('Prefix is too long.', 400);
+  }
+  if (args.scopedProjectId && orgProjectId !== args.scopedProjectId) {
+    return jsonError('Forbidden', 403);
+  }
+
+  let matcher: (line: string) => boolean;
+  if (useRegex) {
+    try {
+      const pattern = new RegExp(query, caseSensitive ? '' : 'i');
+      matcher = (line) => pattern.test(line);
+    } catch {
+      return jsonError('Invalid regular expression in search query.', 400);
+    }
+  } else {
+    const needle = caseSensitive ? query : query.toLowerCase();
+    matcher = caseSensitive ? (line) => line.includes(needle) : (line) => line.toLowerCase().includes(needle);
+  }
+
+  try {
+    const identity = accountRuntimeConnectionIdentity(args.env, args.userId);
+    if (!identity) {
+      return jsonError('This account runtime is not connected to GhostBuild.', 503);
+    }
+    const project = await openProject(args.env, identity, orgProjectId, args.readOnly ? { readOnly: true } : {});
+    if (!project.repo) {
+      return Response.json(
+        { commit: null, ref, query, truncated: false, scannedFiles: 0, skippedFiles: 0, matches: [] },
+        { headers: NO_STORE },
+      );
+    }
+    const store = new ProjectRepositories(args.env.ARTIFACTS);
+    if (!(await store.resolve(project.repo, ref))) {
+      return Response.json(
+        { commit: null, ref, query, truncated: false, scannedFiles: 0, skippedFiles: 0, matches: [] },
+        { headers: NO_STORE },
+      );
+    }
+    const outcome = await store.withCommit(project.repo, ref, async ({ commit, files, read }) => {
+      const candidates = files
+        .filter((file) => {
+          if (file.mode !== '100644' && file.mode !== '100755') {
+            return false;
+          }
+          if (!prefix) {
+            return true;
+          }
+          return file.path === prefix || file.path.startsWith(`${prefix}/`);
+        })
+        .sort((a, b) => a.path.localeCompare(b.path));
+
+      const matches: AccountRuntimeSearchMatch[] = [];
+      let scannedFiles = 0;
+      let skippedFiles = 0;
+      let scannedBytes = 0;
+      let truncated = false;
+      const decoder = new TextDecoder('utf-8', { fatal: false });
+
+      for (const file of candidates) {
+        if (matches.length >= limit || scannedBytes >= MAX_SEARCH_TOTAL_BYTES) {
+          truncated = true;
+          break;
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = await read(file.oid);
+        } catch {
+          skippedFiles += 1;
+          continue;
+        }
+        if (bytes.byteLength > ACCOUNT_RUNTIME_MAX_BLOB_READ_BYTES) {
+          skippedFiles += 1;
+          continue;
+        }
+        const sample = bytes.subarray(0, Math.min(bytes.byteLength, 4_096));
+        if (sample.includes(0)) {
+          skippedFiles += 1;
+          continue;
+        }
+        scannedFiles += 1;
+        scannedBytes += bytes.byteLength;
+        const lines = decoder.decode(bytes).split('\n');
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index]!.replace(/\r$/, '');
+          if (!matcher(line)) {
+            continue;
+          }
+          if (matches.length >= limit) {
+            truncated = true;
+            break;
+          }
+          const preview = line.length > MAX_SEARCH_LINE_CHARS ? `${line.slice(0, MAX_SEARCH_LINE_CHARS)}…` : line;
+          matches.push({ path: file.path, line: index + 1, text: preview });
+        }
+      }
+      return {
+        commit: commit.hash,
+        ref,
+        query,
+        truncated,
+        scannedFiles,
+        skippedFiles,
+        matches,
+      };
+    });
+    return Response.json(outcome, { headers: NO_STORE });
+  } catch (error) {
+    return error instanceof Error
+      ? mapErrorResponse(error, 'Search could not be completed. Try again.')
+      : jsonError('Search could not be completed. Try again.', 500);
   }
 }
 

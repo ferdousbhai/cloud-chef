@@ -18,6 +18,7 @@ import {
   latestDeployments,
   latestProductionDeployments,
 } from '~/lib/cloudflare/data/project-deployments.server';
+import { abortableSleep } from '~/lib/abortable-sleep';
 import { bytesToBase64Url, base64UrlToBytes } from '~/lib/hex-digest';
 import type { ShowcaseCursor } from '~/lib/showcase';
 import { zipStream } from '~/lib/zip-archive';
@@ -25,6 +26,8 @@ import {
   accountRuntimeFor,
   commandLineCopyProjectAction,
   commandLineCreateProjectAction,
+  commandLineRenameAction,
+  commandLineRerunAction,
   commandLineVisibilityAction,
   readerRuntime,
   tokenUser,
@@ -32,14 +35,31 @@ import {
 import { MCP_SCOPE, mcpCorsHeaders, mcpOptionsAction } from './mcp-oauth';
 import { deleteManagedProject } from './project-deletion';
 import {
+  commandLineBranchDeleteAction,
+  commandLineBranchesAction,
+  commandLineDomainsAddAction,
+  commandLineDomainsDeleteAction,
+  commandLineDomainsListAction,
   commandLineLogsAction,
   commandLineSecretsDeleteAction,
   commandLineSecretsListAction,
   commandLineSecretsSetAction,
+  commandLineSharesAction,
+  commandLineSharesAddAction,
+  commandLineSharesRemoveAction,
+  commandLineThreadCreateAction,
+  commandLineThreadReplyAction,
+  commandLineThreadsAction,
+  commandLineThreadStateAction,
+  readProjectHealth,
 } from './project-operations';
 
-const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
-const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
+const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+const MAX_DEPLOY_WAIT_SECONDS = 25;
+const DEPLOY_WAIT_POLL_MS = 1_500;
+const AUTO_FAILURE_LOG_MAX_CHARS = 12_000;
+const IN_PROGRESS_DEPLOY_STATES = new Set(['queued', 'building', 'deploying']);
 const SERVER_INFO = {
   name: 'ghostbuild',
   title: 'GhostBuild',
@@ -48,11 +68,13 @@ const SERVER_INFO = {
 
 const SERVER_INSTRUCTIONS = [
   'GhostBuild (https://ghostbuild.dev) stores code projects and ships web apps live automatically on https://<app>.ghostbuild.dev.',
-  'Use plain everyday language with the user: say project (not repo), remix (not fork), and ship/put live (not deploy).',
-  'Static HTML sites (index.html at root), JS/TS web apps (package.json with a build script), and projects with ghostbuild.json ship live automatically when you create_project with files or push_files to main.',
-  'Pushing to any branch other than main creates an isolated preview URL without touching the live site.',
+  'Use plain everyday language with the user: say project (not repo), remix (not fork), ship/put live (not deploy), and comments (not issues).',
+  'Commit changes straight to main by default — pushing or editing main ships live immediately, and manage_project(action="restore_version") rolls back main cleanly if anything breaks. Only use a separate branch when the user explicitly asks for a preview.',
+  'For existing files, prefer search_files + read_file (with startLine/endLine for large files) + edit_files (surgical search-and-replace) over rewriting entire files with push_files.',
+  'After create_project (with files), edit_files, or push_files, call get_deploy_status(project, commit, waitSeconds=20) to wait for the live URL or inspect any build error.',
+  'Use inspect_project for read-only lookups (commits, commit_diff, branches, secrets, domains, health, threads, shares).',
   'Never commit .env files, private keys, or API secrets into project files; use manage_project(action="set_secret") instead.',
-  'Always ask the user for confirmation before making a project public or deleting a project.',
+  'Always ask the user for confirmation before making a project public, restoring an older version, or deleting a project.',
 ].join('\n');
 
 const NO_STORE = { 'cache-control': 'no-store' } as const;
@@ -146,7 +168,8 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: 'list_files',
-    description: 'List all file paths stored in a GhostBuild project at a branch or commit (defaults to main).',
+    description:
+      'List file paths stored in a GhostBuild project at a branch or commit (defaults to main). Pass prefix to filter to a directory.',
     annotations: { title: 'List project files', readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -159,13 +182,18 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
           type: 'string',
           description: 'Optional branch name or commit SHA (defaults to main).',
         },
+        prefix: {
+          type: 'string',
+          description: 'Optional directory or path prefix filter (for example "src/" or "app/components").',
+        },
       },
       required: ['project'],
     },
   },
   {
     name: 'read_file',
-    description: 'Read a text file from a GhostBuild project at a branch or commit (defaults to main).',
+    description:
+      'Read a text file from a GhostBuild project at a branch or commit (defaults to main). Pass startLine and endLine (1-based, inclusive) to inspect a slice of a large file.',
     annotations: { title: 'Read project file', readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -182,8 +210,101 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
           type: 'string',
           description: 'Optional branch name or commit SHA (defaults to main).',
         },
+        startLine: {
+          type: 'integer',
+          description: 'Optional 1-based first line to return.',
+        },
+        endLine: {
+          type: 'integer',
+          description: 'Optional 1-based last line to return (inclusive).',
+        },
       },
       required: ['project', 'path'],
+    },
+  },
+  {
+    name: 'search_files',
+    description:
+      'Search text across a GhostBuild project at a branch or commit (defaults to main). Returns matching file paths, 1-based line numbers, and line snippets.',
+    annotations: { title: 'Search project files', readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'string',
+          description: 'Project reference: "owner/slug", unique project name, or project UUID.',
+        },
+        query: {
+          type: 'string',
+          description: 'Text or regular expression to search for.',
+        },
+        ref: {
+          type: 'string',
+          description: 'Optional branch name or commit SHA (defaults to main).',
+        },
+        prefix: {
+          type: 'string',
+          description: 'Optional directory or path prefix to restrict the search (for example "src/").',
+        },
+        regex: {
+          type: 'boolean',
+          description: 'When true, treat query as a regular expression (default false: literal substring match).',
+        },
+        caseSensitive: {
+          type: 'boolean',
+          description: 'When true, match case strictly (default false).',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum matching lines to return (1-200, default 50).',
+        },
+      },
+      required: ['project', 'query'],
+    },
+  },
+  {
+    name: 'edit_files',
+    description:
+      'Apply surgical search-and-replace edits across one or more existing files in a single commit without rewriting whole files. Commits straight to main by default and ships live automatically.',
+    annotations: { title: 'Edit files & ship', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'string',
+          description: 'Project reference: "owner/slug", unique project name, or project UUID.',
+        },
+        edits: {
+          type: 'array',
+          description:
+            'Ordered list of search-and-replace edits (1-50). Multiple edits to the same path apply sequentially.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative file path inside the project.' },
+              oldText: {
+                type: 'string',
+                description: 'Exact existing text to replace (must match uniquely unless replaceAll=true).',
+              },
+              newText: { type: 'string', description: 'Replacement text (use "" to delete oldText).' },
+              replaceAll: {
+                type: 'boolean',
+                description: 'When true, replace every occurrence of oldText in the file (default false).',
+              },
+            },
+            required: ['path', 'oldText', 'newText'],
+          },
+        },
+        branch: {
+          type: 'string',
+          description: 'Target branch (defaults to "main" which ships live immediately).',
+        },
+        message: {
+          type: 'string',
+          description: 'Short commit summary describing what changed.',
+        },
+      },
+      required: ['project', 'edits'],
     },
   },
   {
@@ -235,7 +356,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'get_deploy_status',
     description:
-      'Check recent builds and live/preview URLs for a GhostBuild project. Pass includeLog=true to include the build log (especially helpful when a build failed).',
+      'Check recent builds and live/preview URLs for a GhostBuild project. Pass waitSeconds (up to 25) right after pushing to wait for the build to finish. Failed deploys automatically include the build log tail; pass includeLog=true for the full build log.',
     annotations: { title: 'Check deploy status', readOnlyHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -246,11 +367,19 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         includeLog: {
           type: 'boolean',
-          description: 'When true, includes the build log of the newest (or specified) deployment.',
+          description: 'When true, includes the full build log of the newest (or specified) deployment.',
         },
         deploymentId: {
           type: 'string',
-          description: 'Optional specific deployment UUID whose log to inspect.',
+          description: 'Optional specific deployment UUID whose status and log to inspect.',
+        },
+        commit: {
+          type: 'string',
+          description: 'Optional commit SHA prefix (7-40 hex chars) returned by push_files to wait on.',
+        },
+        waitSeconds: {
+          type: 'integer',
+          description: `Optional seconds to wait (0-${MAX_DEPLOY_WAIT_SECONDS}) for an in-progress build to finish before returning.`,
         },
       },
       required: ['project'],
@@ -284,16 +413,71 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
+    name: 'inspect_project',
+    description:
+      'Read-only inspection of a GhostBuild project: recent commits, commit diff, branches, custom domains, runtime secret names (never values), app safety & health, comment threads, or collaborator shares.',
+    annotations: { title: 'Inspect project', readOnlyHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'string',
+          description: 'Project reference: "owner/slug", unique project name, or project UUID.',
+        },
+        what: {
+          type: 'string',
+          enum: ['commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares'],
+          description: 'What read-only metadata to inspect.',
+        },
+        ref: {
+          type: 'string',
+          description: 'Optional branch or commit SHA for what="commits" (defaults to main).',
+        },
+        commit: {
+          type: 'string',
+          description: 'Commit SHA (7-40 hex chars) required for what="commit_diff".',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Optional max items for what="commits" (1-100, default 20) or what="threads" (1-50).',
+        },
+        threadNumber: {
+          type: 'integer',
+          description: 'Optional comment thread number for what="threads" to read that thread and all its replies.',
+        },
+      },
+      required: ['project', 'what'],
+    },
+  },
+  {
     name: 'manage_project',
     description:
-      'Manage project lifecycle and runtime settings: remix a project, change visibility (ask user before public), manage isolated runtime secrets (list/set/delete), or permanently delete a project (ALWAYS ask user first).',
+      'Manage project lifecycle, settings, comments, and sharing: remix, rename, change visibility (ask user before public), manage runtime secrets or custom domains, restore main to a prior commit (ask user first), rerun a failed deploy, delete a non-main branch, manage comment threads or collaborator shares, or permanently delete a project (ALWAYS ask user first).',
     annotations: { title: 'Manage project', readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['remix', 'set_visibility', 'list_secrets', 'set_secret', 'delete_secret', 'delete_project'],
+          enum: [
+            'remix',
+            'rename',
+            'set_visibility',
+            'set_secret',
+            'delete_secret',
+            'add_domain',
+            'delete_domain',
+            'restore_version',
+            'rerun_deploy',
+            'delete_branch',
+            'create_thread',
+            'reply_thread',
+            'close_thread',
+            'reopen_thread',
+            'add_share',
+            'remove_share',
+            'delete_project',
+          ],
           description: 'Operation to perform.',
         },
         project: {
@@ -307,7 +491,7 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         name: {
           type: 'string',
-          description: 'Optional new project name when action="remix".',
+          description: 'New project name for action="rename", or optional name for action="remix".',
         },
         secretName: {
           type: 'string',
@@ -317,6 +501,44 @@ const MCP_TOOLS: readonly McpToolDefinition[] = [
           type: 'string',
           description:
             'Secret value for action="set_secret" (stored directly in isolated runtime secrets, never in D1).',
+        },
+        hostname: {
+          type: 'string',
+          description: 'Custom domain hostname (e.g. app.example.com) for action="add_domain" or "delete_domain".',
+        },
+        commit: {
+          type: 'string',
+          description: 'Commit SHA (7-40 hex chars) to restore main to for action="restore_version".',
+        },
+        deploymentId: {
+          type: 'string',
+          description: 'Optional failed deployment UUID for action="rerun_deploy" (defaults to latest failed run).',
+        },
+        branch: {
+          type: 'string',
+          description: 'Non-main branch name for action="delete_branch".',
+        },
+        threadNumber: {
+          type: 'integer',
+          description: 'Comment thread number for reply_thread, close_thread, or reopen_thread.',
+        },
+        body: {
+          type: 'string',
+          description: 'Comment text for action="create_thread" or "reply_thread".',
+        },
+        closeReason: {
+          type: 'string',
+          enum: ['done', 'not_planned', 'duplicate'],
+          description: 'Optional close reason for action="close_thread" (defaults to "done").',
+        },
+        shareTarget: {
+          type: 'string',
+          description: 'Username or email for action="add_share" or "remove_share".',
+        },
+        shareRole: {
+          type: 'string',
+          enum: ['edit', 'view'],
+          description: 'Access role for action="add_share" (defaults to "edit").',
         },
       },
       required: ['action', 'project'],
@@ -377,12 +599,41 @@ const createProjectArgsSchema = z.looseObject({
 const listFilesArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
   ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
+  prefix: z.optional(z.string().check(z.trim(), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
 });
 
 const readFileArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
   path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
   ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
+  startLine: z.optional(z.number()),
+  endLine: z.optional(z.number()),
+});
+
+const searchFilesArgsSchema = z.looseObject({
+  project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
+  query: z.string().check(z.minLength(1), z.maxLength(200)),
+  ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
+  prefix: z.optional(z.string().check(z.trim(), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH))),
+  regex: z.optional(z.boolean()),
+  caseSensitive: z.optional(z.boolean()),
+  limit: z.optional(z.number()),
+});
+
+const editFilesArgsSchema = z.looseObject({
+  project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
+  edits: z
+    .array(
+      z.strictObject({
+        path: z.string().check(z.trim(), z.minLength(1), z.maxLength(ACCOUNT_RUNTIME_MAX_PATH_LENGTH)),
+        oldText: z.string().check(z.minLength(1)),
+        newText: z.string(),
+        replaceAll: z.optional(z.boolean()),
+      }),
+    )
+    .check(z.minLength(1), z.maxLength(50)),
+  branch: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(255))),
+  message: z.optional(z.string().check(z.trim(), z.minLength(1))),
 });
 
 const pushFilesArgsSchema = z.looseObject({
@@ -407,6 +658,8 @@ const deployStatusArgsSchema = z.looseObject({
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
   includeLog: z.optional(z.boolean()),
   deploymentId: z.optional(z.uuid()),
+  commit: z.optional(z.string().check(z.trim(), z.regex(/^[0-9a-fA-F]{7,40}$/))),
+  waitSeconds: z.optional(z.number()),
 });
 
 const runtimeLogsArgsSchema = z.looseObject({
@@ -416,13 +669,50 @@ const runtimeLogsArgsSchema = z.looseObject({
   limit: z.optional(z.number()),
 });
 
+const inspectProjectArgsSchema = z.looseObject({
+  project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
+  what: z.enum(['commits', 'commit_diff', 'branches', 'domains', 'secrets', 'health', 'threads', 'shares']),
+  ref: z.optional(z.string().check(z.trim(), z.maxLength(255))),
+  commit: z.optional(z.string().check(z.trim(), z.regex(/^[0-9a-fA-F]{7,40}$/))),
+  limit: z.optional(z.number()),
+  threadNumber: z.optional(z.number()),
+});
+
 const manageProjectArgsSchema = z.looseObject({
-  action: z.enum(['remix', 'set_visibility', 'list_secrets', 'set_secret', 'delete_secret', 'delete_project']),
+  action: z.enum([
+    'remix',
+    'rename',
+    'set_visibility',
+    'list_secrets',
+    'set_secret',
+    'delete_secret',
+    'add_domain',
+    'delete_domain',
+    'restore_version',
+    'rerun_deploy',
+    'delete_branch',
+    'create_thread',
+    'reply_thread',
+    'close_thread',
+    'reopen_thread',
+    'add_share',
+    'remove_share',
+    'delete_project',
+  ]),
   project: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)),
   visibility: z.optional(z.enum(['private', 'public'])),
   name: z.optional(z.string().check(z.trim(), z.maxLength(80))),
   secretName: z.optional(z.string().check(z.trim(), z.maxLength(128))),
   secretValue: z.optional(z.string()),
+  hostname: z.optional(z.string().check(z.trim(), z.maxLength(253))),
+  commit: z.optional(z.string().check(z.trim(), z.regex(/^[0-9a-fA-F]{7,40}$/))),
+  deploymentId: z.optional(z.uuid()),
+  branch: z.optional(z.string().check(z.trim(), z.maxLength(255))),
+  threadNumber: z.optional(z.number()),
+  body: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(4_000))),
+  closeReason: z.optional(z.enum(['done', 'not_planned', 'duplicate'])),
+  shareTarget: z.optional(z.string().check(z.trim(), z.maxLength(320))),
+  shareRole: z.optional(z.enum(['edit', 'view'])),
 });
 
 const runtimeErrorSchema = z.looseObject({ error: z.optional(z.string()) });
@@ -689,7 +979,7 @@ async function handleCreateProject(
     shippingStarted: files.length > 0,
     nextStep:
       files.length > 0
-        ? 'Call get_deploy_status in a few seconds to get the live https://<app>.ghostbuild.dev URL.'
+        ? `Call get_deploy_status(project="${fresh?.fullName ?? created.fullName ?? created.id}", waitSeconds=20) to get the live https://<app>.ghostbuild.dev URL.`
         : 'Call push_files to commit files and ship this project live.',
   });
 }
@@ -724,16 +1014,25 @@ async function handleListFiles(
   }
   const treeSchema = z.looseObject({
     ref: z.optional(z.string()),
+    commit: z.optional(z.nullable(z.looseObject({ hash: z.string() }))),
     files: z.array(z.looseObject({ path: z.string(), size: z.optional(z.number()) })),
   });
   const parsed = treeSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
     return toolError('Could not read file list.');
   }
+  const normalizedPrefix = args.prefix?.replace(/^\/+/, '').replace(/\/+$/, '') ?? '';
+  const allPaths = parsed.data.files.map((file) => file.path);
+  const files = normalizedPrefix
+    ? allPaths.filter((path) => path === normalizedPrefix || path.startsWith(`${normalizedPrefix}/`))
+    : allPaths;
   return toolOk({
     project: project.fullName ?? project.id,
     ref: parsed.data.ref ?? args.ref ?? project.defaultBranch,
-    files: parsed.data.files.map((file) => file.path),
+    commit: parsed.data.commit?.hash.slice(0, 7) ?? null,
+    count: files.length,
+    prefix: normalizedPrefix || undefined,
+    files,
   });
 }
 
@@ -741,6 +1040,15 @@ async function handleReadFile(
   args: z.infer<typeof readFileArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
+  if (args.startLine !== undefined && (!Number.isInteger(args.startLine) || args.startLine < 1)) {
+    return toolError('startLine must be a positive integer (1-based).');
+  }
+  if (args.endLine !== undefined && (!Number.isInteger(args.endLine) || args.endLine < 1)) {
+    return toolError('endLine must be a positive integer (1-based).');
+  }
+  if (args.startLine !== undefined && args.endLine !== undefined && args.endLine < args.startLine) {
+    return toolError('endLine must be greater than or equal to startLine.');
+  }
   const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
@@ -770,7 +1078,7 @@ async function handleReadFile(
     path: z.optional(z.string()),
     binary: z.optional(z.boolean()),
     truncated: z.optional(z.boolean()),
-    text: z.optional(z.nullable(z.string())),
+    content: z.optional(z.nullable(z.string())),
     size: z.optional(z.number()),
   });
   const parsed = blobSchema.safeParse(await response.json().catch(() => null));
@@ -780,17 +1088,277 @@ async function handleReadFile(
   if (parsed.data.binary) {
     return toolOk({
       project: project.fullName ?? project.id,
+      ref: args.ref ?? project.defaultBranch,
       path: args.path,
       binary: true,
       size: parsed.data.size ?? null,
       note: 'Binary file cannot be displayed as UTF-8 text.',
     });
   }
+  const fullContent = parsed.data.content ?? '';
+  const lines = fullContent.length === 0 ? [] : fullContent.split('\n');
+  const totalLines = lines.length;
+  const sliced = args.startLine !== undefined || args.endLine !== undefined;
+  const start = args.startLine ?? 1;
+  const end = args.endLine !== undefined ? Math.min(args.endLine, totalLines) : totalLines;
+  const content = sliced ? (start > totalLines ? '' : lines.slice(start - 1, end).join('\n')) : fullContent;
   return toolOk({
     project: project.fullName ?? project.id,
+    ref: args.ref ?? project.defaultBranch,
     path: parsed.data.path ?? args.path,
+    size: parsed.data.size ?? fullContent.length,
+    totalLines,
+    startLine: sliced ? start : undefined,
+    endLine: sliced ? Math.max(start - 1, end) : undefined,
     truncated: parsed.data.truncated ?? false,
-    content: parsed.data.text ?? '',
+    content,
+  });
+}
+
+async function handleSearchFiles(
+  args: z.infer<typeof searchFilesArgsSchema>,
+  context: { request: Request; env: Env; userId: string },
+): Promise<ToolResult> {
+  if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 200)) {
+    return toolError('limit must be an integer between 1 and 200.');
+  }
+  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  if ('error' in resolved) {
+    return toolError(resolved.error);
+  }
+  const { project } = resolved;
+  const runtime = await readerRuntime(context.request, context.env, context.userId, {
+    id: project.id,
+    connectionId: project.connectionId,
+    readsAsPublic: project.role === 'public',
+  });
+  if ('refusal' in runtime) {
+    return toolError(runtime.refusal);
+  }
+  const origin = publicOrigin(context.request);
+  const target = new URL('/v1/projects/search', runtime.endpoint);
+  target.searchParams.set('project', project.id);
+  target.searchParams.set('q', args.query);
+  if (args.ref) {
+    target.searchParams.set('ref', args.ref);
+  }
+  if (args.prefix) {
+    target.searchParams.set('prefix', args.prefix);
+  }
+  if (args.regex) {
+    target.searchParams.set('regex', '1');
+  }
+  if (args.caseSensitive) {
+    target.searchParams.set('caseSensitive', '1');
+  }
+  if (args.limit !== undefined) {
+    target.searchParams.set('limit', String(args.limit));
+  }
+  const response = await fetch(target, {
+    headers: { authorization: `Bearer ${runtime.token}`, origin },
+  });
+  if (response.status === 404) {
+    // Graceful fallback during runtime rollout: search file paths via /v1/projects/tree.
+    const treeUrl = new URL('/v1/projects/tree', runtime.endpoint);
+    treeUrl.searchParams.set('project', project.id);
+    if (args.ref) {
+      treeUrl.searchParams.set('ref', args.ref);
+    }
+    const treeRes = await fetch(treeUrl, {
+      headers: { authorization: `Bearer ${runtime.token}`, origin },
+    });
+    if (!treeRes.ok) {
+      return toolError(await readErrorMessage(treeRes, 'Could not search files for this project.'));
+    }
+    const treeParsed = z
+      .looseObject({ files: z.array(z.looseObject({ path: z.string() })) })
+      .safeParse(await treeRes.json().catch(() => null));
+    if (!treeParsed.success) {
+      return toolError('Could not search files for this project.');
+    }
+    const needle = args.caseSensitive ? args.query : args.query.toLowerCase();
+    const matchedPaths = treeParsed.data.files
+      .map((file) => file.path)
+      .filter((path) => (args.caseSensitive ? path.includes(needle) : path.toLowerCase().includes(needle)))
+      .slice(0, args.limit ?? 50);
+    return toolOk({
+      project: project.fullName ?? project.id,
+      ref: args.ref ?? project.defaultBranch,
+      query: args.query,
+      note: 'Full-text search is warming up on this runtime; showing matching file paths instead.',
+      matchedPaths,
+    });
+  }
+  if (!response.ok) {
+    return toolError(await readErrorMessage(response, 'Could not search files for this project.'));
+  }
+  const searchSchema = z.looseObject({
+    commit: z.nullable(z.string()),
+    ref: z.string(),
+    query: z.string(),
+    truncated: z.boolean(),
+    scannedFiles: z.number(),
+    skippedFiles: z.number(),
+    matches: z.array(z.object({ path: z.string(), line: z.number(), text: z.string() })),
+  });
+  const parsed = searchSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) {
+    return toolError('Could not parse search results.');
+  }
+  return toolOk({
+    project: project.fullName ?? project.id,
+    ref: parsed.data.ref,
+    commit: parsed.data.commit?.slice(0, 7) ?? null,
+    query: parsed.data.query,
+    count: parsed.data.matches.length,
+    truncated: parsed.data.truncated,
+    scannedFiles: parsed.data.scannedFiles,
+    skippedFiles: parsed.data.skippedFiles,
+    matches: parsed.data.matches,
+  });
+}
+
+function applyTextEdit(
+  content: string,
+  edit: { path: string; oldText: string; newText: string; replaceAll?: boolean },
+): { content: string; replacements: number } | { error: string } {
+  const parts = content.split(edit.oldText);
+  const occurrences = parts.length - 1;
+  if (occurrences === 0) {
+    return {
+      error: `Could not find oldText in "${edit.path}". Call read_file to inspect the exact lines before editing.`,
+    };
+  }
+  if (occurrences > 1 && !edit.replaceAll) {
+    return {
+      error: `Found ${occurrences} matches for oldText in "${edit.path}". Include more surrounding lines in oldText or set replaceAll=true.`,
+    };
+  }
+  if (edit.replaceAll) {
+    return { content: parts.join(edit.newText), replacements: occurrences };
+  }
+  const idx = content.indexOf(edit.oldText);
+  return {
+    content: `${content.slice(0, idx)}${edit.newText}${content.slice(idx + edit.oldText.length)}`,
+    replacements: 1,
+  };
+}
+
+async function handleEditFiles(
+  args: z.infer<typeof editFilesArgsSchema>,
+  context: { request: Request; env: Env; userId: string },
+): Promise<ToolResult> {
+  for (const edit of args.edits) {
+    if (isSecretFilePath(edit.path)) {
+      return toolError(secretFileRefusal(edit.path));
+    }
+  }
+  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  if ('error' in resolved) {
+    return toolError(resolved.error);
+  }
+  const { project } = resolved;
+  if (project.role !== 'edit') {
+    return toolError('You only have read access to this project. Remix it first with manage_project(action="remix").');
+  }
+  const runtime = await accountRuntimeFor(context.request, context.env, context.userId, project.connectionId);
+  if ('refusal' in runtime) {
+    return toolError(runtime.refusal);
+  }
+  const origin = publicOrigin(context.request);
+  const branch = args.branch ?? 'main';
+  const uniquePaths = [...new Set(args.edits.map((edit) => edit.path))];
+  const blobSchema = z.looseObject({
+    binary: z.optional(z.boolean()),
+    truncated: z.optional(z.boolean()),
+    content: z.optional(z.nullable(z.string())),
+  });
+
+  const fileContents = new Map<string, string>();
+  const replacementCounts = new Map<string, number>();
+
+  for (const path of uniquePaths) {
+    const fetchBlobAt = async (ref: string) => {
+      const url = new URL('/v1/projects/blob', runtime.endpoint);
+      url.searchParams.set('project', project.id);
+      url.searchParams.set('path', path);
+      url.searchParams.set('ref', ref);
+      return fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+    };
+    let blobRes = await fetchBlobAt(branch);
+    if (blobRes.status === 404 && branch !== 'main') {
+      blobRes = await fetchBlobAt('main');
+    }
+    if (!blobRes.ok) {
+      return toolError(await readErrorMessage(blobRes, `Could not read "${path}" before editing.`));
+    }
+    const parsedBlob = blobSchema.safeParse(await blobRes.json().catch(() => null));
+    if (!parsedBlob.success) {
+      return toolError(`Could not parse "${path}" before editing.`);
+    }
+    if (parsedBlob.data.binary) {
+      return toolError(`"${path}" is a binary file and cannot be patched with edit_files.`);
+    }
+    if (parsedBlob.data.truncated) {
+      return toolError(`"${path}" exceeds the 512 KB patch limit. Use git or push_files instead.`);
+    }
+    fileContents.set(path, parsedBlob.data.content ?? '');
+    replacementCounts.set(path, 0);
+  }
+
+  for (const edit of args.edits) {
+    const current = fileContents.get(edit.path) ?? '';
+    const applied = applyTextEdit(current, edit);
+    if ('error' in applied) {
+      return toolError(applied.error);
+    }
+    fileContents.set(edit.path, applied.content);
+    replacementCounts.set(edit.path, (replacementCounts.get(edit.path) ?? 0) + applied.replacements);
+  }
+
+  const files = uniquePaths.map((path) => ({ path, content: fileContents.get(path) ?? '' }));
+  const response = await fetch(new URL('/v1/projects/commit', runtime.endpoint), {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${runtime.token}`,
+      origin,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      orgProjectId: project.id,
+      branch,
+      message: args.message ?? `Edit ${uniquePaths.slice(0, 3).join(', ')} via GhostBuild MCP`,
+      files,
+      deletePaths: [],
+    }),
+  });
+  if (!response.ok) {
+    return toolError(await readErrorMessage(response, 'Could not commit edited files.'));
+  }
+  const commitSchema = z.object({
+    commit: z.string(),
+    branch: z.string(),
+    unchanged: z.boolean(),
+    deployable: z.boolean(),
+  });
+  const parsed = commitSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) {
+    return toolError('Edit commit completed but response could not be parsed.');
+  }
+  const shortCommit = parsed.data.commit.slice(0, 7);
+  return toolOk({
+    project: project.fullName ?? project.id,
+    branch: parsed.data.branch,
+    commit: shortCommit,
+    editedFiles: uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 })),
+    unchanged: parsed.data.unchanged,
+    shippingStarted: parsed.data.deployable,
+    projectUrl: projectPageUrl(origin, project),
+    nextStep: parsed.data.deployable
+      ? `Build & deploy started. Call get_deploy_status(project="${project.fullName ?? project.id}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
+      : parsed.data.unchanged
+        ? 'No file contents changed compared to the current commit.'
+        : 'Saved as code.',
   });
 }
 
@@ -839,15 +1407,16 @@ async function handlePushFiles(
   if (!parsed.success) {
     return toolError('Commit completed but response could not be parsed.');
   }
+  const shortCommit = parsed.data.commit.slice(0, 7);
   return toolOk({
     project: project.fullName ?? project.id,
     branch: parsed.data.branch,
-    commit: parsed.data.commit.slice(0, 7),
+    commit: shortCommit,
     unchanged: parsed.data.unchanged,
     shippingStarted: parsed.data.deployable,
     projectUrl: projectPageUrl(origin, project),
     nextStep: parsed.data.deployable
-      ? 'Build & deploy started. Call get_deploy_status in a few seconds for the live/preview URL.'
+      ? `Build & deploy started. Call get_deploy_status(project="${project.fullName ?? project.id}", commit="${shortCommit}", waitSeconds=20) to wait for the live URL.`
       : parsed.data.unchanged
         ? 'No files changed compared to the current commit.'
         : 'Saved as code (add index.html, a web app build script, or ghostbuild.json to ship live).',
@@ -858,25 +1427,62 @@ async function handleGetDeployStatus(
   args: z.infer<typeof deployStatusArgsSchema>,
   context: { request: Request; env: Env; userId: string },
 ): Promise<ToolResult> {
+  if (
+    args.waitSeconds !== undefined &&
+    (!Number.isInteger(args.waitSeconds) || args.waitSeconds < 0 || args.waitSeconds > MAX_DEPLOY_WAIT_SECONDS)
+  ) {
+    return toolError(`waitSeconds must be an integer between 0 and ${MAX_DEPLOY_WAIT_SECONDS}.`);
+  }
   const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
   if ('error' in resolved) {
     return toolError(resolved.error);
   }
   const { project } = resolved;
   const origin = publicOrigin(context.request);
-  const runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
-  let buildLog: string | null = null;
-  let logTarget = runs[0] ?? null;
-  if (args.deploymentId) {
-    const requested =
-      runs.find((run) => run.id === args.deploymentId) ??
-      (await findProjectDeployment(context.env.DB, project.id, args.deploymentId));
-    if (!requested) {
-      return toolError(`Deployment "${args.deploymentId}" was not found for this project.`);
+  const commitPrefix = args.commit?.toLowerCase();
+  const deadline = args.waitSeconds ? Date.now() + args.waitSeconds * 1_000 : 0;
+
+  let runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
+  const pickTarget = async (list: typeof runs) => {
+    if (args.deploymentId) {
+      return (
+        list.find((run) => run.id === args.deploymentId) ??
+        (await findProjectDeployment(context.env.DB, project.id, args.deploymentId))
+      );
     }
-    logTarget = requested;
+    if (commitPrefix) {
+      return list.find((run) => run.commit.toLowerCase().startsWith(commitPrefix)) ?? null;
+    }
+    return list[0] ?? null;
+  };
+
+  let logTarget = await pickTarget(runs);
+  while (deadline > Date.now() && !context.request.signal.aborted) {
+    const waitingForCommit = Boolean(commitPrefix && !logTarget);
+    const waitingForCompletion = Boolean(logTarget && IN_PROGRESS_DEPLOY_STATES.has(logTarget.state));
+    if (!waitingForCommit && !waitingForCompletion) {
+      break;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      break;
+    }
+    await abortableSleep(Math.min(DEPLOY_WAIT_POLL_MS, remaining), context.request.signal);
+    runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
+    logTarget = await pickTarget(runs);
   }
-  if (args.includeLog && logTarget && project.role !== 'public') {
+
+  if (args.deploymentId && !logTarget) {
+    return toolError(`Deployment "${args.deploymentId}" was not found for this project.`);
+  }
+
+  let buildLog: string | null = null;
+  let buildLogTruncated = false;
+  const shouldFetchLog =
+    Boolean(logTarget) &&
+    project.role !== 'public' &&
+    (args.includeLog === true || (args.includeLog !== false && logTarget?.state === 'failed'));
+  if (shouldFetchLog && logTarget) {
     const runtime = await accountRuntimeFor(context.request, context.env, context.userId, project.connectionId);
     if (!('refusal' in runtime)) {
       const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
@@ -885,10 +1491,17 @@ async function handleGetDeployStatus(
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (logRes.ok) {
-        buildLog = await logRes.text();
+        const rawLog = await logRes.text();
+        if (args.includeLog !== true && rawLog.length > AUTO_FAILURE_LOG_MAX_CHARS) {
+          buildLog = rawLog.slice(-AUTO_FAILURE_LOG_MAX_CHARS);
+          buildLogTruncated = true;
+        } else {
+          buildLog = rawLog;
+        }
       }
     }
   }
+  const freshProject = deadline > 0 ? await findAccessibleProject(context.env.DB, project.id, context.userId) : project;
   const deployments = runs.map((run) => ({
     id: run.id,
     kind: run.kind,
@@ -896,17 +1509,24 @@ async function handleGetDeployStatus(
     commit: run.commit.slice(0, 7),
     state: run.state,
     step: run.step,
+    failureStage: run.failureStage,
     url: run.url,
     reason: run.reason,
+    createdAt: new Date(run.createdAt).toISOString(),
     updatedAt: new Date(run.updatedAt).toISOString(),
   }));
-  const base = {
+  const stillRunning = Boolean(
+    (commitPrefix && !logTarget) || (logTarget && IN_PROGRESS_DEPLOY_STATES.has(logTarget.state)),
+  );
+  return toolOk({
     project: project.fullName ?? project.id,
     projectUrl: projectPageUrl(origin, project),
-    liveUrl: project.siteUrl,
+    liveUrl: freshProject?.siteUrl ?? project.siteUrl,
+    stillRunning: stillRunning ? true : undefined,
     deployments,
-  };
-  return buildLog !== null ? toolOk({ ...base, buildLog }) : toolOk(base);
+    buildLog: buildLog ?? undefined,
+    buildLogTruncated: buildLog !== null && buildLogTruncated ? true : undefined,
+  });
 }
 
 async function handleGetRuntimeLogs(
@@ -942,6 +1562,217 @@ async function handleGetRuntimeLogs(
     return toolError(await readErrorMessage(res, 'Could not fetch runtime logs.'));
   }
   return toolOkText(await res.text());
+}
+
+const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+
+async function resolveCommitHash(
+  runtime: { endpoint: string; token: string },
+  origin: string,
+  projectId: string,
+  rawCommit: string,
+  ref = 'main',
+): Promise<{ commit: string } | { error: string }> {
+  const normalized = rawCommit.trim().toLowerCase();
+  if (FULL_COMMIT_PATTERN.test(normalized)) {
+    return { commit: normalized };
+  }
+  const url = new URL('/v1/projects/commits', runtime.endpoint);
+  url.searchParams.set('project', projectId);
+  url.searchParams.set('ref', ref);
+  url.searchParams.set('limit', '100');
+  const res = await fetch(url, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+  if (!res.ok) {
+    return { error: await readErrorMessage(res, `Could not look up commit "${rawCommit}".`) };
+  }
+  const parsed = z
+    .object({ commits: z.array(z.looseObject({ hash: z.string() })) })
+    .safeParse(await res.json().catch(() => null));
+  if (!parsed.success) {
+    return { error: `Could not resolve commit "${rawCommit}".` };
+  }
+  const matches = parsed.data.commits.filter((item) => item.hash.toLowerCase().startsWith(normalized));
+  if (matches.length === 1) {
+    return { commit: matches[0]!.hash };
+  }
+  if (matches.length > 1) {
+    return { error: `Commit prefix "${rawCommit}" is ambiguous. Provide more characters of the commit hash.` };
+  }
+  return { error: `Commit "${rawCommit}" was not found in recent history. Pass the full 40-character commit hash.` };
+}
+
+async function handleInspectProject(
+  args: z.infer<typeof inspectProjectArgsSchema>,
+  context: { request: Request; env: Env; userId: string },
+): Promise<ToolResult> {
+  const resolved = await resolveProjectRef(context.env.DB, context.userId, args.project);
+  if ('error' in resolved) {
+    return toolError(resolved.error);
+  }
+  const { project } = resolved;
+  const origin = publicOrigin(context.request);
+  const auth = bearerHeaderOf(context.request);
+
+  switch (args.what) {
+    case 'commits': {
+      const limit = args.limit ?? 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return toolError('limit must be an integer between 1 and 100.');
+      }
+      const runtime = await readerRuntime(context.request, context.env, context.userId, {
+        id: project.id,
+        connectionId: project.connectionId,
+        readsAsPublic: project.role === 'public',
+      });
+      if ('refusal' in runtime) {
+        return toolError(runtime.refusal);
+      }
+      const target = new URL('/v1/projects/commits', runtime.endpoint);
+      target.searchParams.set('project', project.id);
+      if (args.ref) {
+        target.searchParams.set('ref', args.ref);
+      }
+      target.searchParams.set('limit', String(limit));
+      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not load project history.'));
+      }
+      const parsed = z
+        .object({
+          commits: z.array(
+            z.object({
+              hash: z.string(),
+              message: z.string(),
+              author: z.object({ name: z.string(), email: z.string() }),
+              committedAt: z.number(),
+            }),
+          ),
+        })
+        .safeParse(await res.json().catch(() => null));
+      if (!parsed.success) {
+        return toolError('Could not parse project history.');
+      }
+      return toolOk({
+        project: project.fullName ?? project.id,
+        ref: args.ref ?? project.defaultBranch,
+        commits: parsed.data.commits.map((item) => ({
+          commit: item.hash.slice(0, 7),
+          hash: item.hash,
+          message: item.message,
+          author: item.author.name,
+          committedAt: new Date(item.committedAt * 1_000).toISOString(),
+        })),
+      });
+    }
+    case 'commit_diff': {
+      if (!args.commit) {
+        return toolError('Provide commit (7-40 hex chars) for what="commit_diff".');
+      }
+      const runtime = await readerRuntime(context.request, context.env, context.userId, {
+        id: project.id,
+        connectionId: project.connectionId,
+        readsAsPublic: project.role === 'public',
+      });
+      if ('refusal' in runtime) {
+        return toolError(runtime.refusal);
+      }
+      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit, args.ref ?? 'main');
+      if ('error' in resolvedCommit) {
+        return toolError(resolvedCommit.error);
+      }
+      const target = new URL('/v1/projects/commit-diff', runtime.endpoint);
+      target.searchParams.set('project', project.id);
+      target.searchParams.set('commit', resolvedCommit.commit);
+      const res = await fetch(target, { headers: { authorization: `Bearer ${runtime.token}`, origin } });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not read commit diff.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'branches': {
+      const res = await commandLineBranchesAction({
+        request: new Request(`${origin}/api/command-line/branches?project=${encodeURIComponent(project.id)}`, {
+          headers: { authorization: auth },
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not list branches.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'domains': {
+      const res = await commandLineDomainsListAction({
+        request: new Request(`${origin}/api/command-line/domains?project=${encodeURIComponent(project.id)}`, {
+          headers: { authorization: auth },
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not list custom domains.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'secrets': {
+      const res = await commandLineSecretsListAction({
+        request: new Request(`${origin}/api/command-line/secrets?project=${encodeURIComponent(project.id)}`, {
+          headers: { authorization: auth },
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not list runtime secrets.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'health': {
+      const res = await readProjectHealth({
+        request: context.request,
+        env: context.env,
+        userId: context.userId,
+        projectId: project.id,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not load app health.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'threads': {
+      const target = new URL('/api/command-line/threads', origin);
+      target.searchParams.set('project', project.id);
+      if (args.threadNumber !== undefined) {
+        if (!Number.isInteger(args.threadNumber) || args.threadNumber < 1) {
+          return toolError('threadNumber must be a positive integer.');
+        }
+        target.searchParams.set('number', String(args.threadNumber));
+      } else if (args.limit !== undefined) {
+        if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 50) {
+          return toolError('limit must be an integer between 1 and 50.');
+        }
+        target.searchParams.set('limit', String(args.limit));
+      }
+      const res = await commandLineThreadsAction({
+        request: new Request(target.toString(), { headers: { authorization: auth } }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not load comment threads.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'shares': {
+      const res = await commandLineSharesAction({
+        request: new Request(`${origin}/api/command-line/shares?project=${encodeURIComponent(project.id)}`, {
+          headers: { authorization: auth },
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not load project sharing.'));
+      }
+      return toolOkText(await res.text());
+    }
+  }
 }
 
 async function handleManageProject(
@@ -1054,6 +1885,233 @@ async function handleManageProject(
       }
       return toolOk({ project: project.fullName ?? project.id, deletedSecret: args.secretName });
     }
+    case 'rename': {
+      if (!args.name) {
+        return toolError('Provide name for action="rename".');
+      }
+      const res = await commandLineRenameAction({
+        request: new Request(`${origin}/api/command-line/projects/rename`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, name: args.name }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not rename project.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'add_domain': {
+      if (!args.hostname) {
+        return toolError('Provide hostname for action="add_domain".');
+      }
+      const res = await commandLineDomainsAddAction({
+        request: new Request(`${origin}/api/command-line/domains/add`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, hostname: args.hostname }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not add custom domain.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'delete_domain': {
+      if (!args.hostname) {
+        return toolError('Provide hostname for action="delete_domain".');
+      }
+      const res = await commandLineDomainsDeleteAction({
+        request: new Request(`${origin}/api/command-line/domains/delete`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, hostname: args.hostname }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not remove custom domain.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'restore_version': {
+      if (!args.commit) {
+        return toolError('Provide commit (7-40 hex chars) for action="restore_version".');
+      }
+      if (project.role !== 'edit') {
+        return toolError('You only have read access to this project.');
+      }
+      const runtime = await accountRuntimeFor(context.request, context.env, context.userId, project.connectionId);
+      if ('refusal' in runtime) {
+        return toolError(runtime.refusal);
+      }
+      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit);
+      if ('error' in resolvedCommit) {
+        return toolError(resolvedCommit.error);
+      }
+      const res = await fetch(new URL('/v1/projects/restore', runtime.endpoint), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${runtime.token}`,
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ orgProjectId: project.id, commit: resolvedCommit.commit }),
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not restore that version.'));
+      }
+      const restored = z
+        .object({ oldCommit: z.string(), newCommit: z.string(), sourceCommit: z.string() })
+        .safeParse(await res.json().catch(() => null));
+      if (!restored.success) {
+        return toolError('Version was restored but response could not be parsed.');
+      }
+      const shortNew = restored.data.newCommit.slice(0, 7);
+      return toolOk({
+        project: project.fullName ?? project.id,
+        restoredFrom: restored.data.sourceCommit.slice(0, 7),
+        commit: shortNew,
+        previousCommit: restored.data.oldCommit.slice(0, 7),
+        nextStep: `Restore commit pushed to main. Call get_deploy_status(project="${project.fullName ?? project.id}", commit="${shortNew}", waitSeconds=20) to verify it is live.`,
+      });
+    }
+    case 'rerun_deploy': {
+      let deploymentId = args.deploymentId;
+      if (!deploymentId) {
+        const runs = await latestDeployments(context.env.DB, project.id, KEPT_DEPLOYMENTS);
+        deploymentId = runs.find((run) => run.state === 'failed')?.id;
+        if (!deploymentId) {
+          return toolError('No recent failed deployment found to rerun.');
+        }
+      }
+      const res = await commandLineRerunAction({
+        request: new Request(`${origin}/api/command-line/runs/rerun`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, deployment: deploymentId }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not rerun deployment.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'delete_branch': {
+      if (!args.branch) {
+        return toolError('Provide branch to delete.');
+      }
+      const res = await commandLineBranchDeleteAction({
+        request: new Request(`${origin}/api/command-line/branches/delete`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, branch: args.branch }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not delete branch.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'create_thread': {
+      if (!args.body) {
+        return toolError('Provide body for action="create_thread".');
+      }
+      const res = await commandLineThreadCreateAction({
+        request: new Request(`${origin}/api/command-line/threads/create`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, body: args.body }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not create comment thread.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'reply_thread': {
+      if (!args.threadNumber || !Number.isInteger(args.threadNumber) || args.threadNumber < 1 || !args.body) {
+        return toolError('Provide threadNumber and body for action="reply_thread".');
+      }
+      const res = await commandLineThreadReplyAction({
+        request: new Request(`${origin}/api/command-line/threads/reply`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, number: args.threadNumber, body: args.body }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not reply to comment thread.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'close_thread':
+    case 'reopen_thread': {
+      if (!args.threadNumber || !Number.isInteger(args.threadNumber) || args.threadNumber < 1) {
+        return toolError(`Provide threadNumber for action="${args.action}".`);
+      }
+      const res = await commandLineThreadStateAction({
+        request: new Request(`${origin}/api/command-line/threads/state`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            project: project.id,
+            number: args.threadNumber,
+            action: args.action === 'close_thread' ? 'close' : 'reopen',
+            reason: args.action === 'close_thread' ? args.closeReason : undefined,
+          }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not update comment thread.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'add_share': {
+      if (!args.shareTarget) {
+        return toolError('Provide shareTarget (username or email) for action="add_share".');
+      }
+      const res = await commandLineSharesAddAction({
+        request: new Request(`${origin}/api/command-line/shares/add`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            project: project.id,
+            to: args.shareTarget,
+            role: args.shareRole ?? 'edit',
+          }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not share project.'));
+      }
+      return toolOkText(await res.text());
+    }
+    case 'remove_share': {
+      if (!args.shareTarget) {
+        return toolError('Provide shareTarget (username or email) for action="remove_share".');
+      }
+      const res = await commandLineSharesRemoveAction({
+        request: new Request(`${origin}/api/command-line/shares/remove`, {
+          method: 'POST',
+          headers: { authorization: auth, 'content-type': 'application/json' },
+          body: JSON.stringify({ project: project.id, target: args.shareTarget }),
+        }),
+        env: context.env,
+      });
+      if (!res.ok) {
+        return toolError(await readErrorMessage(res, 'Could not remove collaborator access.'));
+      }
+      return toolOkText(await res.text());
+    }
     case 'delete_project': {
       const res = await deleteManagedProject({
         request: context.request,
@@ -1094,6 +2152,14 @@ async function dispatchToolCall(
       const parsed = readFileArgsSchema.safeParse(input);
       return parsed.success ? handleReadFile(parsed.data, context) : toolError('Provide project and path.');
     }
+    case 'search_files': {
+      const parsed = searchFilesArgsSchema.safeParse(input);
+      return parsed.success ? handleSearchFiles(parsed.data, context) : toolError('Provide project and query.');
+    }
+    case 'edit_files': {
+      const parsed = editFilesArgsSchema.safeParse(input);
+      return parsed.success ? handleEditFiles(parsed.data, context) : toolError('Provide project and edits.');
+    }
     case 'push_files': {
       const parsed = pushFilesArgsSchema.safeParse(input);
       return parsed.success
@@ -1107,6 +2173,10 @@ async function dispatchToolCall(
     case 'get_runtime_logs': {
       const parsed = runtimeLogsArgsSchema.safeParse(input);
       return parsed.success ? handleGetRuntimeLogs(parsed.data, context) : toolError('Provide project.');
+    }
+    case 'inspect_project': {
+      const parsed = inspectProjectArgsSchema.safeParse(input);
+      return parsed.success ? handleInspectProject(parsed.data, context) : toolError('Provide project and what.');
     }
     case 'manage_project': {
       const parsed = manageProjectArgsSchema.safeParse(input);
@@ -1128,8 +2198,8 @@ async function handleJsonRpcMessage(
   msg: z.infer<typeof jsonRpcMessageSchema>,
   context: { request: Request; env: Env; userId: string; ctx?: ExecutionContext },
 ): Promise<JsonRpcReply | null> {
-  // JSON-RPC notifications (no `id`) receive no response payload.
-  if (msg.id === undefined) {
+  // JSON-RPC notifications (no `id`, or `id: null` on a `notifications/*` message) receive no response payload.
+  if (msg.id === undefined || (msg.id === null && msg.method.startsWith('notifications/'))) {
     return null;
   }
   const id = msg.id;
@@ -1191,8 +2261,60 @@ function mcpUnauthorized(request: Request): Response {
 }
 
 /**
- * `/mcp`: Stateless Streamable HTTP MCP server (MCP 2025-03-26 / 2025-06-18) with OAuth 2.1 + Bearer auth.
- * Works natively with Antigravity Desktop, Claude Desktop, and Codex Desktop.
+ * `GET /.well-known/mcp/server-card.json` and `GET /.well-known/mcp.json`: self-contained machine-readable agent
+ * discovery card so any visiting agent (Antigravity, Gemini, Claude in Chrome, Codex, or CLI agents) immediately
+ * learns how to connect via OAuth 2.1 Streamable HTTP MCP or the local CLI.
+ */
+export function mcpServerCardAction({ request }: { request: Request }): Response {
+  const origin = publicOrigin(request);
+  return Response.json(
+    {
+      name: SERVER_INFO.name,
+      title: SERVER_INFO.title,
+      version: SERVER_INFO.version,
+      description:
+        'Personal software hosting: inspect, edit, and ship live web apps from Gemini, Claude, Antigravity, ChatGPT/Codex, Chrome extensions, or git.',
+      endpoint: `${origin}/mcp`,
+      transport: 'streamable-http',
+      protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
+      authentication: {
+        type: 'oauth2.1',
+        pkce: 'S256',
+        dynamicClientRegistration: true,
+        rotatingRefreshTokens: true,
+        bearerTokenSupported: true,
+        protectedResourceMetadata: `${origin}/.well-known/oauth-protected-resource`,
+        authorizationServerMetadata: `${origin}/.well-known/oauth-authorization-server`,
+      },
+      documentation: `${origin}/llms.txt`,
+      skill: `${origin}/cli/SKILL.md`,
+      cliInstall: `curl -fsSL ${origin}/install.sh | bash`,
+      setup: {
+        gemini: `Open https://gemini.google.com/customize/connectors -> Add custom connector -> ${origin}/mcp (syncs automatically to Gemini Android/iOS).`,
+        claude: `Settings -> Connectors -> Add custom connector -> ${origin}/mcp, or run: claude mcp add --transport http ghostbuild ${origin}/mcp`,
+        antigravity: `Add {"mcpServers":{"ghostbuild":{"url":"${origin}/mcp"}}} to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop and agy CLI).`,
+        chatgptCodex: `Add ${origin}/mcp in ChatGPT Connectors, or add [mcp_servers.ghostbuild] url = "${origin}/mcp" to ~/.codex/config.toml and run codex mcp login ghostbuild.`,
+        chromeExtensions: `Connect to ${origin}/mcp (Streamable HTTP, CORS enabled, chrome-extension:// OAuth callbacks supported).`,
+      },
+      tools: MCP_TOOLS.map((tool) => ({
+        name: tool.name,
+        title: tool.annotations.title,
+        description: tool.description,
+        readOnly: Boolean(tool.annotations.readOnlyHint),
+      })),
+    },
+    {
+      headers: {
+        'cache-control': 'public, max-age=300',
+        ...mcpCorsHeaders(),
+      },
+    },
+  );
+}
+
+/**
+ * `/mcp`: Stateless Streamable HTTP MCP server (MCP 2025-03-26 / 2025-06-18 / 2025-11-25) with OAuth 2.1 + Bearer auth.
+ * Works natively with Gemini (web + mobile), Claude, Antigravity, ChatGPT/Codex, and Chrome extensions.
  */
 export async function mcpAction({
   request,

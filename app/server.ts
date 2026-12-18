@@ -171,6 +171,7 @@ import {
 } from './server-handlers/billing';
 import {
   mcpOptionsAction,
+  mcpCorsHeaders,
   oauthApproveAuthorizeAction,
   oauthAuthorizationServerMetadataAction,
   oauthDescribeAuthorizeAction,
@@ -178,7 +179,8 @@ import {
   oauthRegisterAction,
   oauthTokenAction,
 } from './server-handlers/mcp-oauth';
-import { mcpAction } from './server-handlers/mcp';
+import { mcpAction, mcpServerCardAction } from './server-handlers/mcp';
+import llmsGuideMarkdown from '../public/llms.txt?raw';
 import * as showcase from './server-handlers/showcase';
 import { pruneCloudflareAuthDataBestEffort } from './lib/cloudflare/data/cloudflare-auth-retention.server';
 import { retireEmptySpacesBestEffort } from './lib/.server/cloudflare/retire-spaces';
@@ -209,6 +211,13 @@ function shouldBypassLegacyHostRedirect(pathname: string): boolean {
     isRuntimeRoute(pathname) ||
     pathname.startsWith('/api/command-line/') ||
     isCommandLineGitPath(pathname) ||
+    pathname === '/mcp' ||
+    pathname === '/mcp/' ||
+    pathname.startsWith('/.well-known/mcp') ||
+    pathname.startsWith('/.well-known/oauth-') ||
+    pathname.startsWith('/.well-known/openid-configuration') ||
+    pathname === '/oauth/register' ||
+    pathname === '/oauth/token' ||
     pathname === '/api/version' ||
     pathname === '/api/health' ||
     pathname === '/api/billing/webhook' ||
@@ -259,6 +268,24 @@ function googleAdsHeadMarkup(config: GoogleAdsPublicConfig, nonce: string): stri
   return `<meta name="ghostbuild-ads" content="${encodedMeta}"><script async nonce="${nonce}" src="${tagUrl}"></script><script nonce="${nonce}">${initLines.join('')}</script>`;
 }
 
+const AGENT_DISCOVERY_LINK_HEADER = [
+  '</llms.txt>; rel="describedby"; type="text/markdown"',
+  '</cli/SKILL.md>; rel="service-doc"; type="text/markdown"',
+  '</.well-known/mcp/server-card.json>; rel="service-desc"; type="application/json"',
+  '</mcp>; rel="https://modelcontextprotocol.io/rel/mcp-server"',
+].join(', ');
+
+/** True when a client explicitly requests Markdown (e.g. `Accept: text/markdown`) rather than HTML. */
+function prefersMarkdownResponse(request: Request): boolean {
+  const accept = request.headers.get('accept')?.toLowerCase() ?? '';
+  if (!accept.includes('text/markdown')) {
+    return false;
+  }
+  const mdIdx = accept.indexOf('text/markdown');
+  const htmlIdx = accept.indexOf('text/html');
+  return htmlIdx === -1 || mdIdx < htmlIdx;
+}
+
 function withApplicationSecurityHeaders(
   response: Response,
   pathname: string,
@@ -272,6 +299,12 @@ function withApplicationSecurityHeaders(
   headers.set('Strict-Transport-Security', `max-age=${HSTS_MAX_AGE_SECONDS}`);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
+  if (isHtml) {
+    headers.set('Link', AGENT_DISCOVERY_LINK_HEADER);
+    if (pathname === '/') {
+      headers.append('Vary', 'Accept');
+    }
+  }
   if (pathname === GOOGLE_RETURN_PATH || pathname === GITHUB_RETURN_PATH) {
     headers.set('Cache-Control', 'no-store');
     headers.set('Pragma', 'no-cache');
@@ -375,7 +408,11 @@ const exactRoutes = new Map<string, readonly ['GET' | 'POST', RouteHandler]>(
     '/.well-known/oauth-protected-resource': ['GET', oauthProtectedResourceMetadataAction],
     '/.well-known/oauth-protected-resource/mcp': ['GET', oauthProtectedResourceMetadataAction],
     '/.well-known/oauth-authorization-server': ['GET', oauthAuthorizationServerMetadataAction],
+    '/.well-known/oauth-authorization-server/mcp': ['GET', oauthAuthorizationServerMetadataAction],
     '/.well-known/openid-configuration': ['GET', oauthAuthorizationServerMetadataAction],
+    '/.well-known/openid-configuration/mcp': ['GET', oauthAuthorizationServerMetadataAction],
+    '/.well-known/mcp/server-card.json': ['GET', mcpServerCardAction],
+    '/.well-known/mcp.json': ['GET', mcpServerCardAction],
     '/oauth/register': ['POST', oauthRegisterAction],
     '/oauth/token': ['POST', oauthTokenAction],
     '/api/oauth/authorize/describe': ['GET', oauthDescribeAuthorizeAction],
@@ -514,7 +551,11 @@ const MCP_CORS_PREFLIGHT_PATHS = new Set([
   '/.well-known/oauth-protected-resource',
   '/.well-known/oauth-protected-resource/mcp',
   '/.well-known/oauth-authorization-server',
+  '/.well-known/oauth-authorization-server/mcp',
   '/.well-known/openid-configuration',
+  '/.well-known/openid-configuration/mcp',
+  '/.well-known/mcp/server-card.json',
+  '/.well-known/mcp.json',
   '/oauth/register',
   '/oauth/token',
 ]);
@@ -526,7 +567,18 @@ async function routeApplicationRequest(
   pathname: string,
   ctx?: ExecutionContext,
 ): Promise<Response> {
-  if (pathname === '/mcp') {
+  if (pathname === '/' && request.method === 'GET' && prefersMarkdownResponse(request)) {
+    return new Response(llmsGuideMarkdown, {
+      headers: {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+        Vary: 'Accept',
+        Link: AGENT_DISCOVERY_LINK_HEADER,
+        ...mcpCorsHeaders(),
+      },
+    });
+  }
+  if (pathname === '/mcp' || pathname === '/mcp/') {
     return mcpAction({ request, env, ctx });
   }
   if (request.method === 'OPTIONS' && MCP_CORS_PREFLIGHT_PATHS.has(pathname)) {

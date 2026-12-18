@@ -34,7 +34,8 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                 Use your own AI. Ship live.
               </h1>
               <p className="mx-auto max-w-md text-sm leading-relaxed text-content-secondary text-pretty sm:text-[15px]">
-                Bring the AI subscription you already pay for. Store your code and host live from $5/mo.
+                Bring the AI subscription you already pay for. Edit and ship live from desktop, web, or mobile from
+                $5/mo.
               </p>
             </div>
             <div className="grid w-full justify-items-center gap-2.5">

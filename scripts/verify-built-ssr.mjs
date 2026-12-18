@@ -66,6 +66,14 @@ async function verifyBuiltSsr() {
       if (!body.includes(routeCase.content)) {
         errors.push(`${routeCase.path} omitted its expected SSR content: ${JSON.stringify(routeCase.content)}.`);
       }
+      if (routeCase.path === '/') {
+        if (!response.headers.get('link')?.includes('</llms.txt>; rel="describedby"')) {
+          errors.push('/ omitted the Link agent-discovery header.');
+        }
+        if (!body.includes('name="mcp-server" content="https://ghostbuild.dev/mcp"')) {
+          errors.push('/ omitted the mcp-server meta tag.');
+        }
+      }
     } catch (error) {
       errors.push(
         `${routeCase.path} failed during built SSR: ${error instanceof Error ? error.message : String(error)}.`,

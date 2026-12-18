@@ -710,6 +710,89 @@ export async function commandLineLogsAction({
 // Safety & Health Summary (Browser)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Shared safety and live health summary for a project member (used by browser Settings and remote MCP). */
+export async function readProjectHealth({
+  request,
+  env,
+  userId,
+  projectId,
+  openAccount = defaultOpenAccount,
+}: {
+  request: Request;
+  env: Env;
+  userId: string;
+  projectId: string;
+  openAccount?: OpenOperationsApi;
+}): Promise<Response> {
+  try {
+    const project = await findAccessibleProject(env.DB, projectId, userId);
+    if (!project) {
+      return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
+    }
+    const canManage = await requireManagedProject(env.DB, userId, project.id)
+      .then(() => true)
+      .catch(() => false);
+    const [safety, opened] = await Promise.all([
+      scanProjectSafety(request, env, userId, project),
+      openProjectAccount(env, project, openAccount, { requireWorker: false }).catch(() => null),
+    ]);
+    const workerName = opened && !(opened instanceof Response) ? opened.workerName : null;
+    const api = opened && !(opened instanceof Response) ? opened.api : null;
+
+    let secretsCount: number | null = null;
+    let domains: string[] = [];
+    let runtimeStatus: 'ok' | 'errors' | 'unavailable' = 'unavailable';
+    let errorCount24h = 0;
+    let recentErrors: { timestamp: number; statusCode: number | null; outcome: string | null; message: string }[] = [];
+
+    if (api && workerName) {
+      const [errorsResult, secretsResult, domainsResult] = await Promise.all([
+        api
+          .queryWorkerLogs({ scriptName: workerName, sinceMs: 24 * 3_600_000, limit: 20, level: 'error' })
+          .catch(() => null),
+        canManage ? api.listWorkerSecrets(workerName).catch(() => null) : Promise.resolve(null),
+        canManage ? api.listWorkerDomains(workerName).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (errorsResult !== null) {
+        errorCount24h = errorsResult.length;
+        runtimeStatus = errorCount24h > 0 ? 'errors' : 'ok';
+        recentErrors = errorsResult.slice(0, 5).map((entry) => ({
+          timestamp: entry.timestamp,
+          statusCode: entry.statusCode,
+          outcome: entry.outcome,
+          message: entry.message,
+        }));
+      }
+      if (secretsResult !== null) {
+        secretsCount = secretsResult.length;
+      }
+      if (domainsResult !== null) {
+        domains = domainsResult.map((domain) => domain.hostname);
+      }
+    }
+
+    return Response.json(
+      {
+        siteUrl: project.siteUrl,
+        siteFrameable: project.siteFrameable,
+        isPublic: project.visibility === 'public',
+        workerName,
+        secretsCount,
+        domains,
+        safety,
+        runtime: {
+          status: runtimeStatus,
+          errorCount24h,
+          recentErrors,
+        },
+      },
+      { headers: NO_STORE },
+    );
+  } catch (error) {
+    return formatError(error instanceof Error ? error : null, 'App health could not be loaded.');
+  }
+}
+
 /**
  * `GET /api/projects/:projectId/health`: plain-English safety and live health summary for project members — combines
  * the repository secret/file scan, HTTPS/embed status, Worker secrets count & custom domains (for managers), and
@@ -718,74 +801,7 @@ export async function commandLineLogsAction({
 export function projectHealthAction({ request, env, openAccount = defaultOpenAccount }: HandlerArgs) {
   return signedIn(request, env, async ({ session }) => {
     const projectId = projectIdOfPath(new URL(request.url).pathname) ?? '';
-    try {
-      const project = await findAccessibleProject(env.DB, projectId, session.user.id);
-      if (!project) {
-        return Response.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE });
-      }
-      const canManage = await requireManagedProject(env.DB, session.user.id, project.id)
-        .then(() => true)
-        .catch(() => false);
-      const [safety, opened] = await Promise.all([
-        scanProjectSafety(request, env, session.user.id, project),
-        openProjectAccount(env, project, openAccount, { requireWorker: false }).catch(() => null),
-      ]);
-      const workerName = opened && !(opened instanceof Response) ? opened.workerName : null;
-      const api = opened && !(opened instanceof Response) ? opened.api : null;
-
-      let secretsCount: number | null = null;
-      let domains: string[] = [];
-      let runtimeStatus: 'ok' | 'errors' | 'unavailable' = 'unavailable';
-      let errorCount24h = 0;
-      let recentErrors: { timestamp: number; statusCode: number | null; outcome: string | null; message: string }[] =
-        [];
-
-      if (api && workerName) {
-        const [errorsResult, secretsResult, domainsResult] = await Promise.all([
-          api
-            .queryWorkerLogs({ scriptName: workerName, sinceMs: 24 * 3_600_000, limit: 20, level: 'error' })
-            .catch(() => null),
-          canManage ? api.listWorkerSecrets(workerName).catch(() => null) : Promise.resolve(null),
-          canManage ? api.listWorkerDomains(workerName).catch(() => null) : Promise.resolve(null),
-        ]);
-        if (errorsResult !== null) {
-          errorCount24h = errorsResult.length;
-          runtimeStatus = errorCount24h > 0 ? 'errors' : 'ok';
-          recentErrors = errorsResult.slice(0, 5).map((entry) => ({
-            timestamp: entry.timestamp,
-            statusCode: entry.statusCode,
-            outcome: entry.outcome,
-            message: entry.message,
-          }));
-        }
-        if (secretsResult !== null) {
-          secretsCount = secretsResult.length;
-        }
-        if (domainsResult !== null) {
-          domains = domainsResult.map((domain) => domain.hostname);
-        }
-      }
-
-      return Response.json(
-        {
-          siteUrl: project.siteUrl,
-          siteFrameable: project.siteFrameable,
-          isPublic: project.visibility === 'public',
-          workerName,
-          secretsCount,
-          domains,
-          safety,
-          runtime: {
-            status: runtimeStatus,
-            errorCount24h,
-            recentErrors,
-          },
-        },
-        { headers: NO_STORE },
-      );
-    } catch (error) {
-      return formatError(error instanceof Error ? error : null, 'App health could not be loaded.');
-    }
+    return readProjectHealth({ request, env, userId: session.user.id, projectId, openAccount });
   });
 }
 

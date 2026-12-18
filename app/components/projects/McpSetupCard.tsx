@@ -3,18 +3,36 @@ import { Button } from '@ui/Button';
 import { CheckIcon, CopyIcon } from '~/components/ui/inline-icons';
 import { classNames } from '~/utils/classNames';
 
-type DesktopAppId = 'antigravity' | 'claude' | 'codex';
+type McpClientId = 'gemini' | 'claude' | 'antigravity' | 'codex' | 'chrome';
 
-type DesktopAppConfig = {
-  id: DesktopAppId;
+type McpClientConfig = {
+  id: McpClientId;
   label: string;
   fileHint: string | null;
   snippetLabel: string;
   snippet: (mcpUrl: string) => string;
-  step: string;
+  step: (mcpUrl: string) => string;
 };
 
-const DESKTOP_APPS: readonly DesktopAppConfig[] = [
+const MCP_CLIENTS: readonly McpClientConfig[] = [
+  {
+    id: 'gemini',
+    label: 'Gemini',
+    fileHint: 'Web + Android/iOS',
+    snippetLabel: 'Gemini MCP server URL',
+    snippet: (mcpUrl) => mcpUrl,
+    step: () =>
+      'Open gemini.google.com/customize/connectors → Add custom connector → paste this URL → sign in with Google. Syncs to Gemini on Android and iOS.',
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    fileHint: 'Web, mobile, desktop, CLI',
+    snippetLabel: 'Claude MCP server URL',
+    snippet: (mcpUrl) => mcpUrl,
+    step: (mcpUrl) =>
+      `Settings → Connectors → Add custom connector → paste this URL → Connect. For Claude Code: claude mcp add --transport http ghostbuild ${mcpUrl}`,
+  },
   {
     id: 'antigravity',
     label: 'Antigravity',
@@ -32,40 +50,43 @@ const DESKTOP_APPS: readonly DesktopAppConfig[] = [
         null,
         2,
       ),
-    step: 'Add to ~/.gemini/config/mcp_config.json, open MCP Servers in Antigravity, and click Authenticate.',
-  },
-  {
-    id: 'claude',
-    label: 'Claude Desktop',
-    fileHint: null,
-    snippetLabel: 'Claude Desktop MCP server URL',
-    snippet: (mcpUrl) => mcpUrl,
-    step: 'Settings → Connectors → Add custom connector → paste this URL → click Connect.',
+    step: () =>
+      'Add to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop and agy CLI), then authenticate in MCP Servers.',
   },
   {
     id: 'codex',
-    label: 'Codex Desktop',
+    label: 'ChatGPT / Codex',
     fileHint: '~/.codex/config.toml',
     snippetLabel: 'Codex MCP config',
     snippet: (mcpUrl) => `[mcp_servers.ghostbuild]\nurl = "${mcpUrl}"`,
-    step: 'Add to ~/.codex/config.toml, then sign in under Settings → MCP Servers (or run codex mcp login ghostbuild).',
+    step: (mcpUrl) =>
+      `Add to ~/.codex/config.toml and run codex mcp login ghostbuild, or paste ${mcpUrl} into ChatGPT Connectors.`,
+  },
+  {
+    id: 'chrome',
+    label: 'Chrome / Other',
+    fileHint: 'Browser extensions & MCP clients',
+    snippetLabel: 'MCP server URL',
+    snippet: (mcpUrl) => mcpUrl,
+    step: () =>
+      'Paste into Claude in Chrome or another MCP browser extension or client, then sign in with Google when prompted.',
   },
 ] as const;
 
 /**
- * First-class remote MCP setup snippets for Antigravity Desktop, Claude Desktop, and Codex Desktop.
- * Uses GhostBuild's OAuth 2.1 endpoint (`https://ghostbuild.dev/mcp`); no CLI or manual tokens needed.
+ * Remote MCP setup snippets for Gemini (web + mobile), Claude, Antigravity (desktop + agy CLI),
+ * ChatGPT / Codex, and Chrome agent extensions. Uses OAuth 2.1 at `https://ghostbuild.dev/mcp`.
  */
 export function McpSetupCard({ origin }: { origin?: string }) {
-  const [selected, setSelected] = useState<DesktopAppId>('antigravity');
-  const [copiedId, setCopiedId] = useState<DesktopAppId | null>(null);
+  const [selected, setSelected] = useState<McpClientId>('gemini');
+  const [copiedId, setCopiedId] = useState<McpClientId | null>(null);
   const [failed, setFailed] = useState(false);
 
   const resolvedOrigin = (
     origin ?? ('window' in globalThis ? window.location.origin : 'https://ghostbuild.dev')
   ).replace(/\/$/, '');
   const mcpUrl = `${resolvedOrigin}/mcp`;
-  const app = DESKTOP_APPS.find((item) => item.id === selected) ?? DESKTOP_APPS[0]!;
+  const app = MCP_CLIENTS.find((item) => item.id === selected) ?? MCP_CLIENTS[0]!;
   const snippet = app.snippet(mcpUrl);
   const copied = copiedId === app.id;
 
@@ -83,8 +104,8 @@ export function McpSetupCard({ origin }: { origin?: string }) {
   return (
     <div className="grid gap-2.5 rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label="Choose desktop app" className="flex flex-wrap gap-1.5">
-          {DESKTOP_APPS.map((item) => (
+        <div role="tablist" aria-label="Choose AI app" className="flex flex-wrap gap-1.5">
+          {MCP_CLIENTS.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -123,7 +144,7 @@ export function McpSetupCard({ origin }: { origin?: string }) {
         </Button>
       </div>
 
-      <p className="text-content-secondary">{app.step}</p>
+      <p className="text-content-secondary">{app.step(mcpUrl)}</p>
       {failed ? (
         <p role="alert" className="text-content-error">
           Could not copy to clipboard.

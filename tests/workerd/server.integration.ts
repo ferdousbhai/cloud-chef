@@ -52,4 +52,58 @@ describe('root Worker in workerd', () => {
       oauthConfigured: true,
     });
   });
+
+  it('serves RFC 9728 / RFC 8414 /mcp discovery metadata, CORS preflights, and /mcp/ without redirect', async () => {
+    for (const path of [
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+      '/.well-known/oauth-authorization-server',
+      '/.well-known/oauth-authorization-server/mcp',
+      '/.well-known/openid-configuration',
+      '/.well-known/openid-configuration/mcp',
+    ]) {
+      const getRes = await rootWorker.default.fetch(`https://cloudchef.test${path}`);
+      expect(getRes.status, path).toBe(200);
+      expect(getRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+      const optRes = await rootWorker.default.fetch(`https://cloudchef.test${path}`, { method: 'OPTIONS' });
+      expect(optRes.status, `OPTIONS ${path}`).toBe(204);
+      expect(optRes.headers.get('Access-Control-Expose-Headers')).toContain('WWW-Authenticate');
+    }
+
+    const trailingSlashPost = await rootWorker.default.fetch('https://cloudchef.test/mcp/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(trailingSlashPost.status).toBe(401);
+    expect(trailingSlashPost.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(trailingSlashPost.headers.get('WWW-Authenticate')).toContain('/.well-known/oauth-protected-resource');
+  });
+
+  it('advertises agent discovery via Accept: text/markdown and MCP server cards', async () => {
+    const mdHome = await rootWorker.default.fetch('https://cloudchef.test/', {
+      headers: { accept: 'text/markdown' },
+    });
+    expect(mdHome.status).toBe(200);
+    expect(mdHome.headers.get('Content-Type')).toContain('text/markdown');
+    expect(mdHome.headers.get('Link')).toContain('</llms.txt>; rel="describedby"');
+    expect(mdHome.headers.get('Link')).toContain('</.well-known/mcp/server-card.json>; rel="service-desc"');
+    expect(mdHome.headers.get('Vary')).toContain('Accept');
+    expect(await mdHome.text()).toContain('https://ghostbuild.dev/mcp');
+
+    for (const cardPath of ['/.well-known/mcp/server-card.json', '/.well-known/mcp.json']) {
+      const cardRes = await rootWorker.default.fetch(`https://cloudchef.test${cardPath}`);
+      expect(cardRes.status, cardPath).toBe(200);
+      expect(cardRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      await expect(cardRes.json()).resolves.toMatchObject({
+        name: 'ghostbuild',
+        endpoint: 'https://ghostbuild.dev/mcp',
+        transport: 'streamable-http',
+      });
+
+      const cardOpt = await rootWorker.default.fetch(`https://cloudchef.test${cardPath}`, { method: 'OPTIONS' });
+      expect(cardOpt.status, `OPTIONS ${cardPath}`).toBe(204);
+    }
+  });
 });

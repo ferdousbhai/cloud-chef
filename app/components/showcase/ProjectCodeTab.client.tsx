@@ -307,7 +307,7 @@ export function ProjectCodeTab({
           <h2 className="text-base font-semibold text-content-primary">Ready for code</h2>
           <AntigravityWalkthrough
             prompt={quickstartPrompt}
-            promptStepTitle="Open your folder in Antigravity, Claude Code, or Codex and paste"
+            promptStepTitle="Open your folder in Antigravity, Claude Code, Codex, or Gemini and paste"
           />
           <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs">
             <summary className="cursor-pointer font-medium text-content-secondary">Push directly with git</summary>

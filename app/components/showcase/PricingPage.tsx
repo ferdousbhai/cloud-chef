@@ -73,7 +73,7 @@ const FAQ = [
   },
   {
     q: 'How do I connect my AI agent?',
-    a: 'Add https://ghostbuild.dev/mcp in Antigravity, Claude Desktop, or Codex (no CLI needed), or push with git. Pushing to main builds and deploys to *.ghostbuild.dev automatically.',
+    a: 'Add https://ghostbuild.dev/mcp in Gemini (web + Android/iOS), Claude (web, mobile, desktop, Chrome & Claude Code), Antigravity (desktop & agy CLI), ChatGPT/Codex, or Chrome extensions, or push with git. Changes to main ship live to *.ghostbuild.dev automatically.',
   },
   {
     q: 'Are apps isolated from each other?',

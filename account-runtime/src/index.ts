@@ -22,6 +22,7 @@ import {
   accountProjectReadAccessAction,
   accountProjectRestoreAction,
   accountProjectSafetyScanAction,
+  accountProjectSearchAction,
   accountProjectTabBuildAction,
   accountProjectTreeAction,
   accountProjectUploadAction,
@@ -177,6 +178,9 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/blob') {
       return accountProjectBlobAction({ url, env, userId, readOnly, scopedProjectId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/projects/search') {
+      return accountProjectSearchAction({ url, env, userId, readOnly, scopedProjectId });
     }
     if (request.method === 'GET' && url.pathname === '/v1/projects/branches') {
       return accountProjectBranchesAction({ url, env, userId, readOnly, scopedProjectId });

@@ -110,6 +110,7 @@ const migrationPolicies = [
       '0090_hosting_plans_and_billing.sql': 'a4536940cd0ae83d3d88087c230913b9c946f6276f7ebbd52253f8effe901370',
       '0091_mcp_oauth.sql': 'f4226a8b5763829e458159e9724e61c69129f05c640c1e9fc9e82ebfef8005f3',
       '0092_scale_tier_and_usage_monitor.sql': 'e3024e5ff5524fbf72b6b2490fd354f713902c10153631463e7c348aa7e4d309',
+      '0093_mcp_oauth_tokens.sql': '7ccad47ebe2b5c3e71568f8adc844a5d5757523d48612417e5c6796e6430a1f5',
     },
     contractAllowlist: [
       // Explicit pre-launch clean break: the Computer locator replaced this

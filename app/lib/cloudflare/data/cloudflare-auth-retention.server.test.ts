@@ -61,6 +61,14 @@ describe('Cloudflare authorization retention', () => {
     const insertInvitation = database.prepare('INSERT INTO project_invitations (id, expires_at) VALUES (?, ?)');
     insertInvitation.run('invitation-expired', now - 1);
     insertInvitation.run('invitation-live', now + 1);
+    const insertMcpCode = database.prepare('INSERT INTO mcp_oauth_codes (code_hash, expires_at) VALUES (?, ?)');
+    insertMcpCode.run('code-expired', now - 1);
+    insertMcpCode.run('code-live', now + 1);
+    const insertMcpRefresh = database.prepare(
+      'INSERT INTO mcp_oauth_refresh_tokens (token_hash, expires_at) VALUES (?, ?)',
+    );
+    insertMcpRefresh.run('refresh-expired', now - 1);
+    insertMcpRefresh.run('refresh-live', now + 1);
 
     await expect(pruneAt(db, now)).resolves.toBeUndefined();
     expect(values(database, 'cloudflare_oauth_states', 'id')).toEqual(['state-live']);
@@ -69,6 +77,8 @@ describe('Cloudflare authorization retention', () => {
     expect(values(database, 'google_sign_in_states', 'id')).toEqual(['google-live']);
     expect(values(database, 'github_install_states', 'id')).toEqual(['github-live']);
     expect(values(database, 'project_invitations', 'id')).toEqual(['invitation-live']);
+    expect(values(database, 'mcp_oauth_codes', 'code_hash')).toEqual(['code-live']);
+    expect(values(database, 'mcp_oauth_refresh_tokens', 'token_hash')).toEqual(['refresh-live']);
     expect(values(database, 'cloudflare_credentials', 'handle')).toEqual([
       'credential-fresh',
       'credential-recently-rotated',
@@ -161,6 +171,14 @@ function retentionDatabase(): { database: DatabaseSyncInstance; db: D1Database }
     );
     CREATE TABLE project_invitations (
       id TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE mcp_oauth_codes (
+      code_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE mcp_oauth_refresh_tokens (
+      token_hash TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
   `);

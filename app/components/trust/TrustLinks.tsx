@@ -30,6 +30,14 @@ export function TrustFooter({ className = '' }: { className?: string }) {
           reassurance. */}
       <div className="mx-auto flex w-full max-w-270 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="text-xs text-content-tertiary">
+          <Link className="underline underline-offset-4" to="/support" hash="connect-your-ai-app-mcp">
+            Connect AI
+          </Link>{' '}
+          ·{' '}
+          <a className="underline underline-offset-4" href="/llms.txt">
+            llms.txt
+          </a>{' '}
+          ·{' '}
           <Link className="underline underline-offset-4" to="/compare">
             Compare
           </Link>{' '}

@@ -4,6 +4,7 @@ import { ACCOUNT_RUNTIME_MAX_FILES, ACCOUNT_RUNTIME_MAX_PATH_LENGTH } from './pr
 import {
   accountProjectCommitAction,
   accountProjectSafetyScanAction,
+  accountProjectSearchAction,
   accountProjectTabBuildAction,
   type AccountProjectsEnv,
 } from './projects';
@@ -143,6 +144,54 @@ describe('account-runtime projects limits', { timeout: 30_000 }, () => {
       complete: false,
       skippedFiles: 1,
       findings: [],
+    });
+  });
+
+  it('searches text files with prefix, regex, case sensitivity, and skips binary blobs', async () => {
+    const artifacts = fakeArtifacts();
+    await artifacts.create('t-large');
+    const head = await artifacts.commitDirect('t-large', 'main', {
+      'README.md': 'Price is $10\n',
+      'src/pricing.ts': 'export const formatPrice = (n: number) => `$${n}`;\nexport const CURRENCY = "USD";\n',
+      'src/other.ts': 'export const label = "price";\n',
+      'assets/icon.bin': '\u0000\u0001price\u0002',
+    });
+    stubFetchWith(artifacts.fetch);
+
+    const res = await accountProjectSearchAction({
+      url: new URL(`https://runtime.test/v1/projects/search?project=${PROJECT_ID}&q=price&prefix=src`),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+      readOnly: false,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      commit: head,
+      ref: 'main',
+      query: 'price',
+      truncated: false,
+      scannedFiles: 2,
+      skippedFiles: 0,
+      matches: [
+        { path: 'src/other.ts', line: 1, text: 'export const label = "price";' },
+        { path: 'src/pricing.ts', line: 1, text: 'export const formatPrice = (n: number) => `$${n}`;' },
+      ],
+    });
+
+    const regexRes = await accountProjectSearchAction({
+      url: new URL(
+        `https://runtime.test/v1/projects/search?project=${PROJECT_ID}&q=${encodeURIComponent('CURRENCY.*USD')}&regex=1&caseSensitive=1`,
+      ),
+      env: fakeEnv(artifacts),
+      userId: 'ada',
+      readOnly: true,
+      scopedProjectId: PROJECT_ID,
+    });
+    expect(regexRes.status).toBe(200);
+    expect(await regexRes.json()).toMatchObject({
+      commit: head,
+      skippedFiles: 1,
+      matches: [{ path: 'src/pricing.ts', line: 2 }],
     });
   });
 });

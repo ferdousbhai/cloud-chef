@@ -70,6 +70,9 @@ export default defineConfig({
       // Comments and reports rate limiters. Daily limits are counted in D1 (app/lib/cloudflare/data/posts.server.ts).
       SHOWCASE_ACTION_RATE_LIMITER: bindings.rateLimit({ namespace: '1006', simple: { limit: 30, period: 60 } }),
       SHOWCASE_REPORT_RATE_LIMITER: bindings.rateLimit({ namespace: '1007', simple: { limit: 5, period: 60 } }),
+      // Remote MCP OAuth registration and token exchange (/oauth/register, /oauth/token): higher per-IP ceiling so
+      // shared cloud egress IPs (Gemini, Claude, ChatGPT connectors) do not throttle concurrent user sign-ins.
+      MCP_OAUTH_RATE_LIMITER: bindings.rateLimit({ namespace: '1008', simple: { limit: 60, period: 60 } }),
       // Who may decide reports at /reports: comma-separated CloudChef user ids. Changed by a release, never in the
       // dashboard.
       OPERATOR_USER_IDS: bindings.text('4128ec6e-8d8b-4c8a-8f93-ea2973525d00'),
