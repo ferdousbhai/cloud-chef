@@ -854,6 +854,64 @@ async function waitBrieflyForFastDeploy(
   return { state: target.state, liveUrl: target.url, deploymentId: target.id };
 }
 
+/** Resolves live URL + deploy state after create/edit/push without redundant D1 polling when inline publish settled. */
+async function resolvePostWriteDeploy(args: {
+  db: D1Database;
+  projectId: string;
+  commitPrefix: string | null;
+  deployable: boolean;
+  inlineState?: string | null;
+  inlineLiveUrl?: string | null;
+  fallbackSiteUrl?: string | null;
+  signal: AbortSignal;
+}): Promise<{ deployState: string | null; liveUrl: string | null }> {
+  const inlineState = args.inlineState ?? null;
+  const shouldPoll =
+    args.deployable && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
+  const fastDeploy = shouldPoll
+    ? await waitBrieflyForFastDeploy(args.db, args.projectId, args.commitPrefix, args.signal)
+    : null;
+  const deployState = fastDeploy?.state ?? inlineState;
+  const liveUrl =
+    inlineState === 'live'
+      ? (args.inlineLiveUrl ?? args.fallbackSiteUrl ?? null)
+      : fastDeploy?.state === 'live'
+        ? (fastDeploy.liveUrl ?? args.fallbackSiteUrl ?? null)
+        : null;
+  return { deployState, liveUrl };
+}
+
+const runtimeBlobItemSchema = z.looseObject({
+  path: z.optional(z.string()),
+  binary: z.optional(z.boolean()),
+  truncated: z.optional(z.boolean()),
+  content: z.optional(z.nullable(z.string())),
+  size: z.optional(z.number()),
+  missing: z.optional(z.boolean()),
+});
+
+function formatBatchBlobEntry(path: string, item: z.infer<typeof runtimeBlobItemSchema>) {
+  if (item.missing) {
+    return { path, missing: true };
+  }
+  if (item.binary) {
+    return {
+      path,
+      binary: true,
+      size: item.size ?? null,
+      note: 'Binary file cannot be displayed as UTF-8 text.',
+    };
+  }
+  const content = item.content ?? '';
+  return {
+    path,
+    size: item.size ?? content.length,
+    totalLines: content.length === 0 ? 0 : content.split('\n').length,
+    truncated: item.truncated ?? false,
+    content,
+  };
+}
+
 function bearerHeaderOf(request: Request): string {
   return request.headers.get('authorization') ?? '';
 }
@@ -1019,21 +1077,17 @@ async function handleCreateProject(
       visibilityNote = await readErrorMessage(visRes, 'Project remained private.');
     }
   }
-  const inlineState = createdParsed.data.deployState ?? null;
-  const inlineLiveUrl = createdParsed.data.liveUrl ?? null;
-  const shouldPollFastDeploy =
-    files.length > 0 && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
-  const fastDeploy = shouldPollFastDeploy
-    ? await waitBrieflyForFastDeploy(context.env.DB, created.id, null, context.request.signal)
-    : null;
   const fresh = await findAccessibleProject(context.env.DB, created.id, context.userId);
-  const deployState = fastDeploy?.state ?? inlineState;
-  const liveUrl =
-    inlineState === 'live'
-      ? (inlineLiveUrl ?? fresh?.siteUrl ?? null)
-      : fastDeploy?.state === 'live'
-        ? (fastDeploy.liveUrl ?? fresh?.siteUrl ?? null)
-        : null;
+  const { deployState, liveUrl } = await resolvePostWriteDeploy({
+    db: context.env.DB,
+    projectId: created.id,
+    commitPrefix: null,
+    deployable: files.length > 0,
+    inlineState: createdParsed.data.deployState,
+    inlineLiveUrl: createdParsed.data.liveUrl,
+    fallbackSiteUrl: fresh?.siteUrl,
+    signal: context.request.signal,
+  });
   const projectRef = fresh?.fullName ?? created.fullName ?? created.id;
   return toolOk({
     project: projectRef,
@@ -1137,14 +1191,6 @@ async function handleReadFile(
   }
   const origin = publicOrigin(context.request);
   const ref = args.ref ?? project.defaultBranch;
-  const blobSchema = z.looseObject({
-    path: z.optional(z.string()),
-    binary: z.optional(z.boolean()),
-    truncated: z.optional(z.boolean()),
-    content: z.optional(z.nullable(z.string())),
-    size: z.optional(z.number()),
-    missing: z.optional(z.boolean()),
-  });
 
   if (args.paths && args.paths.length > 0) {
     const requestedPaths = [...new Set(args.paths)];
@@ -1166,7 +1212,7 @@ async function handleReadFile(
       const batchSchema = z.looseObject({
         commit: z.optional(z.nullable(z.string())),
         ref: z.optional(z.string()),
-        files: z.array(blobSchema),
+        files: z.array(runtimeBlobItemSchema),
       });
       const parsedBatch = batchSchema.safeParse(await batchRes.json().catch(() => null));
       if (!parsedBatch.success) {
@@ -1177,28 +1223,9 @@ async function handleReadFile(
         ref: parsedBatch.data.ref ?? ref,
         commit: parsedBatch.data.commit?.slice(0, 7) ?? null,
         count: parsedBatch.data.files.length,
-        files: parsedBatch.data.files.map((item, idx) => {
-          const path = item.path ?? requestedPaths[idx] ?? '';
-          if (item.missing) {
-            return { path, missing: true };
-          }
-          if (item.binary) {
-            return {
-              path,
-              binary: true,
-              size: item.size ?? null,
-              note: 'Binary file cannot be displayed as UTF-8 text.',
-            };
-          }
-          const content = item.content ?? '';
-          return {
-            path,
-            size: item.size ?? content.length,
-            totalLines: content.length === 0 ? 0 : content.split('\n').length,
-            truncated: item.truncated ?? false,
-            content,
-          };
-        }),
+        files: parsedBatch.data.files.map((item, idx) =>
+          formatBatchBlobEntry(item.path ?? requestedPaths[idx] ?? '', item),
+        ),
       });
     }
 
@@ -1224,26 +1251,11 @@ async function handleReadFile(
         if (!res.ok) {
           return { path, error: await readErrorMessage(res, `Could not read "${path}".`) };
         }
-        const parsed = blobSchema.safeParse(await res.json().catch(() => null));
+        const parsed = runtimeBlobItemSchema.safeParse(await res.json().catch(() => null));
         if (!parsed.success) {
           return { path, error: `Could not parse "${path}".` };
         }
-        if (parsed.data.binary) {
-          return {
-            path: parsed.data.path ?? path,
-            binary: true,
-            size: parsed.data.size ?? null,
-            note: 'Binary file cannot be displayed as UTF-8 text.',
-          };
-        }
-        const content = parsed.data.content ?? '';
-        return {
-          path: parsed.data.path ?? path,
-          size: parsed.data.size ?? content.length,
-          totalLines: content.length === 0 ? 0 : content.split('\n').length,
-          truncated: parsed.data.truncated ?? false,
-          content,
-        };
+        return formatBatchBlobEntry(parsed.data.path ?? path, parsed.data);
       }),
     );
     return toolOk({
@@ -1267,7 +1279,7 @@ async function handleReadFile(
   if (!response.ok) {
     return toolError(await readErrorMessage(response, `Could not read "${singlePath}".`));
   }
-  const parsed = blobSchema.safeParse(await response.json().catch(() => null));
+  const parsed = runtimeBlobItemSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
     return toolError(`Could not parse "${singlePath}".`);
   }
@@ -1554,20 +1566,16 @@ async function handleEditFiles(
     return toolError('Edit commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
-  const inlineState = parsed.data.deployState ?? null;
-  const inlineLiveUrl = parsed.data.liveUrl ?? null;
-  const shouldPoll =
-    parsed.data.deployable && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
-  const fastDeploy = shouldPoll
-    ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
-    : null;
-  const deployState = fastDeploy?.state ?? inlineState;
-  const liveUrl =
-    inlineState === 'live'
-      ? (inlineLiveUrl ?? project.siteUrl ?? null)
-      : fastDeploy?.state === 'live'
-        ? (fastDeploy.liveUrl ?? project.siteUrl ?? null)
-        : null;
+  const { deployState, liveUrl } = await resolvePostWriteDeploy({
+    db: context.env.DB,
+    projectId: project.id,
+    commitPrefix: shortCommit.toLowerCase(),
+    deployable: parsed.data.deployable,
+    inlineState: parsed.data.deployState,
+    inlineLiveUrl: parsed.data.liveUrl,
+    fallbackSiteUrl: project.siteUrl,
+    signal: context.request.signal,
+  });
   const projectRef = project.fullName ?? project.id;
   const editedFiles =
     parsed.data.editedFiles ?? fallbackEditedFiles ?? uniquePaths.map((path) => ({ path, replacements: 1 }));
@@ -1640,20 +1648,16 @@ async function handlePushFiles(
     return toolError('Commit completed but response could not be parsed.');
   }
   const shortCommit = parsed.data.commit.slice(0, 7);
-  const inlineState = parsed.data.deployState ?? null;
-  const inlineLiveUrl = parsed.data.liveUrl ?? null;
-  const shouldPoll =
-    parsed.data.deployable && inlineState !== 'live' && inlineState !== 'building' && inlineState !== 'failed';
-  const fastDeploy = shouldPoll
-    ? await waitBrieflyForFastDeploy(context.env.DB, project.id, shortCommit.toLowerCase(), context.request.signal)
-    : null;
-  const deployState = fastDeploy?.state ?? inlineState;
-  const liveUrl =
-    inlineState === 'live'
-      ? (inlineLiveUrl ?? project.siteUrl ?? null)
-      : fastDeploy?.state === 'live'
-        ? (fastDeploy.liveUrl ?? project.siteUrl ?? null)
-        : null;
+  const { deployState, liveUrl } = await resolvePostWriteDeploy({
+    db: context.env.DB,
+    projectId: project.id,
+    commitPrefix: shortCommit.toLowerCase(),
+    deployable: parsed.data.deployable,
+    inlineState: parsed.data.deployState,
+    inlineLiveUrl: parsed.data.liveUrl,
+    fallbackSiteUrl: project.siteUrl,
+    signal: context.request.signal,
+  });
   const projectRef = project.fullName ?? project.id;
   return toolOk({
     project: projectRef,
