@@ -77,7 +77,7 @@ export function DeleteProjectDialog({
     <Modal onClose={deleting ? undefined : onClose} title={`Delete ${name}?`}>
       <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
         <p className="font-medium text-content-error">
-          This deletes the project’s code, its site and its data for good. It can’t be undone.
+          This permanently deletes the app, its live link, and its saved data. It can’t be undone.
         </p>
         {preview ? (
           previewError !== null ? (
@@ -130,9 +130,9 @@ export function DeleteProjectDialog({
 function PreviewList({ preview }: { preview: ProjectDeletionPreview }) {
   const removed = [
     ...preview.sites.map((site) => `Live site ${site}`),
-    ...preview.workers.map((worker) => `Deployment ${worker}, with its versions and previews`),
+    ...preview.workers.map((worker) => `Live app ${worker} and its saved versions`),
     ...preview.resources.map(resourceLabel),
-    ...(preview.repository ? ['Its code and full version history'] : []),
+    ...(preview.repository ? ['All files and version history'] : []),
   ];
   return (
     <div className="grid gap-2 text-content-secondary">
@@ -167,9 +167,9 @@ function resourceLabel(resource: ProjectDeletionPreview['resources'][number]): s
       : resource.kind === 'storage'
         ? 'File storage'
         : resource.kind === 'keys'
-          ? 'Key-value store'
+          ? 'Saved app data'
           : resource.kind === 'queue'
-            ? 'Queue'
+            ? 'Background tasks'
             : resource.kind === 'vectors'
               ? 'Search index'
               : resource.kind === 'connection'

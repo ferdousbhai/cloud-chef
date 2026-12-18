@@ -101,7 +101,7 @@ function readBlob(blob: Blob): Promise<string> {
 }
 
 async function openDeletionPanel() {
-  await act(async () => button('Delete account data').click());
+  await act(async () => button('Delete account').click());
 }
 
 async function fillConfirmation() {
@@ -284,6 +284,17 @@ describe('AccountDataCard', () => {
 
     expect(text).toContain('encrypted credentials');
     expect(text).toContain('Cloudflare confirmed that GhostBuild’s access was removed');
+    expect(text).not.toContain('saved AI key');
+  });
+
+  it('shows clean plain-English deletion confirmation with no Cloudflare jargon for managed accounts', async () => {
+    const text = await deleteAnswering({ cloudflareAuthorizationRevoked: null, workspacesLeftIn: [] });
+
+    expect(text).toContain(
+      'You are signed out. GhostBuild deleted your profile, sign-in sessions, and account records.',
+    );
+    expect(text).not.toContain('Cloudflare');
+    expect(text).not.toContain('saved AI key');
   });
 
   it('offers a Google re-sign-in when the session is not freshly re-authenticated', async () => {

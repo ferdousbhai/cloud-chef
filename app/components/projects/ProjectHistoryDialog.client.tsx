@@ -135,7 +135,7 @@ export function ProjectHistoryDialog({
         </p>
       ) : commits.length === 0 ? (
         <p className="text-sm text-content-secondary">
-          No saved versions yet. Push commits to <code className="font-mono">main</code> to publish.
+          No saved versions yet. Ask your AI to update this project to save the first version.
         </p>
       ) : (
         <>

@@ -70,10 +70,7 @@ export function UsernameForm({
           </Button>
         </div>
       </label>
-      <p className="text-xs text-content-tertiary">
-        Your page is ghostbuild.dev/{username || 'username'}, and your projects are {username || 'username'}
-        /my-project.
-      </p>
+      <p className="text-xs text-content-tertiary">Your profile link is ghostbuild.dev/{username || 'username'}.</p>
       {problem || error ? (
         <p className="text-xs text-content-error" role="alert">
           {problem ?? error}

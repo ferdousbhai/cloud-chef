@@ -130,8 +130,8 @@ export function ShareProjectDialog({
         </div>
         <p className="text-xs text-content-tertiary">
           {role === 'edit'
-            ? `They can change it and put changes live on ${sharing?.team ? 'its' : 'your'} site.`
-            : 'They can look through it, its history and its code, and download it.'}
+            ? `They can make changes and publish updates on ${sharing?.team ? 'its' : 'your'} link.`
+            : 'They can view this app, its history, and download a copy.'}
         </p>
       </form>
       <FeedbackLine feedback={feedback} />
@@ -261,8 +261,8 @@ export function ShareProjectDialog({
       </div>
       <p className="mt-4 text-xs text-content-tertiary">
         {sharing?.team
-          ? 'Collaborators can push code and ship updates, but only an admin can add new databases or storage.'
-          : 'Collaborators can push code and ship updates, but only the project owner can add new databases or storage.'}
+          ? 'Editors can make changes and publish updates. Only an admin can add databases or storage.'
+          : 'Editors can make changes and publish updates. Only the owner can add databases or storage.'}
       </p>
     </Modal>
   );

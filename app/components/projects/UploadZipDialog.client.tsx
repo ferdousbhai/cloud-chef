@@ -63,7 +63,7 @@ export function UploadZipDialog({
     <Modal onClose={onClose} title="Upload a ZIP">
       <form className="grid gap-3 text-sm" onSubmit={(event) => void submit(event)}>
         <label className="grid gap-1">
-          <span className="font-medium text-content-primary">ZIP of your project&apos;s code</span>
+          <span className="font-medium text-content-primary">ZIP file</span>
           <input
             required
             type="file"
@@ -78,7 +78,7 @@ export function UploadZipDialog({
         </label>
         {tooLarge ? (
           <p className="text-xs text-bolt-elements-icon-error">
-            This ZIP is larger than {MAX_ZIP_MB} MB. Leave out folders that can be made again, such as node_modules.
+            This ZIP is larger than {MAX_ZIP_MB} MB. Try removing large extra folders and uploading again.
           </p>
         ) : null}
         <label className="grid gap-1">

@@ -15,14 +15,14 @@ const PLANS = [
     name: 'Starter',
     price: '$5',
     cadence: '/ month',
-    tagline: 'For personal sites, tools, and static or lightweight apps.',
+    tagline: 'For personal pages, portfolios, and simple apps.',
     specs: [
-      { label: 'Projects', value: '3' },
-      { label: 'Requests / mo', value: '1M' },
+      { label: 'Apps', value: '3' },
+      { label: 'Visits / mo', value: '1M' },
       { label: 'Storage', value: '1 GB' },
-      { label: 'Deploys / day', value: '10' },
-      { label: 'Collaborators', value: '1 / project' },
-      { label: 'Apps', value: 'Static & lightweight HTTPS' },
+      { label: 'Updates / day', value: '10' },
+      { label: 'Collaborators', value: '1 / app' },
+      { label: 'Includes', value: 'Websites & simple apps' },
     ],
   },
   {
@@ -31,14 +31,14 @@ const PLANS = [
     price: '$20',
     cadence: '/ month',
     highlighted: true,
-    tagline: 'For full-stack apps with databases, storage, and KV.',
+    tagline: 'For apps with saved data, logins, and file uploads.',
     specs: [
-      { label: 'Projects', value: '20' },
-      { label: 'Requests / mo', value: '10M' },
+      { label: 'Apps', value: '20' },
+      { label: 'Visits / mo', value: '10M' },
       { label: 'Storage', value: '5 GB' },
-      { label: 'Deploys / day', value: '60' },
-      { label: 'Collaborators', value: '5 / project' },
-      { label: 'Add-ons', value: 'DB, storage, KV, ghostbuild.json' },
+      { label: 'Updates / day', value: '60' },
+      { label: 'Collaborators', value: '5 / app' },
+      { label: 'Extras', value: 'Databases & file uploads' },
     ],
   },
   {
@@ -48,36 +48,36 @@ const PLANS = [
     cadence: '/ month',
     tagline: 'For high-traffic apps and larger teams.',
     specs: [
-      { label: 'Projects', value: '50' },
-      { label: 'Requests / mo', value: '50M' },
+      { label: 'Apps', value: '50' },
+      { label: 'Visits / mo', value: '50M' },
       { label: 'Storage', value: '25 GB' },
-      { label: 'Deploys / day', value: '150' },
-      { label: 'Collaborators', value: '15 / project' },
-      { label: 'Add-ons', value: 'DB, storage, KV, higher limits' },
+      { label: 'Updates / day', value: '150' },
+      { label: 'Collaborators', value: '15 / app' },
+      { label: 'Extras', value: 'Databases & file uploads' },
     ],
   },
 ] as const;
 
 const FAQ = [
   {
-    q: 'Why is it $5-$50/mo with no AI credits?',
-    a: 'GhostBuild has no built-in AI and no token markup. You use the Claude, Codex, or Gemini subscription you already pay for; GhostBuild stores your code and hosts it live.',
+    q: 'Why doesn’t GhostBuild charge for AI?',
+    a: 'You already pay for Gemini, Claude, or ChatGPT. We don’t charge you a second time for AI. GhostBuild just keeps your apps online and ready to share.',
   },
   {
     q: 'What happens if my app gets a traffic spike?',
-    a: 'We check usage daily and email you at 80% of your plan allowance so you can upgrade to Pro or Scale. There are no surprise overage bills; if you outgrow Scale, email support@ghostbuild.dev for custom hosting.',
+    a: 'We email you at 80% of your plan limit so you can upgrade, with no surprise bills. If you outgrow Scale, email support@ghostbuild.dev.',
   },
   {
-    q: 'Do I keep my code if I cancel?',
-    a: 'Yes. Every project is a standard git repo you can clone or download as a ZIP anytime, even after canceling.',
+    q: 'Do I keep my apps if I cancel?',
+    a: 'Yes. You can download any project as a ZIP file anytime, even after canceling.',
   },
   {
-    q: 'How do I connect my AI agent?',
-    a: 'Add https://ghostbuild.dev/mcp in Gemini (web + Android/iOS), Claude (web, mobile, desktop, Chrome & Claude Code), Antigravity (desktop & agy CLI), ChatGPT/Codex, or Chrome extensions, or push with git. Changes to main ship live to *.ghostbuild.dev automatically.',
+    q: 'How do I connect Gemini, Claude, or ChatGPT?',
+    a: 'Add GhostBuild in Gemini, Claude, or ChatGPT using https://ghostbuild.dev/mcp and sign in with Google. Whenever you ask your AI to update an app, your live link updates automatically.',
   },
   {
-    q: 'Are apps isolated from each other?',
-    a: 'Yes. Each project gets its own deployment, its own *.ghostbuild.dev origin, project-scoped DB/KV/storage, and runtime secrets kept out of GhostBuild’s database.',
+    q: 'Are my apps kept separate and private?',
+    a: 'Yes. Every app runs on its own link with its own private data and saved keys, separate from your other apps.',
   },
   {
     q: 'Can I switch plans or cancel anytime?',
@@ -182,8 +182,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
             Simple hosting, no AI markup.
           </h1>
           <p className="text-sm leading-relaxed text-content-secondary sm:text-base">
-            Use the Claude, Codex, or Gemini subscription you already pay for. GhostBuild stores your code and hosts it
-            live.
+            Use the Gemini, Claude, or ChatGPT you already pay for. GhostBuild puts what you make online.
           </p>
         </header>
 
@@ -302,7 +301,8 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
             <p className="text-content-secondary">
               <strong className="font-medium text-content-primary">Community</strong>{' '}
               <span className="font-mono text-xs text-content-tertiary">($0)</span>: browse public apps, comment, and
-              edit shared projects. Invited friends host free (10 projects, 30 deploys/day, all add-ons).
+              collaborate on shared projects. Invited friends host free (up to 10 apps, databases &amp; file uploads
+              included).
             </p>
             {session ? (
               <LinkButton to="/explore" variant="neutral" size="xs">

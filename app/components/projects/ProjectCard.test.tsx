@@ -45,9 +45,9 @@ describe('a project card', () => {
     expect(unframeable).toContain('theforbiddenfeminine.com');
   });
 
-  it('shows a calm Code badge for code-only projects with no live site', () => {
+  it('shows a calm Files badge for code-only projects with no live site', () => {
     const markup = card({ siteUrl: null });
-    expect(markup).toContain('Code');
+    expect(markup).toContain('Files');
     expect(markup).not.toContain('Open site:');
     expect(markup).not.toContain('Not published yet');
   });
@@ -71,30 +71,30 @@ describe('a project card', () => {
 });
 
 describe('a project card for a project CloudChef ships', () => {
-  it.each(['building', 'deploying', 'superseded'] as const)('says it is shipping while %s', (state) => {
+  it.each(['building', 'deploying', 'superseded'] as const)('says it is going live while %s', (state) => {
     const markup = published({ state, reason: null });
-    expect(markup).toContain('Shipping…');
+    expect(markup).toContain('Going live…');
     expect(markup).toContain('animate-spin');
   });
 
-  it('says what a ship is doing and for how long, and that one not started yet is queued', () => {
-    expect(published({ state: 'queued', reason: null })).toContain('Queued…');
+  it('says what a publish is doing and for how long, and that one not started yet is starting', () => {
+    expect(published({ state: 'queued', reason: null })).toContain('Starting…');
     const building = published({
       state: 'building',
       reason: null,
       step: 'installing',
       stepStartedAt: Date.now() - 83_000,
     });
-    expect(building).toContain('Installing packages…');
+    expect(building).toContain('Setting things up…');
     expect(building).toMatch(/1:2[34]/);
     expect(published({ state: 'deploying', reason: null, step: 'publishing' }, 'https://shop.example.com')).toContain(
       'Going live…',
     );
   });
 
-  it('keeps the Live button available while a new version ships', () => {
+  it('keeps the Live button available while a new version goes live', () => {
     const markup = published({ state: 'building', reason: null }, 'https://shop.example.com');
-    expect(markup).toContain('Shipping…');
+    expect(markup).toContain('Going live…');
     expect(markup).toContain('Open site: Shop');
   });
 
@@ -102,25 +102,25 @@ describe('a project card for a project CloudChef ships', () => {
     const markup = published({ state: 'succeeded', reason: null }, 'https://shop.example.com');
     expect(markup).toContain('Open site: Shop');
     expect(markup).toContain('shop.example.com');
-    expect(markup).not.toMatch(/Shipping…|Didn&#x27;t ship/);
+    expect(markup).not.toMatch(/Going live…|Didn&#x27;t publish/);
   });
 
-  it("says it didn't ship and why, with a way to try again and to view the log", () => {
+  it("says it didn't publish and why, with a way to try again and to see details", () => {
     const markup = published({
       state: 'failed',
       reason: 'The build stopped with an error.',
       onRetry: noop,
       onShowLog: noop,
     });
-    expect(markup).toContain('Didn&#x27;t ship');
+    expect(markup).toContain('Didn&#x27;t publish');
     expect(markup).toContain('The build stopped with an error.');
     expect(markup).toContain('Try again');
-    expect(markup).toContain('View log');
+    expect(markup).toContain('See details');
   });
 
   it('offers no Try again to someone who may only view the project', () => {
     const markup = published({ state: 'failed', reason: null, onShowLog: noop });
     expect(markup).not.toContain('Try again');
-    expect(markup).toContain('View log');
+    expect(markup).toContain('See details');
   });
 });

@@ -30,7 +30,7 @@ export type HostingPlanLimits = {
 const PLAN_LIMITS_BY_TIER = {
   none: {
     tier: 'none',
-    label: 'Invite-only',
+    label: 'Community',
     priceMonthlyUsd: null,
     maxProjects: 0,
     maxDeploysPerDay: 0,

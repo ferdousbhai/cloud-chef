@@ -258,7 +258,7 @@ export async function assertCanDeployProject(
         allowed: false,
         status: 503,
         code: 'platform_deploy_cap_reached',
-        error: 'GhostBuild build capacity is temporarily paused due to high traffic. Please retry shortly.',
+        error: 'Publishing is temporarily paused due to high traffic. Try again shortly.',
         plan,
       };
     }

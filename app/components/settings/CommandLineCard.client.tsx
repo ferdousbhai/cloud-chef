@@ -98,74 +98,15 @@ export function CommandLineCard() {
   return (
     <SettingsCard
       id="command-line"
-      title="AI apps & CLI"
-      description="Connect Gemini, Claude, Antigravity, ChatGPT/Codex, or Chrome extensions via MCP, or use the CLI."
+      title="Connected AI apps"
+      description="Connect Gemini, Claude, or ChatGPT to make and update your apps."
     >
       <div className="mt-3 grid gap-3">
         <McpSetupCard />
-        <details className="rounded-lg border border-bolt-elements-borderColor px-3 py-2 text-xs text-content-secondary">
-          <summary className="cursor-pointer font-medium text-content-primary">Use the terminal CLI instead</summary>
-          <ol className="mt-2.5 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
-            <li>
-              Install: <code className="font-mono text-xs">curl -fsSL https://ghostbuild.dev/install.sh | bash</code>
-            </li>
-            <li>
-              Sign in: <code className="font-mono text-xs">ghostbuild auth login</code>
-            </li>
-            <li>
-              Push and watch: <code className="font-mono text-xs">ghostbuild repo list</code>,{' '}
-              <code className="font-mono text-xs">ghostbuild repo clone &lt;project&gt;</code>,{' '}
-              <code className="font-mono text-xs">ghostbuild run watch</code>.
-            </li>
-          </ol>
-        </details>
       </div>
-      <p className="mt-3 text-xs text-content-tertiary">
-        Connected apps and CLI logins appear below. For scripts or CI, make a token and pass it as GHOSTBUILD_TOKEN or
-        Authorization: Bearer.
-      </p>
-
-      {created !== null ? (
-        <div className="mt-3 grid gap-2 rounded-md border border-bolt-elements-borderColor p-3 text-sm" role="status">
-          <p className="text-content-primary">Copy your token now. It won&apos;t be shown again.</p>
-          <div className="flex min-w-0 items-start gap-2">
-            <code
-              className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere"
-              aria-label="New token"
-            >
-              {created}
-            </code>
-            <Button
-              size="xs"
-              variant="neutral"
-              icon={copied ? <CheckIcon /> : <CopyIcon />}
-              onClick={() => void copy()}
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
-          <Button className="justify-self-start" size="xs" variant="neutral" onClick={() => setCreated(null)}>
-            Done
-          </Button>
-        </div>
-      ) : (
-        <form className="mt-3 flex min-w-0 flex-wrap items-center gap-2" onSubmit={(event) => void create(event)}>
-          <input
-            className="min-w-0 flex-1 rounded-md border border-bolt-elements-borderColor bg-transparent px-2.5 py-1.5 text-sm text-content-primary"
-            value={label}
-            maxLength={60}
-            placeholder="Name it, such as Work laptop"
-            aria-label="Token name"
-            onChange={(event) => setLabel(event.target.value)}
-          />
-          <Button type="submit" size="sm" variant="primary" loading={busy} disabled={label.trim() === ''}>
-            Make a token
-          </Button>
-        </form>
-      )}
 
       {tokens && tokens.length > 0 ? (
-        <ul className="mt-3 grid gap-2" aria-label="Your tokens">
+        <ul className="mt-3 grid gap-2" aria-label="Connected apps and tokens">
           {tokens.map((token) => (
             <li
               key={token.id}
@@ -174,8 +115,8 @@ export function CommandLineCard() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-content-primary">{token.label}</p>
                 <p className="text-xs text-content-tertiary">
-                  Made {formatMediumDate(token.createdAt)} ·{' '}
-                  {token.lastUsedAt ? `last used ${formatMediumDate(token.lastUsedAt)}` : 'not used yet'} · works until{' '}
+                  Added {formatMediumDate(token.createdAt)} ·{' '}
+                  {token.lastUsedAt ? `last used ${formatMediumDate(token.lastUsedAt)}` : 'not used yet'} · expires{' '}
                   {formatMediumDate(token.expiresAt)}
                 </p>
               </div>
@@ -186,6 +127,72 @@ export function CommandLineCard() {
           ))}
         </ul>
       ) : null}
+
+      <details
+        open={created !== null || undefined}
+        className="mt-3 rounded-lg border border-bolt-elements-borderColor px-3 py-2 text-xs text-content-secondary"
+      >
+        <summary className="cursor-pointer font-medium text-content-primary">
+          For developers: terminal &amp; API tokens
+        </summary>
+        <ol className="mt-2.5 grid list-decimal gap-1.5 pl-5 text-sm text-content-secondary">
+          <li>
+            Install: <code className="font-mono text-xs">curl -fsSL https://ghostbuild.dev/install.sh | bash</code>
+          </li>
+          <li>
+            Sign in: <code className="font-mono text-xs">ghostbuild auth login</code>
+          </li>
+          <li>
+            Push and watch: <code className="font-mono text-xs">ghostbuild repo list</code>,{' '}
+            <code className="font-mono text-xs">ghostbuild repo clone &lt;project&gt;</code>,{' '}
+            <code className="font-mono text-xs">ghostbuild run watch</code>.
+          </li>
+        </ol>
+        <p className="mt-3 text-xs text-content-tertiary">
+          For scripts or CI, create a token and pass it as <code className="font-mono">GHOSTBUILD_TOKEN</code> or{' '}
+          <code className="font-mono">Authorization: Bearer</code>.
+        </p>
+
+        {created !== null ? (
+          <div className="mt-3 grid gap-2 rounded-md border border-bolt-elements-borderColor p-3 text-sm" role="status">
+            <p className="text-content-primary">Copy your token now. It won&apos;t be shown again.</p>
+            <div className="flex min-w-0 items-start gap-2">
+              <code
+                className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere"
+                aria-label="New token"
+              >
+                {created}
+              </code>
+              <Button
+                size="xs"
+                variant="neutral"
+                icon={copied ? <CheckIcon /> : <CopyIcon />}
+                onClick={() => void copy()}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+            <Button className="justify-self-start" size="xs" variant="neutral" onClick={() => setCreated(null)}>
+              Done
+            </Button>
+          </div>
+        ) : (
+          <form className="mt-3 flex min-w-0 flex-wrap items-center gap-2" onSubmit={(event) => void create(event)}>
+            <input
+              className="min-w-0 flex-1 rounded-md border border-bolt-elements-borderColor bg-transparent px-2.5 py-1.5 text-sm text-content-primary"
+              value={label}
+              maxLength={60}
+              placeholder="Name it, such as Work laptop"
+              aria-label="Token name"
+              onChange={(event) => setLabel(event.target.value)}
+            />
+            <Button type="submit" size="sm" variant="primary" loading={busy} disabled={label.trim() === ''}>
+              Create token
+            </Button>
+          </form>
+        )}
+      </details>
+
       <FeedbackLine feedback={feedback} />
     </SettingsCard>
   );

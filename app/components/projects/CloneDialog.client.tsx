@@ -33,7 +33,7 @@ export function CloneDialog({
         <AntigravityWalkthrough prompt={aiPrompt} promptLabel="AI prompt" />
         <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2.5">
           <summary className="cursor-pointer text-xs font-medium text-content-secondary">
-            CLI &amp; git commands
+            For developers: terminal &amp; git commands
           </summary>
           <div className="mt-3 grid gap-2.5 text-xs">
             {!canEdit ? (
@@ -45,7 +45,7 @@ export function CloneDialog({
             <CopyableCommand label="ghostbuild command" command={`ghostbuild repo clone ${projectRef}`} />
             <CopyableCommand label="git command" command={`git clone ${gitUrl}`} />
             <p className="text-content-tertiary">
-              If git asks for a password, use a token from{' '}
+              If git asks for a password, create an access token in{' '}
               <a className="underline" href="/settings#command-line">
                 Settings
               </a>

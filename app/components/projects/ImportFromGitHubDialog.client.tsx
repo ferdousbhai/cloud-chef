@@ -185,10 +185,10 @@ export function ImportFromGitHubDialog({
             <p role="status">Checking which repositories GhostBuild can read…</p>
           ) : (
             <div className="grid gap-2">
-              <p>For private repositories, grant CloudChef Import read-only access on GitHub.</p>
+              <p>For private repositories, grant GhostBuild Import read-only access on GitHub.</p>
               {reusable.length > 0 ? (
                 <>
-                  <p>CloudChef Import is already on {reusableLogins}. Confirm on GitHub to use it here.</p>
+                  <p>GhostBuild Import is already on {reusableLogins}. Confirm on GitHub to use it here.</p>
                   <div className="flex flex-wrap gap-2">
                     {reusable.map((account) => (
                       <Button
@@ -222,7 +222,7 @@ export function ImportFromGitHubDialog({
                 >
                   {installed.length > 0 || unreachable.length > 0 || listError !== null
                     ? 'Add GitHub accounts or repositories'
-                    : 'Install CloudChef Import on GitHub'}
+                    : 'Install GhostBuild Import on GitHub'}
                 </Button>
               )}
             </div>

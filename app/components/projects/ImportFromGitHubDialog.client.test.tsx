@@ -98,7 +98,7 @@ describe('ImportFromGitHubDialog', () => {
     await render('org-1');
 
     expect(buttonWithText('Use my GitHub account here')).toBeUndefined();
-    await act(async () => buttonWithText('Install CloudChef Import on GitHub')?.click());
+    await act(async () => buttonWithText('Install GhostBuild Import on GitHub')?.click());
 
     expect(requests[0]?.url).toBe('/api/organizations/github/repositories?orgId=org-1');
     const start = requests.find(({ url }) => url === '/api/organizations/github/start');
@@ -111,9 +111,9 @@ describe('ImportFromGitHubDialog', () => {
     await render(null);
 
     expect(document.body.textContent).toContain(
-      'CloudChef Import is already on ferdousbhai. Confirm on GitHub to use it here.',
+      'GhostBuild Import is already on ferdousbhai. Confirm on GitHub to use it here.',
     );
-    expect(buttonWithText('Install CloudChef Import on GitHub')).toBeUndefined();
+    expect(buttonWithText('Install GhostBuild Import on GitHub')).toBeUndefined();
     await act(async () => buttonWithText('Use my GitHub account here')?.click());
 
     await vi.waitFor(() => expect(window.location.hash).toBe('#github-authorize'));

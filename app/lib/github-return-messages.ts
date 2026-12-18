@@ -12,7 +12,7 @@ const GITHUB_RETURN_MESSAGES = {
   install_not_owner: 'Only the owner of that GitHub account or organization can connect it.',
   install_failed: "GitHub couldn't be connected just now. Try again.",
   connected: 'Connected GitHub.',
-  repositories_updated: 'Updated which repositories CloudChef can reach on GitHub.',
+  repositories_updated: 'Updated which repositories GhostBuild can reach on GitHub.',
 } as const;
 
 export type GitHubReturnMessage = keyof typeof GITHUB_RETURN_MESSAGES;
@@ -24,12 +24,12 @@ export function gitHubReturnMessageText(code: string): string | null {
   return messages.get(code) ?? null;
 }
 
-/** Where a person gives CloudChef's GitHub App another account or repository, said in errors that need it. */
+/** Where a person gives GhostBuild's GitHub App another account or repository, said in errors that need it. */
 export const GITHUB_ACCESS_FIX =
-  "give CloudChef's GitHub App access from Import from GitHub on the home page (only an admin of the account can do this)";
+  "give GhostBuild's GitHub App access from Import from GitHub on the home page (only an admin of the account can do this)";
 
 /** The same, said inside the import dialog, whose button just below gives the App access. */
-export const IMPORT_DIALOG_ACCESS_FIX = "use the GitHub button below to give CloudChef's GitHub App access to it";
+export const IMPORT_DIALOG_ACCESS_FIX = "use the GitHub button below to give GhostBuild's GitHub App access to it";
 
 /** GitHub not answering, or limiting how often it is asked: a passing failure, worth trying again. */
 export const GITHUB_UNREACHABLE = 'GitHub could not be reached just now. Try again in a moment.';

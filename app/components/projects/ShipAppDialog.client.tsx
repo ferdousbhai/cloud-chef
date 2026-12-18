@@ -145,7 +145,7 @@ export function ShipAppDialog({
                 required
                 autoFocus
                 maxLength={80}
-                placeholder="my-project"
+                placeholder="Habit tracker"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 disabled={creating}

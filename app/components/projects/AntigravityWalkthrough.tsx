@@ -12,7 +12,7 @@ import { McpSetupCard } from './McpSetupCard';
 export function AntigravityWalkthrough({
   prompt,
   promptLabel = 'AI prompt',
-  promptStepTitle = 'Paste into Antigravity, Claude, Codex, or Gemini',
+  promptStepTitle = 'Paste into Gemini, Claude, or ChatGPT',
   beforePrompt,
   promptActions,
 }: {
@@ -81,7 +81,7 @@ export function AntigravityWalkthrough({
             aria-expanded={setupPanel === 'mcp'}
             onClick={() => setSetupPanel((current) => (current === 'mcp' ? 'none' : 'mcp'))}
           >
-            {setupPanel === 'mcp' ? 'Hide MCP setup' : 'Connect AI app (MCP)'}
+            {setupPanel === 'mcp' ? 'Hide setup' : 'Connect your AI app'}
           </Button>
           {promptActions}
         </div>
@@ -101,37 +101,38 @@ export function AntigravityWalkthrough({
           aria-expanded={setupPanel === 'cli'}
           onClick={() => setSetupPanel((current) => (current === 'cli' ? 'none' : 'cli'))}
         >
-          {setupPanel === 'cli' ? 'Hide CLI install' : 'Install CLI manually'}
+          {setupPanel === 'cli' ? 'Hide developer setup' : 'For developers: terminal install'}
         </button>
-        <span aria-hidden>·</span>
-        <a
-          href={ANTIGRAVITY_DOWNLOAD_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-content-secondary no-underline hover:text-content-primary hover:underline"
-        >
-          Download Antigravity
-          <ExternalLinkIcon className="size-3" aria-hidden />
-        </a>
       </div>
 
       {setupPanel === 'cli' ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <code
-            aria-label="CLI install command"
-            className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere"
+        <div className="grid gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <code
+              aria-label="CLI install command"
+              className="min-w-0 flex-1 select-all rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-xs text-content-primary wrap-anywhere"
+            >
+              {installCmd}
+            </code>
+            <Button
+              size="xs"
+              variant="neutral"
+              icon={copiedInstall ? <CheckIcon /> : <CopyIcon />}
+              aria-label={copiedInstall ? 'Copied the install command' : 'Copy the install command'}
+              onClick={() => void copyInstall()}
+            >
+              {copiedInstall ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          <a
+            href={ANTIGRAVITY_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1 text-xs text-content-secondary no-underline hover:text-content-primary hover:underline"
           >
-            {installCmd}
-          </code>
-          <Button
-            size="xs"
-            variant="neutral"
-            icon={copiedInstall ? <CheckIcon /> : <CopyIcon />}
-            aria-label={copiedInstall ? 'Copied the install command' : 'Copy the install command'}
-            onClick={() => void copyInstall()}
-          >
-            {copiedInstall ? 'Copied' : 'Copy'}
-          </Button>
+            Download Antigravity
+            <ExternalLinkIcon className="size-3" aria-hidden />
+          </a>
         </div>
       ) : null}
     </div>
@@ -149,16 +150,14 @@ export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode
       prompt={prompt}
       promptLabel="AI prompt"
       promptStepTitle={
-        mode === 'personal'
-          ? 'Paste into Antigravity, Claude, Codex, or Gemini'
-          : 'Open your project folder in your AI agent and paste'
+        mode === 'personal' ? 'Paste into Gemini, Claude, or ChatGPT' : 'Open your folder in your AI app and paste'
       }
       beforePrompt={
         <div role="group" aria-label="What are you starting?" className="flex flex-wrap gap-1.5">
           {(
             [
-              ['personal', 'Build something new'],
-              ['save', 'Save a local folder'],
+              ['personal', 'Make something new'],
+              ['save', 'Put a folder online'],
             ] as const
           ).map(([key, label]) => (
             <button

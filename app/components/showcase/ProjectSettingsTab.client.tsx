@@ -269,7 +269,7 @@ export function ProjectSettingsTab({
 
       <section className="showcase-card grid gap-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-content-primary">Visual cover &amp; profile pin</h2>
+          <h2 className="text-sm font-semibold text-content-primary">Cover image &amp; profile pin</h2>
           <Button
             size="xs"
             variant={pinned ? 'primary' : 'neutral'}
@@ -293,7 +293,7 @@ export function ProjectSettingsTab({
           </div>
           <div className="grid gap-2.5">
             <p className="text-xs leading-relaxed text-content-secondary">
-              Captured when you ship live, or upload a PNG, JPEG, or WebP.
+              Updated automatically when your app goes live, or upload your own image.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {siteUrl ? (
@@ -386,7 +386,7 @@ export function ProjectSettingsTab({
         </div>
         <p className="text-xs text-content-secondary">
           {isPublic
-            ? 'Anyone can open this app, try it, read its code, and remix it.'
+            ? 'Anyone can open this app, try it, and remix their own copy.'
             : 'Only you and people you share this app with can view it.'}
         </p>
         {visibilityBlock ? (
@@ -449,7 +449,7 @@ export function ProjectSettingsTab({
         <div className="grid gap-0.5">
           <h2 className="text-sm font-semibold text-content-error">Delete project</h2>
           <p className="text-xs text-content-secondary">
-            Permanently removes this project, its code, and its live deployment.
+            Permanently deletes this app, its live link, and all saved data.
           </p>
         </div>
         <Button size="xs" variant="danger" icon={<TrashIcon />} onClick={() => setShowDelete(true)}>
@@ -690,11 +690,9 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     <section className="showcase-card grid gap-3 p-5">
       <div className="grid gap-0.5">
         <h2 className="text-sm font-semibold text-content-primary">Custom domains</h2>
-        <p className="text-xs text-content-secondary">
-          {data?.zones.length
-            ? 'Attach a custom domain to this project.'
-            : 'Every live project gets its own GhostBuild URL automatically.'}
-        </p>
+        {!data?.zones.length ? (
+          <p className="text-xs text-content-secondary">Every live app gets its own GhostBuild link automatically.</p>
+        ) : null}
       </div>
       {error ? (
         <p role="alert" className="text-xs text-bolt-elements-icon-error">
@@ -705,7 +703,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
           <Spinner /> Loading domains…
         </p>
       ) : !data.workerName ? (
-        <p className="text-xs text-content-secondary">Ship this project live once to manage domains.</p>
+        <p className="text-xs text-content-secondary">Publish this app once before adding a custom domain.</p>
       ) : (
         <>
           {data.domains.length > 0 ? (

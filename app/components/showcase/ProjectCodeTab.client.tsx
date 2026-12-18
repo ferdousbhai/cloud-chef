@@ -304,13 +304,15 @@ export function ProjectCodeTab({
         </div>
       ) : tree.files.length === 0 ? (
         <div className="showcase-card grid max-w-2xl gap-4 p-6 text-sm text-content-secondary">
-          <h2 className="text-base font-semibold text-content-primary">Ready for code</h2>
+          <h2 className="text-base font-semibold text-content-primary">No files yet</h2>
           <AntigravityWalkthrough
             prompt={quickstartPrompt}
-            promptStepTitle="Open your folder in Antigravity, Claude Code, Codex, or Gemini and paste"
+            promptStepTitle="Paste this into Gemini, Claude, or ChatGPT"
           />
           <details className="rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs">
-            <summary className="cursor-pointer font-medium text-content-secondary">Push directly with git</summary>
+            <summary className="cursor-pointer font-medium text-content-secondary">
+              For developers: push with git
+            </summary>
             <pre className="mt-2 overflow-x-auto rounded bg-bolt-elements-background-depth-2 p-2 font-mono text-[11px] leading-relaxed text-content-primary select-all">
               <code>{`git remote add origin ${gitUrl}\ngit push -u origin main`}</code>
             </pre>
@@ -389,13 +391,15 @@ export function ProjectCodeTab({
                   {blobError}
                 </p>
               ) : blob?.binary ? (
-                <p className="p-6 text-sm text-content-secondary">Binary file ({formatBytes(blob.size)}).</p>
+                <p className="p-6 text-sm text-content-secondary">
+                  Preview not available for this file ({formatBytes(blob.size)}).
+                </p>
               ) : blob ? (
                 <div className="grid">
                   {blob.truncated ? (
                     <p className="border-b border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-4 py-2 text-xs text-content-secondary">
-                      Showing the first {formatBytes(blob.content?.length ?? 0)} of {formatBytes(blob.size)}. Open with
-                      your AI agent or download the ZIP for the full file.
+                      Showing the first {formatBytes(blob.content?.length ?? 0)} of {formatBytes(blob.size)}. Download
+                      the ZIP to see the full file.
                     </p>
                   ) : null}
                   {isMarkdownFile && markdownMode === 'rendered' ? (
@@ -664,7 +668,7 @@ function ProjectCommitsList({
                     </span>
                   ) : stateBadge === 'publishing' ? (
                     <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      Shipping
+                      Going live
                     </span>
                   ) : stateBadge === 'failed' ? (
                     <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
@@ -764,15 +768,14 @@ function DiffFileCard({ file }: { file: ProjectCommitDiffFile }) {
         </span>
       </div>
       {file.binary ? (
-        <p className="px-3 py-2 text-xs text-content-secondary">Binary file changed.</p>
+        <p className="px-3 py-2 text-xs text-content-secondary">Non-text file changed.</p>
       ) : file.truncated && file.before === null && file.after === null ? (
-        <p className="px-3 py-2 text-xs text-content-secondary">Diff omitted because this save is very large.</p>
+        <p className="px-3 py-2 text-xs text-content-secondary">Changes hidden because this update is very large.</p>
       ) : (
         <>
           {file.truncated ? (
             <p className="border-b border-bolt-elements-borderColor bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
-              Preview truncated because this file exceeds the inline diff size budget. Download or clone the project to
-              view the full file.
+              Only part of this file is shown because it’s large. Download the ZIP to see the full file.
             </p>
           ) : null}
           <pre

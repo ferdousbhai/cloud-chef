@@ -42,7 +42,7 @@ export function CopyProjectDialog({
       <Modal title={`Remixing ${name.trim() || project.name}…`}>
         <div className="flex items-center gap-2.5 py-2 text-sm text-content-secondary">
           <Spinner />
-          <span>Creating your own copy with full history…</span>
+          <span>Making your own copy…</span>
         </div>
       </Modal>
     );

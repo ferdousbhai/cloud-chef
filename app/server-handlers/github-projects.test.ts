@@ -335,7 +335,7 @@ describe('GitHub projects', () => {
     };
 
     expect(githubMessage(await changeRepositories(INSTALLATION_ID))).toBe(
-      'Updated which repositories CloudChef can reach on GitHub.',
+      'Updated which repositories GhostBuild can reach on GitHub.',
     );
     // Another installation, with no proof of who controls it, is sent to GitHub to authorize first: nothing is recorded.
     const another = await changeRepositories(INSTALLATION_ID + 1);

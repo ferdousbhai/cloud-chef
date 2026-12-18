@@ -41,7 +41,7 @@ export function createPublicBetaTrustPageHead(options: { title: string; descript
   const head = createSocialPageHead({
     ...options,
     imagePath: '/social-preview-home-v6.png',
-    imageAlt: 'GhostBuild: code and live apps',
+    imageAlt: 'GhostBuild: personal apps made with your own AI',
   });
   return {
     ...head,

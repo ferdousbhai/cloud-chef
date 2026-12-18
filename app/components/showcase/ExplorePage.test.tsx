@@ -45,8 +45,8 @@ describe('ExplorePage', () => {
     expect(markup).toContain('Visit');
   });
 
-  it('renders a clear empty state when no public projects exist yet', async () => {
+  it('renders a clear empty state when no public apps exist yet', async () => {
     const markup = await renderInRouter(<ExplorePage projects={[]} next={null} />);
-    expect(markup).toContain('No public projects yet');
+    expect(markup).toContain('No public apps yet');
   });
 });

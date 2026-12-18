@@ -121,10 +121,10 @@ export function ProjectDeploysTab({
     setRetryingId(run.id);
     try {
       await retryProjectDeploy(projectId, run.id, toWantedWorker ? { toWantedWorker: true } : {});
-      lazyToast.success('Publish started.');
+      lazyToast.success('Update started.');
       await fetchRuns();
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Publish could not be retried. Try again.'));
+      lazyToast.error(messageOf(cause, 'Couldn’t retry the update. Try again.'));
     } finally {
       setRetryingId(null);
     }
@@ -171,12 +171,8 @@ export function ProjectDeploysTab({
       {data.deployments.length === 0 ? (
         <div className="showcase-card grid gap-3 p-6 text-sm text-content-secondary">
           <div className="grid gap-1">
-            <p className="font-semibold text-content-primary">Code only (not live yet)</p>
-            <p>
-              Push an <code className="font-mono text-xs">index.html</code>, a web app with a build script, or a{' '}
-              <code className="font-mono text-xs">ghostbuild.json</code> to{' '}
-              <code className="font-mono text-xs">main</code> and GhostBuild deploys it automatically.
-            </p>
+            <p className="font-semibold text-content-primary">Not live yet</p>
+            <p>Ask your AI to make this a live web app and publish it, and your link will show up here.</p>
           </div>
           {canEdit ? (
             <div>
@@ -185,13 +181,10 @@ export function ProjectDeploysTab({
                 variant="neutral"
                 icon={<CopyIcon />}
                 onClick={() =>
-                  copyPrompt(
-                    enableShippingPrompt(projectRef, window.location.origin),
-                    'Copied shipping prompt for your AI.',
-                  )
+                  copyPrompt(enableShippingPrompt(projectRef, window.location.origin), 'Copied prompt for your AI.')
                 }
               >
-                Copy ship prompt for your AI
+                Copy prompt to go live
               </Button>
             </div>
           ) : null}
@@ -213,7 +206,9 @@ export function ProjectDeploysTab({
                         Preview
                       </span>
                     ) : null}
-                    <code className="font-mono text-xs text-content-primary">{run.branch}</code>
+                    {run.kind !== 'production' || run.branch !== 'main' ? (
+                      <code className="font-mono text-xs text-content-primary">{run.branch}</code>
+                    ) : null}
                     <code className="font-mono text-xs text-content-tertiary">{shortCommit(run.commit)}</code>
                   </div>
                   {run.url ? (
@@ -233,7 +228,7 @@ export function ProjectDeploysTab({
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {data.canViewLogs ? (
                     <Button size="xs" variant="neutral" onClick={() => setLogRun(run)}>
-                      {active ? 'Progress' : 'View log'}
+                      {active ? 'Progress' : 'See details'}
                     </Button>
                   ) : null}
                   {run.state === 'failed' && data.canRetry ? (
@@ -374,9 +369,7 @@ function HealthSummaryCard({
               ? `Safety scan could not finish (${health.safety.skippedFiles === 1 ? '1 file' : `${health.safety.skippedFiles} files`} not scanned).`
               : 'Safety scan could not finish checking every file in this project.'}
           </p>
-          <p className="text-content-secondary">
-            Public publishing is blocked until every eligible file is scanned cleanly.
-          </p>
+          <p className="text-content-secondary">You can make this project public once every file has been checked.</p>
         </div>
       ) : null}
 
@@ -386,7 +379,8 @@ function HealthSummaryCard({
           className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-content-primary"
         >
           <p className="font-medium">
-            Possible secrets were found in your code. Keep keys in Settings → Secrets before sharing publicly.
+            Possible passwords or API keys were found in your files. Move them to Settings → Secrets before sharing
+            publicly.
           </p>
           <ul className="list-disc pl-4 text-content-secondary">
             {visibleFindings.map((item) => (
@@ -514,26 +508,26 @@ function DeployStatusBadge({
     case 'queued':
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-          <Spinner /> Queued
+          <Spinner /> Starting
         </span>
       );
     case 'building':
     case 'deploying':
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-          <Spinner /> {step ? capitalize(step) : capitalize(state)}
+          <Spinner /> {step ? STEP_BADGE_LABELS[step] : state === 'deploying' ? 'Going live' : 'Building'}
         </span>
       );
     case 'failed':
       return (
         <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300">
-          Failed
+          {"Didn't publish"}
         </span>
       );
     case 'not_deployable':
       return (
         <span className="rounded-full bg-bolt-elements-background-depth-2 px-2 py-0.5 text-xs font-medium text-content-secondary">
-          Code only
+          Files only
         </span>
       );
     case 'superseded':
@@ -545,6 +539,10 @@ function DeployStatusBadge({
   }
 }
 
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
+const STEP_BADGE_LABELS = {
+  preparing: 'Getting ready',
+  installing: 'Setting up',
+  building: 'Building',
+  migrating: 'Updating data',
+  publishing: 'Going live',
+} as const satisfies Record<NonNullable<ProjectDeploymentRun['step']>, string>;

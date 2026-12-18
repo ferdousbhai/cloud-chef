@@ -129,12 +129,9 @@ function ExplorePageContent({
   return (
     <main className="mx-auto w-full max-w-[1520px] px-3 pb-16 pt-6 sm:px-6 sm:pt-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="grid gap-1">
-          <h1 className="font-display text-2xl font-medium tracking-[-0.03em] text-content-primary sm:text-3xl">
-            Explore
-          </h1>
-          <p className="text-sm text-content-secondary">Live apps on GhostBuild.</p>
-        </div>
+        <h1 className="font-display text-2xl font-medium tracking-[-0.03em] text-content-primary sm:text-3xl">
+          Explore
+        </h1>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <input
             type="search"
@@ -184,17 +181,17 @@ function ExplorePageContent({
           <div className="showcase-card grid justify-items-center gap-3 px-6 py-16 text-center">
             <p className="text-base font-semibold text-content-primary">
               {trimmedSearch
-                ? `No projects matching “${trimmedSearch}”`
+                ? `No apps matching “${trimmedSearch}”`
                 : sort === 'following'
                   ? 'Your following feed is quiet'
-                  : 'No public projects yet'}
+                  : 'No public apps yet'}
             </p>
             <p className="max-w-sm text-sm text-content-secondary">
               {trimmedSearch
                 ? 'Try a different keyword or clear the search.'
                 : sort === 'following'
-                  ? 'Follow people to see their shipped apps here.'
-                  : 'Make a project public to show it here.'}
+                  ? 'Follow people to see their apps here.'
+                  : 'Make an app public to share it here.'}
             </p>
             {trimmedSearch ? (
               <Button size="sm" variant="neutral" onClick={() => onChangeSearch('')}>

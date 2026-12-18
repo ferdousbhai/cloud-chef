@@ -11,7 +11,7 @@ export const Route = createFileRoute('/')({
     createSocialPageHead({
       title: 'GhostBuild: Use your own AI, ship live',
       description:
-        'Code hosting and live deploys for apps built with Gemini, Claude, Antigravity, or Codex. Connect via MCP or git from desktop, web, or mobile; host live from $5/mo.',
+        'Turn chats in Gemini, Claude, or ChatGPT into live personal apps you can share with a link. Bring your own AI; hosting starts at $5/mo.',
       path: '/',
       imagePath: '/social-preview-home-v6.png',
       imageAlt: 'GhostBuild',

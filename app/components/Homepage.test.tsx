@@ -67,13 +67,13 @@ describe('Homepage', () => {
     expect(text).toContain('Use your own AI. Ship live.');
     expect(text).toContain('Continue with Google');
     expect(text).toContain('$5/mo');
-    expect(text).toContain('ghostbuild.dev/mcp');
+    expect(text).toContain('Connect your AI');
     expect(text).not.toContain('—');
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
 
-    const mcpLink = document.querySelector<HTMLAnchorElement>('a[href="/support#connect-your-ai-app-mcp"]');
+    const mcpLink = document.querySelector<HTMLAnchorElement>('a[href="/support#connect-your-ai-app"]');
     expect(mcpLink).not.toBeNull();
     await act(async () => {
       mcpLink?.click();
@@ -92,7 +92,7 @@ describe('Homepage', () => {
     ).toContain('Connect in Claude');
 
     await act(async () => {
-      tabs.find((tab) => tab.textContent === 'ChatGPT / Codex')?.click();
+      tabs.find((tab) => tab.textContent === 'ChatGPT')?.click();
     });
     expect(
       document.querySelector<HTMLAnchorElement>('a[href="https://chatgpt.com/#settings/Connectors"]')?.textContent,
@@ -131,9 +131,9 @@ describe('Homepage', () => {
   it('shows first-project AI onboarding when signed in with no projects yet', async () => {
     const text = await renderHome(signedInSession);
     expect(text).toContain('Start your first project');
-    expect(text).toContain('Build something new');
-    expect(text).toContain('Save a local folder');
-    expect(text).toContain('Download Antigravity');
+    expect(text).toContain('Make something new');
+    expect(text).toContain('Put a folder online');
+    expect(text).toContain('For developers: terminal install');
     expect(text).not.toContain('Connect Cloudflare');
     expect(document.querySelector('[role="tablist"]')).toBeNull();
     expect(document.querySelector('a[href="/explore"]')).toBeNull();

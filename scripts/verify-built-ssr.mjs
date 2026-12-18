@@ -73,7 +73,7 @@ async function verifyBuiltSsr() {
         if (!body.includes('name="mcp-server" content="https://ghostbuild.dev/mcp"')) {
           errors.push('/ omitted the mcp-server meta tag.');
         }
-        for (const expected of ['Use your own AI. Ship live.', 'Continue with Google', 'ghostbuild.dev/mcp', '$5/mo']) {
+        for (const expected of ['Use your own AI. Ship live.', 'Continue with Google', 'Connect your AI', '$5/mo']) {
           if (!body.includes(expected)) {
             errors.push(`/ omitted expected SSR landing content: ${JSON.stringify(expected)}.`);
           }

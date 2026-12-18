@@ -367,10 +367,7 @@ function DeleteTeam({
       <div className="grid min-w-0 gap-3 text-sm text-content-secondary">
         {intro ? <p className="text-content-primary">{intro}</p> : null}
         <p>Its members and project records are removed from GhostBuild. This can&apos;t be undone.</p>
-        <p>
-          Delete any live projects you want taken down first before removing the space. GitHub App installations on
-          GitHub remain untouched.
-        </p>
+        <p>Delete any live apps you want taken down first. Any connected GitHub accounts stay untouched on GitHub.</p>
         {reauthenticate ? (
           <ReauthenticatePrompt
             reason={`Sign in again to confirm it is you, then return here and delete ${orgName} again.`}

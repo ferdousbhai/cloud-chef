@@ -357,17 +357,17 @@ async function validateAuthorizeParams(
   },
 ): Promise<{ ok: ValidatedAuthorizeRequest } | { error: string }> {
   if (params.responseType !== 'code') {
-    return { error: 'Only authorization code sign-in (response_type=code) is supported.' };
+    return { error: 'This connection link isn’t valid. Try connecting again from your AI app.' };
   }
   if (params.codeChallengeMethod !== 'S256' || !isValidPkceChallenge(params.codeChallenge)) {
-    return { error: 'A valid PKCE S256 code_challenge is required.' };
+    return { error: 'This connection link isn’t valid. Try connecting again from your AI app.' };
   }
   const client = await resolveClientForAuthorize(db, params.clientId);
   if (!client) {
     return { error: 'This app is not registered with GhostBuild yet. Try connecting again from your app.' };
   }
   if (!client.redirectUris.includes(params.redirectUri) || !isAllowedMcpRedirectUri(params.redirectUri)) {
-    return { error: 'The redirect address does not match the registered app.' };
+    return { error: 'This connection link doesn’t match the app that requested it.' };
   }
   return {
     ok: {
@@ -441,7 +441,10 @@ export async function oauthApproveAuthorizeAction({ request, env }: { request: R
   return signedIn(request, env, async ({ session }) => {
     const parsed = approveBodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {
-      return Response.json({ error: 'Invalid authorization request.' }, { status: 400, headers: NO_STORE });
+      return Response.json(
+        { error: 'This connection link isn’t valid. Try again from your AI app.' },
+        { status: 400, headers: NO_STORE },
+      );
     }
     const validated = await validateAuthorizeParams(env.DB, {
       clientId: parsed.data.client_id,

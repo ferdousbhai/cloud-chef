@@ -171,11 +171,6 @@ export const DESCRIPTION_MAX = 300;
 export const BIO_MAX = 300;
 export const COMMENT_MAX = 1000;
 
-/** "3 projects", "1 project". */
-export function countLabel(count: number, one: string, many = `${one}s`): string {
-  return `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? one : many}`;
-}
-
 /** "just now", "5m", "3h", "2d", or a date. */
 export function timeAgo(at: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));

@@ -8,16 +8,18 @@ import settingsStyles from '~/styles/settings.css?url';
 
 export const Route = createFileRoute('/settings')({
   head: () =>
-    createPrivatePageHead('Settings | GhostBuild', 'Manage your GhostBuild profile, hosting plan, and CLI tokens.', [
-      settingsStyles,
-    ]),
+    createPrivatePageHead(
+      'Settings | GhostBuild',
+      'Manage your GhostBuild profile, hosting plan, and connected AI apps.',
+      [settingsStyles],
+    ),
   component: Settings,
 });
 
 function Settings() {
   const { data: session, isPending } = authClient.useSession();
   if (isPending) {
-    return <Loading message="Checking your session…" />;
+    return <Loading message="Loading…" />;
   }
   if (!session) {
     return <SignInPrompt title="Sign in to open settings." />;

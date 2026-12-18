@@ -8,53 +8,58 @@ type McpClientId = 'gemini' | 'claude' | 'antigravity' | 'codex' | 'chrome';
 type McpClientConfig = {
   id: McpClientId;
   label: string;
-  fileHint: string | null;
+  platformHint: string | null;
+  codeHint?: boolean;
   snippetLabel: string;
   snippet: (mcpUrl: string) => string;
   connectHref?: (mcpUrl: string) => string;
   connectLabel?: string;
-  step: (mcpUrl: string) => string;
+  step: string;
+  cliCommand?: (mcpUrl: string) => string;
+  cliLabel?: string;
 };
 
 const MCP_CLIENTS: readonly McpClientConfig[] = [
   {
     id: 'gemini',
     label: 'Gemini',
-    fileHint: 'Web + Android/iOS',
-    snippetLabel: 'Gemini MCP server URL',
+    platformHint: 'Web, iPhone & Android',
+    snippetLabel: 'Gemini connection link',
     snippet: (mcpUrl) => mcpUrl,
     connectHref: (mcpUrl) => `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(mcpUrl)}`,
     connectLabel: 'Connect in Gemini',
-    step: () =>
-      'Click Connect in Gemini (pre-fills this URL), or open gemini.google.com/customize/connectors → Create custom app. Syncs automatically to Gemini on Android and iOS.',
+    step: 'Click Connect in Gemini and sign in with Google. Syncs to Gemini on phone and web.',
   },
   {
     id: 'claude',
     label: 'Claude',
-    fileHint: 'Web, iOS/Android, Mac & CLI',
-    snippetLabel: 'Claude MCP server URL',
+    platformHint: 'Web, Mac, iPhone & Android',
+    snippetLabel: 'Claude connection link',
     snippet: (mcpUrl) => mcpUrl,
     connectHref: () => 'https://claude.ai/directory/ghostbuild',
     connectLabel: 'Connect in Claude',
-    step: (mcpUrl) =>
-      `Click Connect in Claude (syncs to Claude on web, Mac, iOS, and Android). For Claude Code: claude mcp add --transport http ghostbuild ${mcpUrl}`,
+    step: 'Click Connect in Claude and sign in with Google. Syncs across web, Mac, and phone.',
+    cliCommand: (mcpUrl) => `claude mcp add --transport http ghostbuild ${mcpUrl}`,
+    cliLabel: 'Claude Code CLI',
   },
   {
     id: 'codex',
-    label: 'ChatGPT / Codex',
-    fileHint: 'Web, iOS/Android, Mac & CLI',
-    snippetLabel: 'ChatGPT MCP server URL',
+    label: 'ChatGPT',
+    platformHint: 'Web, Mac, iPhone & Android',
+    snippetLabel: 'ChatGPT connection link',
     snippet: (mcpUrl) => mcpUrl,
     connectHref: () => 'https://chatgpt.com/#settings/Connectors',
     connectLabel: 'Open ChatGPT Connectors',
-    step: (mcpUrl) =>
-      `Click Open ChatGPT Connectors (copies this URL) → enable Developer Mode → Create app → paste & connect (syncs to ChatGPT on Mac, iOS, and Android). For Codex CLI: codex mcp add ghostbuild --url ${mcpUrl}`,
+    step: 'Click Open ChatGPT Connectors (copies the link), turn on Developer Mode, click Create app, and paste it in.',
+    cliCommand: (mcpUrl) => `codex mcp add ghostbuild --url ${mcpUrl}`,
+    cliLabel: 'Codex CLI',
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
-    fileHint: '~/.gemini/config/mcp_config.json',
-    snippetLabel: 'Antigravity MCP config',
+    platformHint: '~/.gemini/config/mcp_config.json',
+    codeHint: true,
+    snippetLabel: 'Antigravity config',
     snippet: (mcpUrl) =>
       JSON.stringify(
         {
@@ -67,23 +72,21 @@ const MCP_CLIENTS: readonly McpClientConfig[] = [
         null,
         2,
       ),
-    step: () =>
-      'Add to ~/.gemini/config/mcp_config.json (shared by Antigravity desktop and agy CLI), then authenticate in MCP Servers.',
+    step: 'Add this to ~/.gemini/config/mcp_config.json, then sign in under MCP Servers in Antigravity.',
   },
   {
     id: 'chrome',
-    label: 'Chrome / Other',
-    fileHint: 'Browser extensions & MCP clients',
-    snippetLabel: 'MCP server URL',
+    label: 'Other',
+    platformHint: 'Browser extensions & other AI apps',
+    snippetLabel: 'Connection link',
     snippet: (mcpUrl) => mcpUrl,
-    step: () =>
-      'Paste into Claude in Chrome or another MCP browser extension or client, then sign in with Google when prompted.',
+    step: 'Paste this link into Claude in Chrome or any AI app with custom connectors, then sign in with Google.',
   },
 ] as const;
 
 /**
- * Remote MCP setup snippets for Gemini (web + mobile), Claude, Antigravity (desktop + agy CLI),
- * ChatGPT / Codex, and Chrome agent extensions. Uses OAuth 2.1 at `https://ghostbuild.dev/mcp`.
+ * Remote MCP setup snippets for Gemini (web + mobile), Claude, ChatGPT, Antigravity, and browser extensions.
+ * Uses OAuth 2.1 at `https://ghostbuild.dev/mcp`.
  */
 export function McpSetupCard({ origin }: { origin?: string }) {
   const [selected, setSelected] = useState<McpClientId>('gemini');
@@ -131,7 +134,13 @@ export function McpSetupCard({ origin }: { origin?: string }) {
             </button>
           ))}
         </div>
-        {app.fileHint ? <code className="font-mono text-[11px] text-content-tertiary">{app.fileHint}</code> : null}
+        {app.platformHint ? (
+          app.codeHint ? (
+            <code className="font-mono text-[11px] text-content-tertiary">{app.platformHint}</code>
+          ) : (
+            <span className="text-[11px] text-content-tertiary">{app.platformHint}</span>
+          )
+        ) : null}
       </div>
 
       {app.connectHref && app.connectLabel ? (
@@ -171,7 +180,17 @@ export function McpSetupCard({ origin }: { origin?: string }) {
         </Button>
       </div>
 
-      <p className="text-content-secondary">{app.step(mcpUrl)}</p>
+      <p className="text-content-secondary">{app.step}</p>
+      {app.cliCommand ? (
+        <details className="text-[11px] text-content-tertiary">
+          <summary className="cursor-pointer select-none hover:text-content-secondary">
+            For developers: {app.cliLabel ?? 'terminal'}
+          </summary>
+          <code className="mt-1.5 block overflow-x-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 font-mono text-content-primary select-all">
+            {app.cliCommand(mcpUrl)}
+          </code>
+        </details>
+      ) : null}
       {failed ? (
         <p role="alert" className="text-content-error">
           Could not copy to clipboard.

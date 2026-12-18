@@ -16,7 +16,7 @@ export function TabBuilds({ projectId, onPublished }: { projectId: string; onPub
   return status ? (
     <p role="status" className="mb-4 flex items-center gap-2 text-xs text-content-secondary">
       <Spinner />
-      {status === 'building' ? 'Building in this tab…' : 'Putting it live…'}
+      {status === 'building' ? 'Preparing update…' : 'Going live…'}
     </p>
   ) : null;
 }

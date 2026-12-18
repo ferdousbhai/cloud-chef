@@ -25,7 +25,7 @@ type DescribedApp = z.infer<typeof describeSchema>;
  * OAuth 2.1 consent page for remote MCP clients (Gemini, Claude, Antigravity, ChatGPT/Codex, Chrome extensions).
  */
 export const Route = createFileRoute('/oauth/authorize')({
-  head: () => createPrivatePageHead('Connect app | GhostBuild', 'Authorize an AI app to use GhostBuild.'),
+  head: () => createPrivatePageHead('Connect app | GhostBuild', 'Connect an AI app to GhostBuild.'),
   component: OAuthAuthorizePage,
 });
 
@@ -37,7 +37,7 @@ function OAuthAuthorizePage() {
     return <Loading />;
   }
   if (!session) {
-    return <SignInPrompt title="Sign in to connect your app." returnTo={`/oauth/authorize${searchStr}`} />;
+    return <SignInPrompt title="Sign in to connect your AI app." returnTo={`/oauth/authorize${searchStr}`} />;
   }
   return <ConsentCard searchStr={searchStr} userEmail={session.user.email} />;
 }
@@ -59,7 +59,7 @@ function ConsentCard({ searchStr, userEmail }: { searchStr: string; userEmail: s
       })
       .catch((failure) => {
         if (!canceled) {
-          setLoadError(messageOf(failure, 'This authorization link is invalid or incomplete.'));
+          setLoadError(messageOf(failure, 'This connection link didn’t work. Try connecting again from your AI app.'));
         }
       });
     return () => {
@@ -89,7 +89,7 @@ function ConsentCard({ searchStr, userEmail }: { searchStr: string; userEmail: s
       );
       window.location.assign(answer.redirectTo);
     } catch (failure) {
-      setActionError(messageOf(failure, 'Could not complete authorization. Try again.'));
+      setActionError(messageOf(failure, 'Couldn’t connect right now. Try again.'));
       setBusy(null);
     }
   };
@@ -120,11 +120,12 @@ function ConsentCard({ searchStr, userEmail }: { searchStr: string; userEmail: s
               Connect {described.clientName}
             </h1>
             <p className="text-sm text-content-secondary">
-              Allow <span className="font-medium text-content-primary">{described.clientName}</span> (
-              <span className="font-mono text-xs">{described.redirectHost}</span>) to read, save, and ship GhostBuild
-              projects as <span className="font-medium text-content-primary">{userEmail}</span>.
+              Allow <span className="font-medium text-content-primary">{described.clientName}</span> to create, edit,
+              and publish GhostBuild projects as <span className="font-medium text-content-primary">{userEmail}</span>.
             </p>
-            <p className="text-xs text-content-tertiary">You can disconnect this app anytime in Settings.</p>
+            <p className="text-xs text-content-tertiary">
+              Redirects to <span className="font-mono">{described.redirectHost}</span> · Disconnect anytime in Settings.
+            </p>
             {actionError ? (
               <p role="alert" className="text-sm text-content-error">
                 {actionError}

@@ -18,7 +18,7 @@ const ChooseUsernamePrompt = lazy(() =>
  * Where `ghostbuild auth login` sends the person: approve the code and their local AI agent or CLI is ready immediately.
  */
 export const Route = createFileRoute('/login/device')({
-  head: () => createPrivatePageHead('Connect coding agent | GhostBuild', 'Authorize the ghostbuild CLI.'),
+  head: () => createPrivatePageHead('Connect your AI app | GhostBuild', 'Approve your AI app or terminal connection.'),
   component: DeviceLogin,
 });
 
@@ -33,7 +33,7 @@ function DeviceLogin() {
   if (!session) {
     return (
       <SignInPrompt
-        title="Sign in to connect your coding agent."
+        title="Sign in to connect your AI app."
         returnTo={`/login/device${code ? `?code=${encodeURIComponent(code)}` : ''}`}
       />
     );
@@ -104,7 +104,7 @@ function Approve({ initialCode, userEmail }: { initialCode: string; userEmail: s
             <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
               Connected.
             </h1>
-            <p className="text-sm text-content-secondary">Close this tab and return to your agent or terminal.</p>
+            <p className="text-sm text-content-secondary">Close this tab and go back to your AI app or terminal.</p>
             <div>
               <LinkButton to="/" variant="neutral" size="sm">
                 View your projects
@@ -114,7 +114,7 @@ function Approve({ initialCode, userEmail }: { initialCode: string; userEmail: s
         ) : (
           <form className="grid gap-4" onSubmit={(event) => void approve(event)}>
             <h1 id="device-login-heading" className="font-display text-2xl font-bold text-content-primary">
-              Connect your coding agent
+              Connect your AI app
             </h1>
             <p className="text-sm text-content-secondary">
               {label ? (

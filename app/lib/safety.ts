@@ -18,6 +18,6 @@ export function formatSecretFindingsSummary(findings: readonly SecretFinding[]):
   const where = first.line ? `${first.path} (line ${first.line})` : first.path;
   const more = findings.length > 1 ? ` (+${findings.length - 1} more)` : '';
   return first.kind === 'secret_file'
-    ? `Found a secret file (${first.label}) at ${where}${more}. Remove it from the repository and keep secrets in Settings → Secrets instead.`
-    : `Found a possible ${first.label} in ${where}${more}. Move secrets to Settings → Secrets instead of keeping them in code.`;
+    ? `Found a secret file (${first.label}) at ${where}${more}. Remove it from your project files and keep secrets in Settings → Secrets instead.`
+    : `Found a possible ${first.label} in ${where}${more}. Move secrets to Settings → Secrets instead of keeping them in your files.`;
 }

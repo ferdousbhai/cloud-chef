@@ -186,10 +186,10 @@ export function ProjectCard({
 }
 
 const STEP_LABELS = {
-  preparing: 'Preparing build',
-  installing: 'Installing packages',
+  preparing: 'Getting ready',
+  installing: 'Setting things up',
   building: 'Building',
-  migrating: 'Updating database',
+  migrating: 'Updating data',
   publishing: 'Going live',
 } as const;
 
@@ -200,7 +200,7 @@ function PublishProgress({ deploy }: { deploy: CardDeploy }) {
     return () => window.clearInterval(timer);
   }, []);
   if (!deploy.step) {
-    return <>{deploy.state === 'queued' ? 'Queued…' : 'Shipping…'}</>;
+    return <>{deploy.state === 'queued' ? 'Starting…' : 'Going live…'}</>;
   }
   const seconds = deploy.stepStartedAt ? Math.max(0, Math.floor((now - deploy.stepStartedAt) / 1_000)) : null;
   return (
@@ -220,7 +220,7 @@ function DeployNote({ deploy, title }: { deploy: CardDeploy; title: string }) {
     return (
       <div className="text-xs">
         <Button size="xs" variant="subtle" onClick={deploy.onShowProgress}>
-          View log
+          See details
         </Button>
       </div>
     );
@@ -229,7 +229,7 @@ function DeployNote({ deploy, title }: { deploy: CardDeploy; title: string }) {
     return (
       <div role="alert" className="grid gap-2 text-xs">
         <p className="text-content-secondary">
-          <span className="font-medium text-bolt-elements-icon-error">{"Didn't ship"}</span>
+          <span className="font-medium text-bolt-elements-icon-error">{"Didn't publish"}</span>
           {deploy.reason ? <>. {deploy.reason}</> : null}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -239,7 +239,7 @@ function DeployNote({ deploy, title }: { deploy: CardDeploy; title: string }) {
               variant="neutral"
               icon={<ReloadIcon />}
               loading={deploy.retrying}
-              aria-label={`Try shipping ${title} again`}
+              aria-label={`Try publishing ${title} again`}
               onClick={deploy.onRetry}
             >
               Try again
@@ -247,7 +247,7 @@ function DeployNote({ deploy, title }: { deploy: CardDeploy; title: string }) {
           ) : null}
           {deploy.onShowLog ? (
             <Button size="xs" variant="subtle" onClick={deploy.onShowLog}>
-              View log
+              See details
             </Button>
           ) : null}
         </div>

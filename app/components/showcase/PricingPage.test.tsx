@@ -78,12 +78,12 @@ describe('PricingPage', () => {
     expect(text).toContain('$50');
     expect(text).toContain('50M');
     expect(text).toContain('25 GB');
-    expect(text).toContain('15 / project');
-    expect(text).toContain('ghostbuild.json');
+    expect(text).toContain('15 / app');
+    expect(text).toContain('Databases & file uploads');
     expect(text).toContain('Get Starter');
     expect(text).toContain('Get Pro');
     expect(text).toContain('Get Scale');
-    expect(text).toContain('Do I keep my code if I cancel?');
+    expect(text).toContain('Do I keep my apps if I cancel?');
     expect(text).not.toContain('—');
     expect(document.querySelector('a[href="/sign-in"]')).toBeNull();
 

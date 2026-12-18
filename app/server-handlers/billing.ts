@@ -171,13 +171,16 @@ export function billingPortalAction({ request, env }: { request: Request; env: E
     }
     const stripe = readStripeConfig(env);
     if (!stripe.configured) {
-      return Response.json({ error: 'Billing portal is not configured.' }, { status: 503, headers: NO_STORE });
+      return Response.json(
+        { error: 'Billing settings are not available right now.' },
+        { status: 503, headers: NO_STORE },
+      );
     }
     const plan = await resolveUserHostingPlan(env.DB, env, session.user.id);
     const customerId = plan.subscription?.stripeCustomerId;
     if (!customerId) {
       return Response.json(
-        { error: 'No Stripe subscription found for your account.' },
+        { error: 'No active subscription found for your account.' },
         { status: 404, headers: NO_STORE },
       );
     }
@@ -190,7 +193,7 @@ export function billingPortalAction({ request, env }: { request: Request; env: E
       return Response.json({ url }, { headers: NO_STORE });
     } catch (error) {
       return Response.json(
-        { error: error instanceof Error ? error.message : 'Billing portal could not be opened.' },
+        { error: error instanceof Error ? error.message : 'Billing settings could not be opened.' },
         { status: 502, headers: NO_STORE },
       );
     }

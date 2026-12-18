@@ -114,8 +114,8 @@ function Shared() {
   }
   const can =
     invited.role === 'edit'
-      ? 'You can view, update, and ship changes to this project right away.'
-      : 'You can inspect this project, browse its code, and download it.';
+      ? 'You can view, update, and publish changes to this app right away.'
+      : 'You can view this app, see its files, and download a copy.';
   const title = `${invited.inviterName} shared ${invited.projectName} with you`;
 
   if (!session) {

@@ -123,7 +123,7 @@ export function ProjectsHome() {
         }
         await refreshSession();
         if (!canceled) {
-          setBillingBanner(`Your ${confirmed.limits.label} plan is active. Your space is ready.`);
+          setBillingBanner(`Your ${confirmed.limits.label} plan is active.`);
         }
       })
       .catch(() => {
@@ -244,7 +244,7 @@ export function ProjectsHome() {
           dialogTitle={`Make ${dialog.name} public?`}
           dialogBody={
             <p>
-              Anyone can view this project on your profile, inspect its code, and remix their own copy. Only people you
+              Anyone can view this project on your profile, see how it’s made, and remix their own copy. Only people you
               invite can edit yours.
             </p>
           }
@@ -516,7 +516,7 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       );
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'The deploy could not be retried.'));
+        lazyToast.error(messageOf(error, 'Couldn’t try publishing again.'));
       }
     } finally {
       if (mounted.current) {
@@ -537,7 +537,7 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       lazyToast.success(visibility === 'public' ? `${project.name} is now public.` : `${project.name} is now private.`);
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Visibility could not be updated.'));
+        lazyToast.error(messageOf(error, 'Couldn’t update privacy.'));
       }
     }
   };
@@ -555,7 +555,7 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       lazyToast.success(saved ? `${project.name} pinned to profile.` : `${project.name} unpinned.`);
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Could not update pin status.'));
+        lazyToast.error(messageOf(error, 'Couldn’t update pin.'));
       }
     }
   };
@@ -968,7 +968,7 @@ function announceFinishedPublishes(
     } else if (now.state === 'failed') {
       lazyToast.error(`${project.name} didn’t publish.`, {
         action: {
-          label: 'View log',
+          label: 'See details',
           onClick: () =>
             onDialog({ kind: 'deploy-log', orgProjectId: project.id, deploymentId: now.id, name: project.name }),
         },

@@ -94,6 +94,6 @@ export function loadSharedWithMe(signal?: AbortSignal): Promise<SharedWithMe> {
 /** What someone may do with a project, in a sentence about them. */
 export function roleSentence(name: string, role: ProjectRole): string {
   return role === 'edit'
-    ? `${name} can change this project and put changes live.`
-    : `${name} can look through this project, its history and its code, but not change it.`;
+    ? `${name} can make changes and publish updates to this app.`
+    : `${name} can view this app, its history, and download a copy, but not change it.`;
 }

@@ -37,7 +37,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'Personal software hosting: one place to store your code and deploy live apps with familiar git or MCP. Bring your own AI from $5/mo.',
+          'Make and share personal apps with Gemini, Claude, or ChatGPT. Bring your own AI and go live from $5/mo.',
       },
       { name: 'application-name', content: 'GhostBuild' },
       { name: 'mcp-server', content: 'https://ghostbuild.dev/mcp' },
@@ -132,7 +132,6 @@ function RootNotFoundComponent() {
       <section className="app-error-card app-card mx-auto" aria-labelledby="not-found-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <BrandLink />
-          <span className="app-status-badge">404</span>
         </div>
         <h1 id="not-found-heading" className="app-page-title text-2xl!">
           This page does not exist.

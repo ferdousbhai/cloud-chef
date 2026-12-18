@@ -64,7 +64,7 @@ export function HostingPlanCard() {
           }
           setBanner({
             tone: 'success',
-            text: `Your ${confirmed.limits.label} plan is active. Your space is ready.`,
+            text: `Your ${confirmed.limits.label} plan is active.`,
           });
           clearQuery();
         })
@@ -136,7 +136,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
       const url = await openBillingPortal();
       window.location.assign(url);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Could not open billing portal.'));
+      lazyToast.error(messageOf(error, 'Couldn’t open billing settings.'));
       setBusyPlan(null);
     }
   };
@@ -146,7 +146,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
     status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited' || status.tier === 'pro';
   const measuredUsageSummary =
     status.limits.canHost && status.usage.usageMeasuredAt
-      ? ` · ${formatUsageRequests(status.usage.requests30d ?? 0)} / ${formatUsageRequests(status.limits.includedRequestsPerMonth ?? 0)} reqs (30d) · ${formatUsageStorage(status.usage.storageBytes ?? 0)} / ${status.limits.includedStorageGb ?? 0} GB`
+      ? ` · ${formatUsageRequests(status.usage.requests30d ?? 0)} / ${formatUsageRequests(status.limits.includedRequestsPerMonth ?? 0)} visits (30d) · ${formatUsageStorage(status.usage.storageBytes ?? 0)} / ${status.limits.includedStorageGb ?? 0} GB`
       : '';
 
   return (
@@ -182,10 +182,10 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
           </div>
           <p className="text-xs text-content-secondary">
             {status.limits.canHost
-              ? `${status.usage.projectCount} / ${status.limits.maxProjects} projects · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} deploys today${measuredUsageSummary}${status.limits.allowAddons ? ' · DB, storage & KV enabled' : ' · static & lightweight apps'}`
+              ? `${status.usage.projectCount} / ${status.limits.maxProjects} apps · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} updates today${measuredUsageSummary}${status.limits.allowAddons ? ' · databases & file uploads included' : ' · websites & simple apps'}`
               : status.stripeEnabled
-                ? 'Pick a plan to host your own projects. Browsing, commenting, and editing shared projects are free.'
-                : 'Personal hosting is currently invite-only. Browsing, commenting, and editing shared projects are free.'}
+                ? 'Pick a plan to host your own apps. Browsing, commenting, and collaborating on shared apps are free.'
+                : 'Personal hosting is currently invite-only. Browsing, commenting, and collaborating on shared apps are free.'}
           </p>
         </div>
         {status.subscription?.canOpenPortal ? (
@@ -203,9 +203,9 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
               <span className="font-mono text-xs text-content-secondary">$5/mo</span>
             </div>
             <ul className="grid gap-1 text-xs text-content-secondary">
-              <li>3 projects · 1M reqs/mo · 1 GB</li>
-              <li>10 deploys/day · 1 collaborator</li>
-              <li>Static &amp; lightweight HTTPS apps</li>
+              <li>3 apps · 1M visits/mo · 1 GB</li>
+              <li>10 updates/day · 1 collaborator</li>
+              <li>Websites &amp; simple apps</li>
             </ul>
             {status.tier === 'none' ? (
               status.stripeEnabled ? (
@@ -232,9 +232,9 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
               <span className="font-mono text-xs text-content-secondary">$20/mo</span>
             </div>
             <ul className="grid gap-1 text-xs text-content-secondary">
-              <li>20 projects · 10M reqs/mo · 5 GB</li>
-              <li>60 deploys/day · 5 collaborators</li>
-              <li>Databases, storage &amp; KV add-ons</li>
+              <li>20 apps · 10M visits/mo · 5 GB</li>
+              <li>60 updates/day · 5 collaborators</li>
+              <li>Databases &amp; file uploads</li>
             </ul>
             {status.tier === 'pro' ? (
               <span className="text-xs font-medium text-content-success">Current plan</span>
@@ -259,9 +259,9 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
               <span className="font-mono text-xs text-content-secondary">$50/mo</span>
             </div>
             <ul className="grid gap-1 text-xs text-content-secondary">
-              <li>50 projects · 50M reqs/mo · 25 GB</li>
-              <li>150 deploys/day · 15 collaborators</li>
-              <li>DB, storage &amp; KV for high traffic</li>
+              <li>50 apps · 50M visits/mo · 25 GB</li>
+              <li>150 updates/day · 15 collaborators</li>
+              <li>Databases &amp; file uploads</li>
             </ul>
             {status.stripeEnabled ? (
               <Button
@@ -336,7 +336,8 @@ function OperatorInvitesCard() {
       <div className="grid gap-0.5">
         <h2 className="text-sm font-semibold text-content-primary">Invited friends (free hosting)</h2>
         <p className="text-xs text-content-secondary">
-          People listed here get free hosting (10 projects, 30 deploys/day, all add-ons) when they sign in with Google.
+          People listed here get free hosting (10 apps, 30 updates/day, databases &amp; file uploads included) when they
+          sign in with Google.
         </p>
       </div>
       <form className="grid gap-2 sm:grid-cols-[1fr_160px_auto]" onSubmit={(event) => void submit(event)}>

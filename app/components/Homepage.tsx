@@ -33,14 +33,9 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
       ) : (
         <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-10 pb-8 pt-8 sm:gap-12 sm:pt-14">
           <section className="mx-auto grid w-full max-w-lg justify-items-center gap-5 text-center">
-            <div className="grid gap-2.5">
-              <h1 className="font-display text-[clamp(2.25rem,4.8vw,3.5rem)] font-medium leading-[1.06] tracking-[-0.038em] text-content-primary text-balance">
-                Use your own AI. Ship live.
-              </h1>
-              <p className="text-sm text-content-secondary sm:text-[15px]">
-                Code hosting and live deploys via MCP or git.
-              </p>
-            </div>
+            <h1 className="font-display text-[clamp(2.25rem,4.8vw,3.5rem)] font-medium leading-[1.06] tracking-[-0.038em] text-content-primary text-balance">
+              Use your own AI. Ship live.
+            </h1>
             <div className="grid w-full justify-items-center gap-2.5">
               <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
               <p className="font-mono text-xs text-content-tertiary">
@@ -49,14 +44,14 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
                 </Link>
                 {' · '}
                 <a
-                  href="/support#connect-your-ai-app-mcp"
+                  href="/support#connect-your-ai-app"
                   onClick={(event) => {
                     event.preventDefault();
                     setConnectOpen(true);
                   }}
                   className="text-content-secondary no-underline hover:text-content-primary"
                 >
-                  ghostbuild.dev/mcp
+                  Connect your AI
                 </a>
               </p>
             </div>
@@ -67,11 +62,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
       )}
 
       {connectOpen ? (
-        <Modal
-          onClose={() => setConnectOpen(false)}
-          title="Connect your AI"
-          description="Use Gemini, Claude, Antigravity, Codex, or Chrome extensions directly with your GhostBuild repos."
-        >
+        <Modal onClose={() => setConnectOpen(false)} title="Connect your AI">
           <McpSetupCard />
         </Modal>
       ) : null}

@@ -128,12 +128,12 @@ export function ProjectPreviewTile({
             {shipping ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
                 <span className="size-1.5 animate-pulse rounded-full bg-(--cc-content-warning)" aria-hidden />
-                Shipping
+                Going live
               </span>
             ) : !siteUrl ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
                 <CodeIcon className="size-3" aria-hidden />
-                Code
+                Files
               </span>
             ) : null}
             {pinned ? (

@@ -16,7 +16,7 @@ export const Route = createFileRoute('/reports')({
 function ReportsPage() {
   const { data: session, isPending } = authClient.useSession();
   if (isPending) {
-    return <Loading message="Checking your session…" />;
+    return <Loading message="Loading…" />;
   }
   if (!session) {
     return <SignInPrompt title="Sign in to see reports." returnTo="/reports" />;

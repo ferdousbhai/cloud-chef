@@ -43,15 +43,11 @@ describe('ShipAppDialog', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await renderDialog();
 
-    expect(document.querySelector(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`)?.textContent).toContain(
-      'Download Antigravity',
-    );
-
     const promptText = () => document.querySelector('[aria-label="AI prompt"]')?.textContent ?? '';
     expect(promptText()).toContain('build a project');
 
     const saveButton = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Save a local folder',
+      (button) => button.textContent === 'Put a folder online',
     );
     await act(async () => saveButton?.click());
     expect(promptText()).toContain('save this folder as a project');
@@ -61,40 +57,43 @@ describe('ShipAppDialog', () => {
     expect(writeText).toHaveBeenCalledWith(promptText());
 
     const mcpToggle = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Connect AI app (MCP)',
+      (button) => button.textContent === 'Connect your AI app',
     );
     await act(async () => mcpToggle?.click());
-    expect(document.querySelector('[aria-label="Gemini MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Gemini connection link"]')?.textContent).toContain('/mcp');
     const claudeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
       (button) => button.textContent === 'Claude',
     );
     await act(async () => claudeTab?.click());
-    expect(document.querySelector('[aria-label="Claude MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Claude connection link"]')?.textContent).toContain('/mcp');
     const antigravityTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
       (button) => button.textContent === 'Antigravity',
     );
     await act(async () => antigravityTab?.click());
-    expect(document.querySelector('[aria-label="Antigravity MCP config"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Antigravity config"]')?.textContent).toContain('/mcp');
     const codexTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
-      (button) => button.textContent === 'ChatGPT / Codex',
+      (button) => button.textContent === 'ChatGPT',
     );
     await act(async () => codexTab?.click());
-    expect(document.querySelector('[aria-label="ChatGPT MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="ChatGPT connection link"]')?.textContent).toContain('/mcp');
     expect(document.querySelector('a[href="https://chatgpt.com/#settings/Connectors"]')?.textContent).toContain(
       'Open ChatGPT Connectors',
     );
     const chromeTab = [...document.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(
-      (button) => button.textContent === 'Chrome / Other',
+      (button) => button.textContent === 'Other',
     );
     await act(async () => chromeTab?.click());
-    expect(document.querySelector('[aria-label="MCP server URL"]')?.textContent).toContain('/mcp');
+    expect(document.querySelector('[aria-label="Connection link"]')?.textContent).toContain('/mcp');
 
     const installToggle = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Install CLI manually',
+      (button) => button.textContent === 'For developers: terminal install',
     );
     await act(async () => installToggle?.click());
     expect(document.querySelector('[aria-label="CLI install command"]')?.textContent).toContain(
       '/install.sh | bash && ghostbuild auth login',
+    );
+    expect(document.querySelector(`a[href="${ANTIGRAVITY_DOWNLOAD_URL}"]`)?.textContent).toContain(
+      'Download Antigravity',
     );
   });
 

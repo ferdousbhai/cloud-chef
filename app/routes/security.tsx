@@ -72,7 +72,10 @@ function SecurityPage() {
         <p>Stop and report if you encounter sensitive data.</p>
       </TrustSection>
       <TrustSection title="Not an incident channel">
-        <p>Contain exposed credentials immediately by revoking your CLI tokens in Settings and rotating app secrets.</p>
+        <p>
+          Contain exposed credentials immediately by removing connected apps or tokens in Settings and rotating app
+          secrets.
+        </p>
         <TrustPairs
           items={[
             TRUST_EMERGENCY_PAIR,

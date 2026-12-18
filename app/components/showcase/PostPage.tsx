@@ -339,12 +339,12 @@ function ProjectPageContent({
         <div className="showcase-card mb-5 flex flex-wrap items-center justify-between gap-3 border-content-success/30 bg-background-success px-4 py-3 text-xs">
           <div className="grid gap-0.5">
             <p className="font-semibold text-content-primary">
-              {project.siteUrl ? 'Your remix is live.' : 'Your remix is building…'}
+              {project.siteUrl ? 'Your remix is live.' : 'Getting your remix ready…'}
             </p>
             <p className="text-content-secondary">
               {project.siteUrl
-                ? 'Paste this into your AI agent to edit and ship changes.'
-                : 'Deploying now. Paste this into your AI agent to edit it.'}
+                ? 'Paste this into your AI to customize it.'
+                : 'Going live now. Paste this into your AI to customize it.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -380,8 +380,8 @@ function ProjectPageContent({
         {hasLiveSite ? (
           <ProjectTabButton active={effectiveTab === 'preview'} label="Preview" onClick={() => selectTab('preview')} />
         ) : null}
-        <ProjectTabButton active={effectiveTab === 'code'} label="Code" onClick={() => selectTab('code')} />
-        <ProjectTabButton active={effectiveTab === 'shipping'} label="Shipping" onClick={() => selectTab('shipping')} />
+        <ProjectTabButton active={effectiveTab === 'code'} label="Files" onClick={() => selectTab('code')} />
+        <ProjectTabButton active={effectiveTab === 'shipping'} label="Updates" onClick={() => selectTab('shipping')} />
         <ProjectTabButton
           active={effectiveTab === 'comments'}
           label="Comments"
@@ -410,7 +410,7 @@ function ProjectPageContent({
 
       {effectiveTab === 'code' ? (
         ProjectCodeTab ? (
-          <Suspense fallback={<TabLoading label="Loading code…" />}>
+          <Suspense fallback={<TabLoading label="Loading files…" />}>
             {/* oxlint-disable-next-line react/static-components */}
             <ProjectCodeTab
               projectId={project.id}
@@ -420,13 +420,13 @@ function ProjectPageContent({
             />
           </Suspense>
         ) : (
-          <TabLoading label="Loading code…" />
+          <TabLoading label="Loading files…" />
         )
       ) : null}
 
       {effectiveTab === 'shipping' ? (
         ProjectDeploysTab ? (
-          <Suspense fallback={<TabLoading label="Loading shipping status…" />}>
+          <Suspense fallback={<TabLoading label="Loading updates…" />}>
             {/* oxlint-disable-next-line react/static-components */}
             <ProjectDeploysTab
               projectId={project.id}
@@ -436,7 +436,7 @@ function ProjectPageContent({
             />
           </Suspense>
         ) : (
-          <TabLoading label="Loading shipping status…" />
+          <TabLoading label="Loading updates…" />
         )
       ) : null}
 

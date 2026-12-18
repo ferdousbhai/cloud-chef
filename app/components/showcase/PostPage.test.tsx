@@ -29,12 +29,12 @@ async function renderInRouter(element: ReactNode): Promise<string> {
 }
 
 describe('visual project page', () => {
-  it('renders Preview, Code, Shipping, Comments tabs, browser preview bar, Remix, With AI, description, and remix lineage', async () => {
+  it('renders Preview, Files, Updates, Comments tabs, browser preview bar, Remix, With AI, description, and remix lineage', async () => {
     const markup = await renderInRouter(<PostPage project={SAMPLE_PROJECT} />);
     expect(markup).toContain('role="tablist"');
     expect(markup).toContain('Preview');
-    expect(markup).toContain('Code');
-    expect(markup).toContain('Shipping');
+    expect(markup).toContain('Files');
+    expect(markup).toContain('Updates');
     expect(markup).toContain('Comments');
     expect(markup).not.toContain('>Settings<');
     expect(markup).not.toContain('Ask Gemini');
@@ -70,8 +70,8 @@ describe('visual project page', () => {
       />,
     );
     expect(markup).toContain('Private');
-    expect(markup).toContain('Code');
-    expect(markup).toContain('Shipping');
+    expect(markup).toContain('Files');
+    expect(markup).toContain('Updates');
     expect(markup).toContain('Comments');
     expect(markup).toContain('Settings');
     expect(markup).toContain('With AI');

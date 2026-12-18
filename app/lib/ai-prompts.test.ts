@@ -19,6 +19,7 @@ describe('AI prompt builders', () => {
   });
 
   it('reference SKILL.md and install.sh fallback, cover zero-config, code-first, and shipping flows, and avoid leaking secret values', () => {
+    expect(buildPersonalProjectPrompt()).toContain('GhostBuild MCP tools');
     expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/cli/SKILL.md');
     expect(buildPersonalProjectPrompt()).toContain('https://ghostbuild.dev/install.sh');
     expect(buildPersonalProjectPrompt()).toContain('build a project');

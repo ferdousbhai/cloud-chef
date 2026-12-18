@@ -72,7 +72,7 @@ describe('the sign-in prompt', () => {
   it('shows the ready state without prompting to sign in again when already signed in', async () => {
     const { text, buttons } = await renderPrompt(signedInWithUsername, { title: 'Sign in to CloudChef' });
     expect(text).toContain('You’re signed in');
-    expect(text).toContain('Your space is ready.');
+    expect(text).not.toContain('Your space is ready.');
     expect(buttons).not.toContain('Continue with Google');
     expect(text).not.toContain('Cloudflare');
   });

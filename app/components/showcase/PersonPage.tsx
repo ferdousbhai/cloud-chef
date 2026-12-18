@@ -4,7 +4,7 @@ import { Button } from '@ui/Button';
 import { lazyToast } from '~/lib/lazy-toast';
 import { messageOf } from '~/lib/json-request';
 import { loadPersonProjects, setBio } from '~/lib/showcase-api';
-import { BIO_MAX, countLabel, type PublicPerson, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
+import { BIO_MAX, type PublicPerson, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { Avatar } from './Avatar';
 import { ShowcaseProjectCard } from './ShowcaseProjectCard';
@@ -261,13 +261,13 @@ function PersonPageContent({
             <p className="text-base font-semibold text-content-primary">
               {projects.length === 0 ? 'No public projects yet' : 'No projects in this view'}
             </p>
-            <p className="max-w-sm text-sm text-content-secondary">
-              {projects.length === 0
-                ? own
+            {projects.length === 0 ? (
+              <p className="max-w-sm text-sm text-content-secondary">
+                {own
                   ? 'Switch a project to Public in Settings to show it here.'
-                  : `When ${person.name} shares a public project, it appears here.`
-                : 'Switch back to All to see every public project.'}
-            </p>
+                  : `When ${person.name} shares a public project, it appears here.`}
+              </p>
+            ) : null}
           </div>
         ) : (
           <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
@@ -351,8 +351,8 @@ function EditBioButton({ bio, onSaved }: { bio: string | null; onSaved: (bio: st
                 className="w-full rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-2.5 text-sm text-content-primary"
               />
               <div className="flex items-center justify-between text-xs text-content-tertiary">
-                <span>
-                  {countLabel(text.length, 'character')} / {BIO_MAX}
+                <span className="tabular-nums">
+                  {text.length} / {BIO_MAX}
                 </span>
               </div>
               {error ? (

@@ -16,7 +16,7 @@ function PrivacyPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.privacy}
-      summary="GhostBuild is operated by SummonGhost, Inc. Sign in with Google, build with your own AI coding agent, and store and host your projects on GhostBuild’s managed infrastructure."
+      summary="GhostBuild is operated by SummonGhost, Inc. Sign in with Google, build with your own AI app, and host your projects on GhostBuild."
     >
       <TrustSection title="Operator">
         <TrustPairs
@@ -31,16 +31,16 @@ function PrivacyPage() {
         <ul>
           <li>
             <strong>Google account profile:</strong> your Google subject ID, verified email address, display name,
-            profile image URL, and the GhostBuild `@username` and bio you choose.
+            profile image URL, and the GhostBuild <code>@username</code> and bio you choose.
           </li>
           <li>
-            <strong>Sessions &amp; CLI tokens:</strong> hashed session cookies and hashed personal command-line tokens
-            for your local git and AI tools.
+            <strong>Sessions &amp; connected apps:</strong> hashed session cookies and hashed access tokens for your
+            connected AI apps and developer tools.
           </li>
           <li>
-            <strong>Projects &amp; deployments:</strong> git repositories, commit history, build logs, live deployment
-            metadata, environment secret names (secret values are passed straight to isolated runtime storage and never
-            stored in GhostBuild’s control-plane database), collaborator shares, and comment threads.
+            <strong>Projects &amp; live apps:</strong> your project files, version history, build logs, live site
+            details, secret names (secret values are passed straight to isolated runtime storage and never stored in
+            GhostBuild’s control-plane database), collaborator shares, and comment threads.
           </li>
           <li>
             <strong>Optional GitHub imports:</strong> when you choose to import from GitHub, installation metadata used
@@ -64,9 +64,9 @@ function PrivacyPage() {
 
       <TrustSection title="Your controls">
         <p>
-          From <Link to="/settings">Settings → Privacy &amp; data</Link>, you can download a JSON copy of your account
-          record or permanently delete your GhostBuild account after a fresh Google sign-in. You can download any
-          project’s source code anytime via <strong>Download ZIP</strong> or <code>git clone</code>.
+          From <Link to="/settings">Settings → Your data</Link>, you can download a copy of your account record or
+          permanently delete your GhostBuild account after a fresh Google sign-in. You can download any project’s files
+          anytime via <strong>Download ZIP</strong>.
         </p>
         <p>
           For privacy questions or deletion help, contact <Link to="/support">Support</Link>.

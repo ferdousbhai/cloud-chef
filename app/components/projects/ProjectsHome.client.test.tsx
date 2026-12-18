@@ -210,7 +210,7 @@ describe('ProjectsHome', () => {
     expect(card('Booking site').querySelector('a[href="https://booking.example.workers.dev"]')).not.toBeNull();
     expect(card('Booking site').querySelector('iframe[src="https://booking.example.workers.dev"]')).not.toBeNull();
     expect(card('Draft').querySelector('button[aria-label="Work on Draft with AI"]')).not.toBeNull();
-    expect(card('Draft').textContent).toContain('Code');
+    expect(card('Draft').textContent).toContain('Files');
     expect(card('Draft').querySelector('a[aria-label^="Open site:"]')).toBeNull();
     expect(document.querySelector('#my-projects')?.parentElement?.querySelector(ADD)).not.toBeNull();
     expect(await addChoices()).toEqual(['Blank project', 'Import from GitHub', 'Upload a ZIP']);
@@ -226,7 +226,7 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => card('Storefront'));
 
     expect(document.querySelector('#team-projects')).toBeNull();
-    expect(card('Storefront').textContent).toContain('Shipping…');
+    expect(card('Storefront').textContent).toContain('Going live…');
     expect([...document.querySelectorAll('li h3')].map((title) => title.textContent)).toEqual(['Storefront', 'Draft']);
     expect(card('Storefront').textContent).not.toMatch(/Owner|Can edit/);
   });
@@ -238,9 +238,9 @@ describe('ProjectsHome', () => {
 
     expect(document.querySelector('#my-projects')?.textContent).toBe('My projects');
     expect(document.querySelector(ADD)).not.toBeNull();
-    expect(document.body.textContent).toContain('Download Antigravity');
-    expect(document.body.textContent).toContain('Build something new');
-    expect(document.body.textContent).toContain('Save a local folder');
+    expect(document.body.textContent).toContain('For developers: terminal install');
+    expect(document.body.textContent).toContain('Make something new');
+    expect(document.body.textContent).toContain('Put a folder online');
   });
 
   it("shows a team admin the team's projects, with no section of their own", async () => {
@@ -293,23 +293,23 @@ describe('ProjectsHome', () => {
     await render('user-publishing');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain('Shipping…');
-    expect(card('Docs').textContent).toContain('Code');
-    expect(card('Docs').textContent).not.toContain('Shipping');
+    expect(card('Storefront').textContent).toContain('Going live…');
+    expect(card('Docs').textContent).toContain('Files');
+    expect(card('Docs').textContent).not.toContain('Going live');
 
     const listed = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === '/api/org-projects').length;
     const before = listed();
     teamProjects = [{ ...uploaded({ state: 'deploying' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 1);
-    expect(card('Storefront').textContent).toContain('Shipping…');
+    expect(card('Storefront').textContent).toContain('Going live…');
     expect(card('Storefront').querySelector('a[href="https://storefront.example.com"]')).not.toBeNull();
 
     const announced = vi.spyOn(lazyToast, 'success');
     teamProjects = [{ ...uploaded({ state: 'succeeded' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 2);
-    expect(card('Storefront').textContent).not.toContain('Shipping…');
+    expect(card('Storefront').textContent).not.toContain('Going live…');
     expect(announced).toHaveBeenCalledTimes(1);
     expect(announced).toHaveBeenCalledWith(
       'Storefront is live.',
@@ -327,30 +327,30 @@ describe('ProjectsHome', () => {
     await render('user-progress');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain('Installing packages…');
-    await click(card('Storefront'), 'View log');
+    expect(card('Storefront').textContent).toContain('Setting things up…');
+    await click(card('Storefront'), 'See details');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('added 312 packages'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Progress');
   });
 
-  it("says a project didn't ship, tries again, and shows its log", async () => {
+  it("says a project didn't publish, tries again, and shows its details", async () => {
     context = teamAdmin;
     deployRoutes = { log: 'npm run build\nError: Cannot find module "./missing"' };
     teamProjects = [uploaded({ state: 'failed', failureStage: 'build', reason: 'The build stopped with an error.' })];
     await render('user-failed');
     await vi.waitFor(() => card('Storefront'));
 
-    expect(card('Storefront').textContent).toContain("Didn't ship. The build stopped with an error.");
+    expect(card('Storefront').textContent).toContain("Didn't publish. The build stopped with an error.");
 
-    await click(card('Storefront'), 'View log');
+    await click(card('Storefront'), 'See details');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('Cannot find module'));
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('What happened');
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')?.click());
 
     await click(card('Storefront'), 'Try again');
-    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Queued…'));
+    await vi.waitFor(() => expect(card('Storefront').textContent).toContain('Starting…'));
     expect(deployRequests).toEqual([{ deploymentId: 'deployment-1' }]);
-    expect(card('Storefront').textContent).not.toContain("Didn't ship");
+    expect(card('Storefront').textContent).not.toContain("Didn't publish");
   });
 
   it('shows the server message when the publish log is temporarily unavailable', async () => {
@@ -360,7 +360,7 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => card('Storefront'));
 
     expect(buttons(card('Storefront'))).not.toContain('Try again');
-    await click(card('Storefront'), 'View log');
+    await click(card('Storefront'), 'See details');
     await vi.waitFor(() =>
       expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
         'The hosting runtime is being updated. Try again in a few minutes.',
@@ -457,7 +457,7 @@ describe('ProjectsHome', () => {
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Database shop-data'));
     const text = dialog()?.textContent ?? '';
     expect(text).toContain('can’t be undone');
-    expect(text).toContain('Deployment storefront');
+    expect(text).toContain('Live app storefront');
     expect(text).toContain('File storage shared-files: another app uses it');
 
     const confirm = () =>
@@ -500,9 +500,9 @@ describe('ProjectsHome', () => {
     await render('user-code-only');
     await vi.waitFor(() => card('Notes'));
 
-    expect(card('Storefront').textContent).toContain('Code');
-    expect(card('Storefront').textContent).not.toContain("Didn't ship");
-    expect(card('Notes').textContent).toContain('Code');
+    expect(card('Storefront').textContent).toContain('Files');
+    expect(card('Storefront').textContent).not.toContain("Didn't publish");
+    expect(card('Notes').textContent).toContain('Files');
     expect(card('Notes').textContent).not.toContain('Not published yet');
   });
 });

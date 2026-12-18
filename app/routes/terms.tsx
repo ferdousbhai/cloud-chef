@@ -16,7 +16,7 @@ function TermsPage() {
   return (
     <TrustPage
       title={TRUST_PAGE_HEADINGS.terms}
-      summary="These terms govern the GhostBuild public beta: storing code, shipping live apps on GhostBuild’s managed infrastructure, and sharing or remixing projects."
+      summary="These terms cover the GhostBuild public beta: saving projects, publishing live apps on GhostBuild hosting, and sharing or remixing projects."
     >
       <TrustSection title="Agreement">
         <p>
@@ -27,13 +27,13 @@ function TermsPage() {
 
       <TrustSection title="Your projects and content">
         <p>
-          You retain ownership of the code and content you push to GhostBuild. When you mark a project{' '}
-          <strong>Public</strong>, you allow anyone to view its page, try its live app, read its code, and create their
-          own remix. Only people you explicitly invite can edit your copy.
+          You keep ownership of the projects and files you save on GhostBuild. When you mark a project{' '}
+          <strong>Public</strong>, anyone can view its page, try its live app, see its files, and make their own remix.
+          Only people you explicitly invite can edit yours.
         </p>
         <p>
-          Do not commit secrets, API keys, or `.env` files to repositories; store runtime secrets via GhostBuild
-          Settings or <code>ghostbuild secret set</code>.
+          Do not save passwords, API keys, or <code>.env</code> files in your project files; store secrets in GhostBuild
+          Settings.
         </p>
       </TrustSection>
 

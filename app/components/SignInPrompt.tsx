@@ -42,7 +42,6 @@ export function SignInPrompt({
   if (session) {
     return (
       <PromptCard title="You’re signed in" showBrand={showBrand} embedded={embedded}>
-        <p className="mt-2 text-sm text-content-secondary">Your space is ready.</p>
         <Suspense fallback={null}>
           <ChooseUsernamePrompt />
         </Suspense>
@@ -133,7 +132,7 @@ export function SessionCheckError({ className }: { className?: string }) {
   return (
     <div className={classNames('grid gap-3', className)} role="alert">
       <p className="text-sm text-content-secondary">
-        GhostBuild couldn&apos;t check your session. Check your connection and try again.
+        Couldn&apos;t check if you&apos;re signed in. Check your internet connection and try again.
       </p>
       <div>
         <Button size="sm" variant="neutral" onClick={retrySession}>

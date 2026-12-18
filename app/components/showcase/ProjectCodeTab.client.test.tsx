@@ -103,7 +103,7 @@ describe('ProjectCodeTab commit diff truncation visibility', () => {
     });
 
     // Server-side partial truncation notice must be shown even though `after` is non-null.
-    expect(host.textContent).toContain('Preview truncated');
+    expect(host.textContent).toContain('Only part of this file is shown because it’s large.');
     // Line count indicator and expand toggle must appear instead of silently dropping lines 201..245.
     expect(host.textContent).toContain('Showing 200 of 245 lines (+45 hidden)');
     expect(host.textContent).not.toContain('line 245');
@@ -148,11 +148,11 @@ describe('ProjectCodeTab after a publish', () => {
     const file = (path: string, oid: string) => ({ path, mode: '100644', oid: oid.repeat(40) });
 
     await show(0);
-    expect(host.textContent).toContain('Ready for code');
+    expect(host.textContent).toContain('No files yet');
 
     files = [file('a.ts', '1'), file('b.ts', '1')];
     await show(1);
-    expect(host.textContent).not.toContain('Ready for code');
+    expect(host.textContent).not.toContain('No files yet');
     const open = [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'b.ts');
     await act(async () => open?.click());
     expect(host.textContent).toContain('b.ts as 1');
