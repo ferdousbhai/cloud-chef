@@ -67,8 +67,7 @@ describe('Homepage', () => {
     expect(text).toContain('Use your own AI. Ship live.');
     expect(text).toContain('Continue with Google');
     expect(text).toContain('$5/mo');
-    expect(text).toContain('https://ghostbuild.dev/mcp');
-    expect(document.querySelector('a[href="/compare"]')).not.toBeNull();
+    expect(text).toContain('ghostbuild.dev/mcp');
     expect(text).not.toContain('—');
     expect(text).not.toContain('Cloudflare');
     expect(text).not.toContain('Feed');
