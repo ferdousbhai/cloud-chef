@@ -1,4 +1,5 @@
 import { GIT_PROXY_HOST } from '../../app/lib/.server/cloudflare/git-proxy';
+import { sha256Hex } from '../../app/lib/hex-digest';
 import { shellQuote } from './shell-quote';
 
 /** The build container's shell scripts (`ProjectBuilder`), apart so they can be run for real in tests. */
@@ -6,6 +7,83 @@ import { shellQuote } from './shell-quote';
 export const WORK_DIR = '/work';
 export const BUILD_USER = 'build';
 export const BUILD_UID = 1001;
+export const DEPS_CACHE_DIR = '/opt/cloudchef/deps-cache';
+export const BUILDER_TOOLS_MARKER = '/opt/cloudchef/tools-ready';
+
+const DEPS_CACHE_EXACT_PATHS = new Set([
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'yarn.lock',
+  '.yarnrc.yml',
+  'bun.lock',
+  'bun.lockb',
+  '.npmrc',
+  'prisma/schema.prisma',
+]);
+
+const UNSAFE_LOCAL_DEP_PATTERN = /"(?:workspace|file|link|portal):|"workspaces"\s*:/;
+const SAFE_SHA256_KEY = /^[0-9a-f]{64}$/;
+
+/**
+ * Deterministic key for reusing `node_modules` inside the same project's warm build container across
+ * consecutive edits when dependency manifests and lockfiles are byte-for-byte identical. Returns `null`
+ * for workspace/local-file packages or installs without a root `package.json`.
+ */
+export async function computeWarmDepsCacheKey(args: {
+  files: readonly { path: string; oid: string }[];
+  packageManager: string;
+  install: string | null;
+  packageJsonText: string | null;
+}): Promise<string | null> {
+  if (!args.install || !args.packageJsonText || UNSAFE_LOCAL_DEP_PATTERN.test(args.packageJsonText)) {
+    return null;
+  }
+  const relevant = args.files
+    .filter((file) => DEPS_CACHE_EXACT_PATHS.has(file.path) || file.path.startsWith('patches/'))
+    .map((file) => `${file.path}\0${file.oid}`)
+    .sort();
+  if (relevant.length === 0) {
+    return null;
+  }
+  return sha256Hex(`warm-deps-v1\0${args.packageManager}\0${args.install}\0${relevant.join('\n')}`);
+}
+
+/** Restores cached `node_modules` into `/work` when the warm container holds the exact same lockfile hash. */
+export function restoreWarmDepsCommand(depsKey: string): string {
+  if (!SAFE_SHA256_KEY.test(depsKey)) {
+    return 'echo miss';
+  }
+  return [
+    'set -eu',
+    `if [ -f ${DEPS_CACHE_DIR}/key ] && [ "$(cat ${DEPS_CACHE_DIR}/key)" = ${shellQuote(depsKey)} ] && [ -d ${DEPS_CACHE_DIR}/node_modules ] && [ ! -L ${DEPS_CACHE_DIR}/node_modules ] && [ ! -e ${WORK_DIR}/node_modules ]; then`,
+    `  mv ${DEPS_CACHE_DIR}/node_modules ${WORK_DIR}/node_modules`,
+    `  rm -f ${DEPS_CACHE_DIR}/key`,
+    `  chown -R ${BUILD_USER}:${BUILD_USER} ${WORK_DIR}/node_modules`,
+    '  echo hit',
+    'else',
+    '  echo miss',
+    'fi',
+  ].join('\n');
+}
+
+/** Moves sealed `/work/node_modules` into the warm container cache in O(1) after `endBuildPhase()`. */
+export function stashWarmDepsCommand(depsKey: string): string {
+  if (!SAFE_SHA256_KEY.test(depsKey)) {
+    return 'true';
+  }
+  return [
+    'set -eu',
+    `if [ -d ${WORK_DIR}/node_modules ] && [ ! -L ${WORK_DIR}/node_modules ]; then`,
+    `  rm -rf ${DEPS_CACHE_DIR}`,
+    `  mkdir -p ${DEPS_CACHE_DIR}`,
+    `  mv ${WORK_DIR}/node_modules ${DEPS_CACHE_DIR}/node_modules`,
+    `  printf %s ${shellQuote(depsKey)} > ${DEPS_CACHE_DIR}/key`,
+    'fi',
+  ].join('\n');
+}
 
 /** `command`, run in the work folder as the unprivileged build user, with nothing of root's environment. */
 export function asBuildUserCommand(command: string): string {
@@ -49,7 +127,7 @@ export function endBuildPhase(): string {
   return [
     'set -eu',
     `pkill -KILL -u ${BUILD_USER} || true`,
-    'sleep 1',
+    `if ${anyStillRunning(`-u ${BUILD_USER}`)}; then sleep 1; fi`,
     `if ${anyStillRunning(`-u ${BUILD_USER}`)}; then echo 'The build left processes running.' >&2; exit 1; fi`,
     `rm -rf ${WORK_DIR}/.git`,
     // A link out of the project would let the deploy read, and upload, a file of the container's.

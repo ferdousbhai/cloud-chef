@@ -53,8 +53,12 @@ import {
   asBuildUserCommand,
   BUILD_USER,
   BUILD_UID,
+  BUILDER_TOOLS_MARKER,
+  computeWarmDepsCacheKey,
   endBuildPhase,
   fetchCommand,
+  restoreWarmDepsCommand,
+  stashWarmDepsCommand,
   WORK_DIR,
 } from './project-builder-scripts';
 import {
@@ -213,6 +217,8 @@ type Job = {
   appBaseDomain: string | null;
   /** Whether the project is public (public projects block deploy on detected secrets; private projects warn). */
   isPublic: boolean;
+  /** Deterministic lockfile/manifest hash for restoring `node_modules` inside a warm build container. */
+  depsKey: string | null;
 };
 
 /** A job as the deploy gate and the token are asked about it. */
@@ -242,6 +248,7 @@ type JobRow = {
   allow_addons: number;
   app_base_domain: string | null;
   is_public: number;
+  deps_key: string | null;
 };
 
 const jobSchema = z.object({
@@ -356,8 +363,14 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       managed_isolation INTEGER NOT NULL DEFAULT 1,
       allow_addons INTEGER NOT NULL DEFAULT 1,
       app_base_domain TEXT,
-      is_public INTEGER NOT NULL DEFAULT 0
+      is_public INTEGER NOT NULL DEFAULT 0,
+      deps_key TEXT
     )`);
+    try {
+      ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN deps_key TEXT');
+    } catch {
+      // Column already exists on fresh or upgraded objects.
+    }
     try {
       ctx.storage.sql.exec('ALTER TABLE builder_jobs ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
     } catch {
@@ -459,7 +472,14 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       },
     });
     console.info({ event: 'builder_container_started', source: started.source, snapshotTaken: started.snapshotTaken });
-    await container.setInactivityTimeout(BUILDER_CONTAINER_IDLE_TIMEOUT_MS);
+    await this.keepContainerWarm();
+  }
+
+  /** Refreshes the sliding 5-minute keep-warm window so follow-up MCP/mobile edits skip cold container boots. */
+  private async keepContainerWarm(): Promise<void> {
+    if (this.ctx.container?.running) {
+      await this.ctx.container.setInactivityTimeout(BUILDER_CONTAINER_IDLE_TIMEOUT_MS).catch(() => undefined);
+    }
   }
 
   /** Stops the container, and with it whatever still runs there. */
@@ -648,7 +668,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
        ON CONFLICT(deployment_id) DO UPDATE SET user_id = excluded.user_id, repo = excluded.repo,
          recorded_worker = excluded.recorded_worker,
          status = 'pending', step = 'prepare', restarts = 0, waits = 0, plan = NULL, worker_name = NULL,
-         name_taken = 0, deploy_config = NULL, migrated = 0, created_at = excluded.created_at,
+         name_taken = 0, deploy_config = NULL, migrated = 0, deps_key = NULL, created_at = excluded.created_at,
          project_slug = excluded.project_slug, restricted = excluded.restricted,
          managed_isolation = excluded.managed_isolation, allow_addons = excluded.allow_addons,
          app_base_domain = excluded.app_base_domain, is_public = excluded.is_public`,
@@ -755,6 +775,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
       if (morePending) {
         await this.schedule(1, 'runNext', {});
       } else {
+        await this.keepContainerWarm();
         await this.markBusy(false);
       }
       return;
@@ -798,10 +819,21 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         return this.awaitTab(job, plan);
       case 'install':
         if (plan.install) {
-          await this.expectRecorded(this.report(job, { state: 'building', step: 'installing' }));
-          await this.whileReporting(job, 'building', () =>
-            this.asBuildUser(job, 'install', plan.install!, INSTALL_TIMEOUT_MS),
-          );
+          let restoredFromWarmCache = false;
+          if (job.depsKey) {
+            const restored = await this.command(restoreWarmDepsCommand(job.depsKey), SHORT_TIMEOUT_MS).catch(
+              () => null,
+            );
+            restoredFromWarmCache = restored?.stdout.trim() === 'hit';
+          }
+          if (restoredFromWarmCache) {
+            this.appendLog(job, '[dependencies restored from warm build machine]\n');
+          } else {
+            await this.expectRecorded(this.report(job, { state: 'building', step: 'installing' }));
+            await this.whileReporting(job, 'building', () =>
+              this.asBuildUser(job, 'install', plan.install!, INSTALL_TIMEOUT_MS),
+            );
+          }
         }
         return { next: plan.build ? 'build' : 'seal' };
       case 'build':
@@ -870,10 +902,27 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     this.appendLog(job, `[${opened.files.length} files checked: ${seconds(Date.now() - started)}]\n`);
     await this.expectRecorded(this.report(job, { state: 'building', step: 'preparing' }));
+    let depsKey: string | null = null;
+    if (plan.mode !== 'static-raw' && plan.install) {
+      const pkgEntry = opened.files.find((file) => file.path === 'package.json');
+      const packageJsonText = pkgEntry
+        ? await opened
+            .read(pkgEntry.oid)
+            .then((bytes) => new TextDecoder('utf-8', { fatal: false }).decode(bytes))
+            .catch(() => null)
+        : null;
+      depsKey = await computeWarmDepsCacheKey({
+        files: opened.files,
+        packageManager: plan.packageManager,
+        install: plan.install,
+        packageJsonText,
+      });
+    }
     this.ctx.storage.sql.exec(
-      `UPDATE builder_jobs SET plan = ?, worker_name = NULL, name_taken = 0, deploy_config = NULL, migrated = 0
+      `UPDATE builder_jobs SET plan = ?, worker_name = NULL, name_taken = 0, deploy_config = NULL, migrated = 0, deps_key = ?
        WHERE deployment_id = ?`,
       JSON.stringify(plan),
+      depsKey,
       job.deploymentId,
     );
     if (plan.mode === 'static-raw') {
@@ -998,6 +1047,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
           { ...plan, workerName: built.workerName, migrations: built.migrations },
           PUBLISH_WORKER_CONFIG,
         );
+        await this.stashWarmDepsBestEffort(job);
         return;
       }
     }
@@ -1024,6 +1074,7 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
         { ...plan, workerName: defaultWorker, migrations: hasMigrations ? server.migrations : [] },
         PUBLISH_WORKER_CONFIG,
       );
+      await this.stashWarmDepsBestEffort(job);
       return;
     }
 
@@ -1044,6 +1095,15 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     }
     this.appendLog(job, `[sealed static site: ${staticResult.stdout.trim()}]\n`);
     this.settle(job, { ...plan, workerName: defaultWorker, migrations: [] }, PUBLISH_WORKER_CONFIG);
+    await this.stashWarmDepsBestEffort(job);
+  }
+
+  /** Preserves sealed `node_modules` inside the warm container for fast follow-up rebuilds. */
+  private async stashWarmDepsBestEffort(job: Job): Promise<void> {
+    if (!job.depsKey) {
+      return;
+    }
+    await this.command(stashWarmDepsCommand(job.depsKey), SHORT_TIMEOUT_MS).catch(() => undefined);
   }
 
   /** Keeps the plan, and what the deploy steps publish once the project's part is over. */
@@ -1430,6 +1490,8 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     if (!this.ctx.container?.running) {
       await this.destroy().catch(() => undefined);
       await this.start();
+    } else {
+      await this.keepContainerWarm();
     }
     const exports = builderExports(this.ctx.exports);
     // Only the proxies made for this container hold the key; anything else that reaches this builder (a Worker
@@ -1446,13 +1508,16 @@ export class ProjectBuilder extends DurableObject<BuilderEnv> {
     await this.command(
       [
         'set -eu',
-        `id -u ${BUILD_USER} >/dev/null 2>&1 || useradd --uid ${BUILD_UID} --create-home ${BUILD_USER}`,
+        `if [ ! -f ${BUILDER_TOOLS_MARKER} ]; then`,
+        `  id -u ${BUILD_USER} >/dev/null 2>&1 || useradd --uid ${BUILD_UID} --create-home ${BUILD_USER}`,
+        `  ${cfInstallLine()}`,
+        `  command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@${BASE_PNPM_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
+        '  corepack enable >/dev/null 2>&1 || true',
+        `  mkdir -p /opt/cloudchef && touch ${BUILDER_TOOLS_MARKER}`,
+        'fi',
         `pkill -KILL -u ${BUILD_USER} || true`,
         `rm -rf ${WORK_DIR} ${PUBLISH_DIR} /opt/cloudchef/job-*`,
         `mkdir -p ${WORK_DIR} && chown ${BUILD_USER}:${BUILD_USER} ${WORK_DIR}`,
-        cfInstallLine(),
-        `command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@${BASE_PNPM_VERSION} --ignore-scripts --no-audit --no-fund --loglevel=error`,
-        'corepack enable >/dev/null 2>&1 || true',
       ].join('\n'),
       SHORT_TIMEOUT_MS * 2,
     );
@@ -2172,6 +2237,7 @@ function toJob(row: JobRow): Job {
     allowAddons: row.allow_addons !== 0,
     appBaseDomain: row.app_base_domain ?? null,
     isPublic: row.is_public === 1,
+    depsKey: row.deps_key ?? null,
   };
 }
 
