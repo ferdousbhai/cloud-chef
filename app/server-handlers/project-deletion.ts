@@ -225,7 +225,7 @@ const deleteRepositoryThroughRuntime: DeleteProjectRepository = async ({ request
   if ('refusal' in runtime) {
     throw new Error(runtime.refusal);
   }
-  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/delete-repository', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/delete-repository', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,

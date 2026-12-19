@@ -6,6 +6,7 @@ import {
   findWorkerGcScheduleErrors,
   findWorkerRoutingErrors,
   findWorkerRuntimeSecretErrors,
+  findWorkerServiceBindingErrors,
   findWorkerVariableSourceErrors,
   verifyProductionConfig,
 } from './verify-production-config.mjs';
@@ -57,6 +58,20 @@ describe('findWorkerGcScheduleErrors', () => {
     expect(findWorkerGcScheduleErrors({ triggers: { crons: ['*/15 * * * *'] } }, 'wrangler.jsonc')).toEqual([]);
     expect(findWorkerGcScheduleErrors({}, 'wrangler.jsonc')).toEqual([
       'wrangler.jsonc must schedule bounded authentication-metadata retention every 15 minutes.',
+    ]);
+  });
+});
+
+describe('findWorkerServiceBindingErrors', () => {
+  it('rejects binding an account runtime Worker as a Service Binding', () => {
+    expect(findWorkerServiceBindingErrors({}, 'cloudflare.config.ts')).toEqual([]);
+    expect(
+      findWorkerServiceBindingErrors(
+        { services: [{ binding: 'PLATFORM_RUNTIME', service: 'cloudchef-account-5d0a747e955a0d42' }] },
+        'cloudflare.config.ts',
+      ),
+    ).toEqual([
+      'cloudflare.config.ts must not bind account runtime "cloudchef-account-5d0a747e955a0d42" as a Service Binding: account runtimes call back to the control plane\'s custom domain over HTTPS, which Cloudflare blocks inside a Service Binding from the same zone.',
     ]);
   });
 });

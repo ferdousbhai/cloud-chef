@@ -58,9 +58,6 @@ export default defineConfig({
           cloudflareTest(async () => ({
             config: fromRoot('./cloudflare.config.ts'),
             miniflare: {
-              serviceBindings: {
-                PLATFORM_RUNTIME: () => new Response('Stub platform runtime', { status: 503 }),
-              },
               bindings: {
                 ...testSecrets,
                 CLOUDFLARE_OAUTH_CLIENT_ID: 'test-oauth-client',

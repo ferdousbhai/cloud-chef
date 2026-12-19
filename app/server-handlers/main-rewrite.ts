@@ -76,7 +76,7 @@ export async function commandLineRewriteMainAction({
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status });
   }
-  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/rewrite-main', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/rewrite-main', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,

@@ -1200,7 +1200,7 @@ export async function commandLineBranchesAction({ request, env }: { request: Req
   }
   const target = new URL('/v1/projects/branches', runtime.endpoint);
   target.searchParams.set('project', project.id);
-  const answer = await fetchAccountRuntime(env, runtime, target, {
+  const answer = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
   });
   const payload = z
@@ -1252,7 +1252,7 @@ export async function commandLineBranchDeleteAction({
   if ('refusal' in runtime) {
     return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
   }
-  const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/branches/delete', runtime.endpoint), {
+  const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/branches/delete', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,

@@ -1130,7 +1130,7 @@ async function handleListFiles(
   if (args.ref) {
     target.searchParams.set('ref', args.ref);
   }
-  const response = await fetchAccountRuntime(context.env, runtime, target, {
+  const response = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(context.request) },
   });
   if (!response.ok) {
@@ -1194,7 +1194,7 @@ async function handleReadFile(
 
   if (args.paths && args.paths.length > 0) {
     const requestedPaths = [...new Set(args.paths)];
-    const batchRes = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/blobs', runtime.endpoint), {
+    const batchRes = await fetchAccountRuntime(runtime, new URL('/v1/projects/blobs', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -1242,7 +1242,7 @@ async function handleReadFile(
         if (args.ref) {
           target.searchParams.set('ref', args.ref);
         }
-        const res = await fetchAccountRuntime(context.env, runtime, target, {
+        const res = await fetchAccountRuntime(runtime, target, {
           headers: { authorization: `Bearer ${runtime.token}`, origin },
         });
         if (res.status === 404) {
@@ -1273,7 +1273,7 @@ async function handleReadFile(
   if (args.ref) {
     target.searchParams.set('ref', args.ref);
   }
-  const response = await fetchAccountRuntime(context.env, runtime, target, {
+  const response = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin },
   });
   if (!response.ok) {
@@ -1352,7 +1352,7 @@ async function handleSearchFiles(
   if (args.limit !== undefined) {
     target.searchParams.set('limit', String(args.limit));
   }
-  const response = await fetchAccountRuntime(context.env, runtime, target, {
+  const response = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin },
   });
   if (response.status === 404) {
@@ -1362,7 +1362,7 @@ async function handleSearchFiles(
     if (args.ref) {
       treeUrl.searchParams.set('ref', args.ref);
     }
-    const treeRes = await fetchAccountRuntime(context.env, runtime, treeUrl, {
+    const treeRes = await fetchAccountRuntime(runtime, treeUrl, {
       headers: { authorization: `Bearer ${runtime.token}`, origin },
     });
     if (!treeRes.ok) {
@@ -1443,7 +1443,7 @@ async function handleEditFiles(
   const message = args.message ?? `Edit ${uniquePaths.slice(0, 3).join(', ')} via GhostBuild MCP`;
 
   // Fast path: send surgical edits directly to the runtime so blobs are read and patched in one single hop.
-  let response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
+  let response = await fetchAccountRuntime(runtime, new URL('/v1/projects/commit', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -1488,7 +1488,7 @@ async function handleEditFiles(
           url.searchParams.set('project', project.id);
           url.searchParams.set('path', path);
           url.searchParams.set('ref', ref);
-          return fetchAccountRuntime(context.env, runtime, url, {
+          return fetchAccountRuntime(runtime, url, {
             headers: { authorization: `Bearer ${runtime.token}`, origin },
           });
         };
@@ -1532,7 +1532,7 @@ async function handleEditFiles(
     }
     fallbackEditedFiles = uniquePaths.map((path) => ({ path, replacements: replacementCounts.get(path) ?? 0 }));
     const files = uniquePaths.map((path) => ({ path, content: fileContents.get(path) ?? '' }));
-    response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
+    response = await fetchAccountRuntime(runtime, new URL('/v1/projects/commit', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -1616,7 +1616,7 @@ async function handlePushFiles(
     return toolError(runtime.refusal);
   }
   const origin = publicOrigin(context.request);
-  const response = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/commit', runtime.endpoint), {
+  const response = await fetchAccountRuntime(runtime, new URL('/v1/projects/commit', runtime.endpoint), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${runtime.token}`,
@@ -1744,7 +1744,7 @@ async function handleGetDeployStatus(
     if (!('refusal' in runtime)) {
       const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
       target.search = new URLSearchParams({ project: project.id, deployment: logTarget.id }).toString();
-      const logRes = await fetchAccountRuntime(context.env, runtime, target, {
+      const logRes = await fetchAccountRuntime(runtime, target, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (logRes.ok) {
@@ -1824,7 +1824,6 @@ async function handleGetRuntimeLogs(
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 
 async function resolveCommitHash(
-  env: Env,
   runtime: AccountRuntimeTarget,
   origin: string,
   projectId: string,
@@ -1839,7 +1838,7 @@ async function resolveCommitHash(
   url.searchParams.set('project', projectId);
   url.searchParams.set('ref', ref);
   url.searchParams.set('limit', '100');
-  const res = await fetchAccountRuntime(env, runtime, url, {
+  const res = await fetchAccountRuntime(runtime, url, {
     headers: { authorization: `Bearer ${runtime.token}`, origin },
   });
   if (!res.ok) {
@@ -1892,7 +1891,7 @@ async function handleInspectProject(
       if (args.ref) {
         target.searchParams.set('ref', args.ref);
       }
-      const res = await fetchAccountRuntime(context.env, runtime, target, {
+      const res = await fetchAccountRuntime(runtime, target, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       const latest = recentRuns[0] ?? null;
@@ -1948,7 +1947,7 @@ async function handleInspectProject(
       if (args.ref) {
         treeUrl.searchParams.set('ref', args.ref);
       }
-      const treeRes = await fetchAccountRuntime(context.env, runtime, treeUrl, {
+      const treeRes = await fetchAccountRuntime(runtime, treeUrl, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (!treeRes.ok) {
@@ -2002,7 +2001,7 @@ async function handleInspectProject(
         target.searchParams.set('ref', args.ref);
       }
       target.searchParams.set('limit', String(limit));
-      const res = await fetchAccountRuntime(context.env, runtime, target, {
+      const res = await fetchAccountRuntime(runtime, target, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (!res.ok) {
@@ -2047,21 +2046,14 @@ async function handleInspectProject(
       if ('refusal' in runtime) {
         return toolError(runtime.refusal);
       }
-      const resolvedCommit = await resolveCommitHash(
-        context.env,
-        runtime,
-        origin,
-        project.id,
-        args.commit,
-        args.ref ?? 'main',
-      );
+      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit, args.ref ?? 'main');
       if ('error' in resolvedCommit) {
         return toolError(resolvedCommit.error);
       }
       const target = new URL('/v1/projects/commit-diff', runtime.endpoint);
       target.searchParams.set('project', project.id);
       target.searchParams.set('commit', resolvedCommit.commit);
-      const res = await fetchAccountRuntime(context.env, runtime, target, {
+      const res = await fetchAccountRuntime(runtime, target, {
         headers: { authorization: `Bearer ${runtime.token}`, origin },
       });
       if (!res.ok) {
@@ -2327,11 +2319,11 @@ async function handleManageProject(
       if ('refusal' in runtime) {
         return toolError(runtime.refusal);
       }
-      const resolvedCommit = await resolveCommitHash(context.env, runtime, origin, project.id, args.commit);
+      const resolvedCommit = await resolveCommitHash(runtime, origin, project.id, args.commit);
       if ('error' in resolvedCommit) {
         return toolError(resolvedCommit.error);
       }
-      const res = await fetchAccountRuntime(context.env, runtime, new URL('/v1/projects/restore', runtime.endpoint), {
+      const res = await fetchAccountRuntime(runtime, new URL('/v1/projects/restore', runtime.endpoint), {
         method: 'POST',
         headers: {
           authorization: `Bearer ${runtime.token}`,

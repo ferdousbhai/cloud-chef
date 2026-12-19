@@ -299,7 +299,7 @@ export function projectDeleteBranchAction({ request, env }: { request: Request; 
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }
-    const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/branches/delete', runtime.endpoint), {
+    const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/branches/delete', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -387,7 +387,7 @@ export function createProjectAction({ request, env }: { request: Request; env: E
     }
     const target = new URL('/v1/projects/create-empty', runtime.endpoint);
     target.searchParams.set('name', body.data.name);
-    const answer = await fetchAccountRuntime(env, runtime, target, {
+    const answer = await fetchAccountRuntime(runtime, target, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -434,7 +434,7 @@ export async function projectArchiveAction({ request, env }: { request: Request;
   if (ref) {
     target.searchParams.set('ref', ref);
   }
-  const answer = await fetchAccountRuntime(env, runtime, target, {
+  const answer = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
   });
   const headers = new Headers(NO_STORE);
@@ -500,7 +500,7 @@ export function projectDeployLogAction({ request, env }: { request: Request; env
     }
     const target = new URL('/v1/projects/deploy-log', runtime.endpoint);
     target.search = new URLSearchParams({ project: project.id, deployment: deploymentId }).toString();
-    const answer = await fetchAccountRuntime(env, runtime, target, {
+    const answer = await fetchAccountRuntime(runtime, target, {
       headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
     });
     return new Response(answer.body, {
@@ -544,7 +544,7 @@ export function projectDeployRetryAction({ request, env }: { request: Request; e
     const retryBody = body.data.toWantedWorker
       ? { orgProjectId: project.id, deploymentId: body.data.deploymentId, toWantedWorker: true as const }
       : { orgProjectId: project.id, deploymentId: body.data.deploymentId };
-    const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/deploy', runtime.endpoint), {
+    const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/deploy', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -587,7 +587,7 @@ export function projectTabBuildAction({ request, env }: { request: Request; env:
     if (contentType) {
       headers.set('content-type', contentType);
     }
-    const answer = await fetchAccountRuntime(env, runtime, target, { method: 'POST', headers, body: request.body });
+    const answer = await fetchAccountRuntime(runtime, target, { method: 'POST', headers, body: request.body });
     return new Response(answer.body, {
       status: answer.status,
       headers: { 'Content-Type': answer.headers.get('content-type') ?? 'application/json', ...NO_STORE },
@@ -622,7 +622,7 @@ export function projectRestoreAction({ request, env }: { request: Request; env: 
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }
-    const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/restore', runtime.endpoint), {
+    const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/restore', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -673,7 +673,7 @@ export function importProjectAction({ request, env }: { request: Request; env: E
     if ('refusal' in runtime) {
       return Response.json({ error: runtime.refusal }, { status: runtime.status, headers: NO_STORE });
     }
-    const answer = await fetchAccountRuntime(env, runtime, new URL('/v1/projects/import', runtime.endpoint), {
+    const answer = await fetchAccountRuntime(runtime, new URL('/v1/projects/import', runtime.endpoint), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -712,7 +712,7 @@ export function uploadProjectAction({ request, env }: { request: Request; env: E
     }
     const target = new URL('/v1/projects/upload', runtime.endpoint);
     target.searchParams.set('name', name);
-    const answer = await fetchAccountRuntime(env, runtime, target, {
+    const answer = await fetchAccountRuntime(runtime, target, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${runtime.token}`,
@@ -870,7 +870,7 @@ async function forwardReadableProjectGet(
       target.searchParams.set(param, value);
     }
   }
-  const answer = await fetchAccountRuntime(env, runtime, target, {
+  const answer = await fetchAccountRuntime(runtime, target, {
     headers: { authorization: `Bearer ${runtime.token}`, origin: publicOrigin(request) },
   });
   const responseHeaders = new Headers({

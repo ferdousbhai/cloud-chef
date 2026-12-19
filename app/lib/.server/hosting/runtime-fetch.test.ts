@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchAccountRuntime, PLATFORM_RUNTIME_WORKER_NAME } from './runtime-fetch';
+import { fetchAccountRuntime } from './runtime-fetch';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -7,47 +7,51 @@ afterEach(() => {
 });
 
 describe('fetchAccountRuntime', () => {
-  it('routes shared platform runtime requests through the PLATFORM_RUNTIME Service Binding', async () => {
-    const bindingFetch = vi.fn(async (req: Request) => Response.json({ via: 'service-binding', url: req.url }));
-    const globalFetch = vi.fn(async () => Response.json({ via: 'http' }));
+  it('routes shared platform runtime requests over HTTPS fetch so runtime callbacks to ghostbuild.dev succeed', async () => {
+    const globalFetch = vi.fn(async (input: URL | RequestInfo) =>
+      Response.json({ via: 'http', url: input instanceof URL ? input.href : String(input) }),
+    );
     vi.stubGlobal('fetch', globalFetch);
 
+    const init: RequestInit = { headers: { authorization: 'Bearer cap-token', origin: 'https://ghostbuild.dev' } };
     const response = await fetchAccountRuntime(
-      { PLATFORM_RUNTIME: { fetch: bindingFetch } },
       {
-        endpoint: `https://${PLATFORM_RUNTIME_WORKER_NAME}.ferdousbd.workers.dev`,
+        endpoint: 'https://cloudchef-account-5d0a747e955a0d42.ferdousbd.workers.dev',
         token: 'cap-token',
-        workerName: PLATFORM_RUNTIME_WORKER_NAME,
       },
-      '/v1/projects/tree?project=123',
-      { headers: { authorization: 'Bearer cap-token', origin: 'https://ghostbuild.dev' } },
+      '/v1/projects/branches?project=123',
+      init,
     );
 
-    expect(bindingFetch).toHaveBeenCalledTimes(1);
-    expect(globalFetch).not.toHaveBeenCalled();
+    expect(globalFetch).toHaveBeenCalledTimes(1);
+    expect(globalFetch).toHaveBeenCalledWith(
+      new URL('https://cloudchef-account-5d0a747e955a0d42.ferdousbd.workers.dev/v1/projects/branches?project=123'),
+      init,
+    );
     expect(await response.json()).toEqual({
-      via: 'service-binding',
-      url: `https://${PLATFORM_RUNTIME_WORKER_NAME}.ferdousbd.workers.dev/v1/projects/tree?project=123`,
+      via: 'http',
+      url: 'https://cloudchef-account-5d0a747e955a0d42.ferdousbd.workers.dev/v1/projects/branches?project=123',
     });
   });
 
-  it('falls back to HTTPS fetch for external runtimes or when the binding is absent', async () => {
-    const bindingFetch = vi.fn(async () => Response.json({ via: 'service-binding' }));
-    const globalFetch = vi.fn(async () => Response.json({ via: 'http' }));
+  it('passes absolute URL targets straight through to global fetch', async () => {
+    const globalFetch = vi.fn(async () => new Response('ok', { status: 200 }));
     vi.stubGlobal('fetch', globalFetch);
 
+    const target = new URL(
+      'https://cloudchef-account-external.other.workers.dev/v1/git/abc/info/refs?service=git-upload-pack',
+    );
     const response = await fetchAccountRuntime(
-      { PLATFORM_RUNTIME: { fetch: bindingFetch } },
       {
         endpoint: 'https://cloudchef-account-external.other.workers.dev',
         token: 'cap-token',
-        workerName: 'cloudchef-account-external',
       },
-      '/v1/projects/tree?project=123',
+      target,
+      { method: 'GET', redirect: 'manual' },
     );
 
-    expect(bindingFetch).not.toHaveBeenCalled();
     expect(globalFetch).toHaveBeenCalledTimes(1);
-    expect(await response.json()).toEqual({ via: 'http' });
+    expect(globalFetch).toHaveBeenCalledWith(target, { method: 'GET', redirect: 'manual' });
+    expect(await response.text()).toBe('ok');
   });
 });

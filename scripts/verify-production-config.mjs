@@ -76,6 +76,19 @@ export function findWorkerGcScheduleErrors(config, label) {
     : [`${label} must schedule bounded authentication-metadata retention every 15 minutes.`];
 }
 
+export function findWorkerServiceBindingErrors(config, label) {
+  const errors = [];
+  for (const binding of Array.isArray(config?.services) ? config.services : []) {
+    const service = String(binding?.service ?? '');
+    if (service.startsWith('cloudchef-account-')) {
+      errors.push(
+        `${label} must not bind account runtime ${JSON.stringify(service)} as a Service Binding: account runtimes call back to the control plane's custom domain over HTTPS, which Cloudflare blocks inside a Service Binding from the same zone.`,
+      );
+    }
+  }
+  return errors;
+}
+
 function verifyWorker(errors, config) {
   const label = CONFIG_PATH;
   requireEqual(errors, `${label} name`, config?.name, 'cloudchef');
@@ -91,6 +104,7 @@ function verifyWorker(errors, config) {
     ...findWorkerRoutingErrors(config, label, CUSTOM_DOMAINS),
     ...findWorkerVariableSourceErrors(config, label),
     ...findWorkerGcScheduleErrors(config, label),
+    ...findWorkerServiceBindingErrors(config, label),
     ...findWorkerRuntimeSecretErrors(config, label, 'configure values as Cloudflare bindings'),
   );
   const configuredSecretNames = config?.secrets?.required;
