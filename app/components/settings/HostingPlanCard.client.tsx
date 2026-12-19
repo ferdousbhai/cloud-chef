@@ -17,7 +17,7 @@ import { formatUsageRequests, formatUsageStorage, type PaidHostingPlan } from '~
 import { trackFunnelEvent } from '~/lib/funnel';
 import { trackGoogleAdsPurchase } from '~/lib/google-ads';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 
 /** Settings card showing the user's hosting plan, live quotas, Stripe upgrade options, and operator friend invites. */
 export function HostingPlanCard() {
@@ -127,7 +127,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
       const url = await startHostingCheckout(plan);
       window.location.assign(url);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Could not start checkout.'));
+      toast.error(messageOf(error, 'Could not start checkout.'));
       setBusyPlan(null);
     }
   };
@@ -139,7 +139,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
       const url = await openBillingPortal();
       window.location.assign(url);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Couldn’t open billing settings.'));
+      toast.error(messageOf(error, 'Couldn’t open billing settings.'));
       setBusyPlan(null);
     }
   };
@@ -313,9 +313,9 @@ function OperatorInvitesCard() {
       setInvites(updated);
       setEmail('');
       setNote('');
-      lazyToast.success(`Invited ${cleaned}.`);
+      toast.success(`Invited ${cleaned}.`);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Could not add invite.'));
+      toast.error(messageOf(error, 'Could not add invite.'));
     } finally {
       setAdding(false);
     }
@@ -326,9 +326,9 @@ function OperatorInvitesCard() {
     try {
       const updated = await removeOperatorInvite(target);
       setInvites(updated);
-      lazyToast.success(`Removed ${target}.`);
+      toast.success(`Removed ${target}.`);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Could not remove invite.'));
+      toast.error(messageOf(error, 'Could not remove invite.'));
     } finally {
       setRemoving(null);
     }

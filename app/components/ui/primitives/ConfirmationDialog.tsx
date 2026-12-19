@@ -12,7 +12,7 @@ export function ConfirmationDialog({
   onClose: () => void;
   onConfirm: () => void;
   confirmText: string;
-  dialogTitle: ReactNode;
+  dialogTitle: string;
   dialogBody: ReactNode;
 }) {
   return (

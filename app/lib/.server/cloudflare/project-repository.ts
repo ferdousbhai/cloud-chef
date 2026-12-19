@@ -1,10 +1,10 @@
 import { GITHUB_ACCESS_FIX } from '~/lib/github-return-messages';
 import * as isogit from 'isomorphic-git';
-import { createFsFromVolume, Volume } from 'memfs';
 import * as z from 'zod/mini';
 import { abortableSleep } from '~/lib/abortable-sleep';
 import { forEachConcurrently } from '~/lib/for-each-concurrently';
 import { bytesToHex } from '~/lib/hex-digest';
+import { memoryFs } from './memory-fs';
 import { fetchSourcePack, GitSourceError, readSourceBranch, type GitSource } from './repository-source';
 import {
   concatBytes,
@@ -26,7 +26,7 @@ export { importedProjectRepo, MAIN_BRANCH, ProjectRepositoryError };
  * A project's code and history, kept in Cloudflare Artifacts in the account the project belongs to
  * (`env.ARTIFACTS`, namespace `cloudchef`). The binding reads (log, trees, blobs) and makes repositories,
  * forks and tokens; everything that writes a commit is done here, since Artifacts has no server-side
- * commit or merge: objects are written with isomorphic-git into an in-memory store (memfs, never the
+ * commit or merge: objects are written with isomorphic-git into an in-memory store (`memory-fs.ts`, never the
  * workspace's files, which hold no `.git`) and pushed over git's smart HTTP. An import is a push too: the
  * source's pack, streamed through from it (`repository-source.ts`).
  */
@@ -518,7 +518,6 @@ export class ProjectRepositories {
     });
     const store = { ...(await objectStore()), cache: {} };
     const filepath = 'objects/pack/pack-commit.pack';
-    await store.fs.promises.mkdir(`${store.gitdir}/objects/pack`, { recursive: true });
     await store.fs.promises.writeFile(`${store.gitdir}/${filepath}`, bytes);
     await isogit.indexPack({ ...store, dir: store.gitdir, filepath });
     const tree = await flattenTree(
@@ -1351,11 +1350,7 @@ function normalizeMode(mode: string, type: ArtifactsTreeEntryType): string {
   return type === 'exec' ? '100755' : type === 'symlink' ? '120000' : type === 'gitlink' ? '160000' : '100644';
 }
 
-/** A file system in memory, for git's objects: nothing of it outlives the operation that made it. */
-function memoryFs(): isogit.PromiseFsClient {
-  return createFsFromVolume(new Volume());
-}
-
+/** Git's objects in memory: nothing of it outlives the operation that made it. */
 async function objectStore(): Promise<ObjectStore> {
   const store = { fs: memoryFs(), gitdir: '/objects.git' };
   await isogit.init({ ...store, bare: true, defaultBranch: MAIN_BRANCH });

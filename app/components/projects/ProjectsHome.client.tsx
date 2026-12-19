@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import {
   CopyIcon,
   CounterClockwiseClockIcon,
@@ -128,7 +128,7 @@ export function ProjectsHome() {
       })
       .catch(() => {
         if (!canceled) {
-          lazyToast.error('Could not confirm checkout yet. Reload in a moment if your plan has not updated.');
+          toast.error('Could not confirm checkout yet. Reload in a moment if your plan has not updated.');
         }
       })
       .finally(() => {
@@ -301,7 +301,7 @@ export const PUBLISHING_REFRESH_MS = 5_000;
 
 function download(projectId: string, name: string) {
   downloadProjectArchive(projectId, archiveName(name)).catch((error) =>
-    lazyToast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.')),
+    toast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.')),
   );
 }
 
@@ -516,7 +516,7 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       );
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Couldn’t try publishing again.'));
+        toast.error(messageOf(error, 'Couldn’t try publishing again.'));
       }
     } finally {
       if (mounted.current) {
@@ -534,10 +534,10 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       setProjects((current) =>
         current ? current.map((row) => (row.id === project.id ? { ...row, visibility } : row)) : current,
       );
-      lazyToast.success(visibility === 'public' ? `${project.name} is now public.` : `${project.name} is now private.`);
+      toast.success(visibility === 'public' ? `${project.name} is now public.` : `${project.name} is now private.`);
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Couldn’t update privacy.'));
+        toast.error(messageOf(error, 'Couldn’t update privacy.'));
       }
     }
   };
@@ -552,10 +552,10 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       setProjects((current) =>
         current ? current.map((row) => (row.id === project.id ? { ...row, pinned: saved } : row)) : current,
       );
-      lazyToast.success(saved ? `${project.name} pinned to profile.` : `${project.name} unpinned.`);
+      toast.success(saved ? `${project.name} pinned to profile.` : `${project.name} unpinned.`);
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Couldn’t update pin.'));
+        toast.error(messageOf(error, 'Couldn’t update pin.'));
       }
     }
   };
@@ -569,10 +569,10 @@ function useConnectionProjects(onDialog: (dialog: OpenDialog) => void, key?: str
       setProjects((current) =>
         current ? current.map((row) => (row.id === project.id ? { ...row, coverUrl } : row)) : current,
       );
-      lazyToast.success(`Updated cover for ${project.name}.`);
+      toast.success(`Updated cover for ${project.name}.`);
     } catch (error) {
       if (mounted.current) {
-        lazyToast.error(messageOf(error, 'Could not capture a live screenshot right now.'));
+        toast.error(messageOf(error, 'Could not capture a live screenshot right now.'));
       }
     }
   };
@@ -962,11 +962,11 @@ function announceFinishedPublishes(
     }
     const siteUrl = project.siteUrl;
     if (now.state === 'succeeded') {
-      lazyToast.success(`${project.name} is live.`, {
+      toast.success(`${project.name} is live.`, {
         action: siteUrl ? { label: 'Open site', onClick: () => window.open(siteUrl, '_blank', 'noopener') } : undefined,
       });
     } else if (now.state === 'failed') {
-      lazyToast.error(`${project.name} didn’t publish.`, {
+      toast.error(`${project.name} didn’t publish.`, {
         action: {
           label: 'See details',
           onClick: () =>

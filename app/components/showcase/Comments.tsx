@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { DotsHorizontalIcon, DrawingPinFilledIcon, LockClosedIcon } from '~/components/ui/inline-icons';
 import { Menu, MenuItem, MenuSeparator } from '@ui/Menu';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { addressCommentPrompt } from '~/lib/ai-prompts';
 import { messageOf } from '~/lib/json-request';
 import {
@@ -99,7 +99,7 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
         setNextCursor(page.next ?? null);
         setOpen(page.open);
       })
-      .catch(() => lazyToast.error('More comments couldn’t be loaded.'))
+      .catch(() => toast.error('More comments couldn’t be loaded.'))
       .finally(() => setLoadingMore(false));
   }, [loadingMore, nextCursor, projectId]);
 
@@ -139,7 +139,7 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
     signedIn(
       () => {
         if (viewer?.signedIn && !viewer.me.username) {
-          lazyToast.error('Choose a username in Settings before commenting.');
+          toast.error('Choose a username in Settings before commenting.');
           return;
         }
         setSending(true);
@@ -176,7 +176,7 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
             setReplyingTo(null);
             done();
           })
-          .catch((cause) => lazyToast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
+          .catch((cause) => toast.error(messageOf(cause, 'Your comment couldn’t be posted. Try again.')))
           .finally(() => setSending(false));
       },
       'window' in globalThis ? `${window.location.pathname}?tab=comments#comments` : undefined,
@@ -188,12 +188,12 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
         replace(changed);
         void refresh();
       })
-      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t work. Try again.')));
+      .catch((cause) => toast.error(messageOf(cause, 'That didn’t work. Try again.')));
 
   const follow = (thread: PostThread, following: boolean) =>
     setThreadFollowing(thread.id, following)
       .then(() => replace({ ...thread, viewer: thread.viewer ? { ...thread.viewer, following } : thread.viewer }))
-      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t work. Try again.')));
+      .catch((cause) => toast.error(messageOf(cause, 'That didn’t work. Try again.')));
 
   const remove = (comment: PostComment, thread: PostThread) =>
     deleteComment(comment.id)
@@ -220,12 +220,12 @@ export function useThreads(projectId: string, onCount?: (change: number) => void
           onCount?.(-1);
         }
       })
-      .catch((cause) => lazyToast.error(messageOf(cause, 'The comment couldn’t be deleted.')));
+      .catch((cause) => toast.error(messageOf(cause, 'The comment couldn’t be deleted.')));
 
   const showAllReplies = (thread: PostThread) =>
     loadReplies(thread.id)
       .then((replies) => replace({ ...thread, replies }))
-      .catch(() => lazyToast.error('The replies couldn’t be loaded.'));
+      .catch(() => toast.error('The replies couldn’t be loaded.'));
 
   /** A thread started elsewhere on the page, such as a suggestion from a copy. */
   const prepend = (thread: PostThread) => {
@@ -466,8 +466,8 @@ function Thread({
     });
     void navigator.clipboard
       .writeText(prompt)
-      .then(() => lazyToast.success(`Copied AI prompt for #${thread.number}.`))
-      .catch(() => lazyToast.error('Could not copy to clipboard.'));
+      .then(() => toast.success(`Copied AI prompt for #${thread.number}.`))
+      .catch(() => toast.error('Could not copy to clipboard.'));
   };
   return (
     <li id={`thread-${thread.number}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 scroll-mt-3">

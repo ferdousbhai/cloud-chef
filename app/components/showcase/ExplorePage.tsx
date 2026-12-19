@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@ui/Button';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { loadExploreProjects } from '~/lib/showcase-api';
 import { type ExploreSort, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
@@ -44,7 +44,7 @@ export function ExplorePage({
           })
           .catch(() => {
             if (!controller.signal.aborted) {
-              lazyToast.error('Could not load projects right now.');
+              toast.error('Could not load projects right now.');
             }
           })
           .finally(() => {
@@ -71,7 +71,7 @@ export function ExplorePage({
         setProjects((current) => [...current, ...page.projects]);
         setNext(page.next);
       })
-      .catch(() => lazyToast.error('More projects could not be loaded.'))
+      .catch(() => toast.error('More projects could not be loaded.'))
       .finally(() => setLoadingMore(false));
   };
 

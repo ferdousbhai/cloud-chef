@@ -40,7 +40,7 @@ import {
   type ProjectSecretsResponse,
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { DESCRIPTION_MAX } from '~/lib/showcase';
 
 const ShareProjectDialog = lazy(() =>
@@ -112,7 +112,7 @@ export function ProjectSettingsTab({
     try {
       const saved = await setProjectDescription(projectId, nextDescription);
       onDescriptionChanged?.(saved);
-      lazyToast.success('Description saved.');
+      toast.success('Description saved.');
     } catch (cause) {
       setDescriptionError(messageOf(cause, 'The description could not be saved.'));
     } finally {
@@ -128,9 +128,9 @@ export function ProjectSettingsTab({
     try {
       const nextUrl = await captureProjectCover(projectId);
       onCoverChanged?.(nextUrl);
-      lazyToast.success('Cover screenshot updated.');
+      toast.success('Cover screenshot updated.');
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Could not capture a live screenshot right now.'));
+      toast.error(messageOf(cause, 'Could not capture a live screenshot right now.'));
     } finally {
       setCapturingCover(false);
     }
@@ -146,9 +146,9 @@ export function ProjectSettingsTab({
     try {
       const nextUrl = await uploadProjectCoverImage(projectId, file);
       onCoverChanged?.(nextUrl);
-      lazyToast.success('Cover image uploaded.');
+      toast.success('Cover image uploaded.');
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Could not upload that cover image.'));
+      toast.error(messageOf(cause, 'Could not upload that cover image.'));
     } finally {
       setUploadingCover(false);
     }
@@ -162,9 +162,9 @@ export function ProjectSettingsTab({
     try {
       const saved = await setProjectPinned(projectId, !pinned);
       onPinnedChanged?.(saved);
-      lazyToast.success(saved ? 'Pinned to top of your profile.' : 'Unpinned from profile.');
+      toast.success(saved ? 'Pinned to top of your profile.' : 'Unpinned from profile.');
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Could not update pin status.'));
+      toast.error(messageOf(cause, 'Could not update pin status.'));
     } finally {
       setPinBusy(false);
     }
@@ -180,7 +180,7 @@ export function ProjectSettingsTab({
     setRenameError(null);
     try {
       const renamed = await renameProject(projectId, cleaned);
-      lazyToast.success(`Renamed to ${renamed.fullName}.`);
+      toast.success(`Renamed to ${renamed.fullName}.`);
       window.location.assign(`/${renamed.fullName}?tab=settings`);
     } catch (cause) {
       setRenameError(messageOf(cause, 'The app could not be renamed.'));
@@ -198,12 +198,12 @@ export function ProjectSettingsTab({
     try {
       const saved = await setProjectVisibility(projectId, target);
       onVisibilityChanged(saved);
-      lazyToast.success(saved === 'public' ? 'App is now public.' : 'App is now private.');
+      toast.success(saved === 'public' ? 'App is now public.' : 'App is now private.');
     } catch (cause) {
       if (cause instanceof VisibilityBlockedError) {
         setVisibilityBlock({ message: cause.message, findings: cause.findings });
       } else {
-        lazyToast.error(messageOf(cause, 'Visibility could not be updated.'));
+        toast.error(messageOf(cause, 'Visibility could not be updated.'));
       }
     } finally {
       setVisibilityBusy(false);
@@ -223,10 +223,10 @@ export function ProjectSettingsTab({
         }),
       );
       setCopiedSecretFix(true);
-      lazyToast.success('Copied fix prompt for your AI.');
+      toast.success('Copied fix prompt for your AI.');
       window.setTimeout(() => setCopiedSecretFix(false), 2_000);
     } catch {
-      lazyToast.error('Could not copy to clipboard.');
+      toast.error('Could not copy to clipboard.');
     }
   };
 
@@ -521,7 +521,7 @@ function WorkerSecretsSection({ projectId }: { projectId: string }) {
       await setProjectSecret(projectId, cleaned, value);
       setName('');
       setValue('');
-      lazyToast.success(`Saved secret ${cleaned}.`);
+      toast.success(`Saved secret ${cleaned}.`);
       await load();
     } catch (cause) {
       setFormError(messageOf(cause, 'The secret could not be saved.'));
@@ -534,10 +534,10 @@ function WorkerSecretsSection({ projectId }: { projectId: string }) {
     setDeletingName(secretName);
     try {
       await deleteProjectSecret(projectId, secretName);
-      lazyToast.success(`Deleted secret ${secretName}.`);
+      toast.success(`Deleted secret ${secretName}.`);
       await load();
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'The secret could not be deleted.'));
+      toast.error(messageOf(cause, 'The secret could not be deleted.'));
     } finally {
       setDeletingName(null);
     }
@@ -664,7 +664,7 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     try {
       await addProjectDomain(projectId, cleaned);
       setHostname('');
-      lazyToast.success(`Added ${cleaned}.`);
+      toast.success(`Added ${cleaned}.`);
       await load();
     } catch (cause) {
       setFormError(messageOf(cause, 'The custom domain could not be added.'));
@@ -677,10 +677,10 @@ function CustomDomainsSection({ projectId }: { projectId: string }) {
     setRemovingId(id);
     try {
       await deleteProjectDomain(projectId, id);
-      lazyToast.success(`Removed ${host}.`);
+      toast.success(`Removed ${host}.`);
       await load();
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'The custom domain could not be removed.'));
+      toast.error(messageOf(cause, 'The custom domain could not be removed.'));
     } finally {
       setRemovingId(null);
     }

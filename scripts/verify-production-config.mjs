@@ -153,7 +153,7 @@ function verifyScripts(errors, pkg, label) {
   errors.push(
     ...findMissingCommandSteps(scripts['audit:dependencies'], `${label} dependency audit script`, [
       'pnpm audit',
-      '--audit-level moderate',
+      '--audit-level low',
     ]),
   );
   errors.push(

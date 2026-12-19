@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button } from '@ui/Button';
 import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { trackFunnelEvent } from '~/lib/funnel';
+import { messageOf } from '~/lib/json-request';
+import { toast } from '~/lib/toast';
 import { BrandLink } from '~/components/BrandLink';
 
 const LazySignedInHeaderControls = lazy(() =>
@@ -51,11 +53,7 @@ export function Header() {
           : window.location.href;
       await signInWithGoogle(returnTo);
     } catch (failure) {
-      const [{ lazyToast }, { messageOf }] = await Promise.all([
-        import('~/lib/lazy-toast'),
-        import('~/lib/json-request'),
-      ]);
-      lazyToast.error(messageOf(failure, 'Unable to start Google sign-in.'));
+      toast.error(messageOf(failure, 'Unable to start Google sign-in.'));
       setSigningIn(false);
     }
   };

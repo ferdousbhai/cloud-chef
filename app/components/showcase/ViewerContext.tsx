@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as z from 'zod/mini';
 import { signInWithGoogle } from '~/lib/auth-client';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { toggleFollowUser, toggleProjectLike, useViewer, type Viewer } from '~/lib/showcase-api';
 
 const PENDING_ACTION_KEY = 'gb_pending_showcase_action';
@@ -98,7 +98,7 @@ export function ShowcaseViewerProvider({
         : `${window.location.origin}${window.location.pathname}${window.location.search}${window.location.hash}`;
       void signInWithGoogle(target).catch((failure) => {
         redirecting.current = false;
-        lazyToast.error(messageOf(failure, 'Unable to start Google sign-in.'));
+        toast.error(messageOf(failure, 'Unable to start Google sign-in.'));
       });
     },
     [viewer],

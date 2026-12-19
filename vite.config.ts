@@ -40,6 +40,7 @@ export default defineConfig((config) => {
     },
     test: {
       exclude: [...configDefaults.exclude, '.claude/worktrees/**'],
+      setupFiles: ['./app/test/top-layer.ts'],
     },
     plugins: [
       !isTest && cloudflare({ viteEnvironment: { name: 'ssr' } }),

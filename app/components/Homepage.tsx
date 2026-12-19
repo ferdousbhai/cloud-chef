@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createClientOnlyFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
 import { ShowcaseProjectCard } from '~/components/showcase/ShowcaseProjectCard';
-import { LazyToaster } from '~/components/ui/LazyToaster';
+import { Toaster } from '~/components/ui/Toaster';
 import { authClient } from '~/lib/auth-client';
 import { observeShowcaseView, trackFunnelEvent } from '~/lib/funnel';
 import type { PublicProjectView } from '~/lib/showcase';
@@ -80,7 +80,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
         </Suspense>
       ) : null}
 
-      <LazyToaster />
+      <Toaster />
     </div>
   );
 }

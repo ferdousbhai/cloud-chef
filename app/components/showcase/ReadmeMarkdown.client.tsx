@@ -1,10 +1,7 @@
 import { memo } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Markdown, type MarkdownComponents } from './Markdown';
 
-const REMARK_PLUGINS = [remarkGfm];
-
-const MARKDOWN_COMPONENTS: Components = {
+const MARKDOWN_COMPONENTS: MarkdownComponents = {
   a: ({ href = '', children }) => {
     const own = href.startsWith('/') && !href.startsWith('//');
     const anchor = href.startsWith('#');
@@ -20,7 +17,7 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   img: ({ src, alt }) =>
     src ? (
-      <a href={String(src)} target="_blank" rel="nofollow ugc noopener noreferrer" className="text-content-link">
+      <a href={src} target="_blank" rel="nofollow ugc noopener noreferrer" className="text-content-link">
         {alt || 'image'}
       </a>
     ) : null,
@@ -74,9 +71,7 @@ const MARKDOWN_COMPONENTS: Components = {
 export const ReadmeMarkdown = memo(function ReadmeMarkdown({ content }: { content: string }) {
   return (
     <article className="grid min-w-0 gap-3 p-5 text-sm wrap-anywhere">
-      <ReactMarkdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-        {content}
-      </ReactMarkdown>
+      <Markdown text={content} components={MARKDOWN_COMPONENTS} />
     </article>
   );
 });

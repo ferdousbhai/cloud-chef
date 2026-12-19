@@ -22,7 +22,7 @@ import {
   type ProjectHealthResponse,
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { timeAgo } from '~/lib/showcase';
 
 const DeployLogDialog = lazy(() =>
@@ -113,18 +113,18 @@ export function ProjectDeploysTab({
   const copyPrompt = (prompt: string, label = 'Copied fix prompt for your AI.') => {
     void navigator.clipboard
       .writeText(prompt)
-      .then(() => lazyToast.success(label))
-      .catch(() => lazyToast.error('Could not copy to clipboard.'));
+      .then(() => toast.success(label))
+      .catch(() => toast.error('Could not copy to clipboard.'));
   };
 
   const retry = async (run: ProjectDeploymentRun, toWantedWorker?: true) => {
     setRetryingId(run.id);
     try {
       await retryProjectDeploy(projectId, run.id, toWantedWorker ? { toWantedWorker: true } : {});
-      lazyToast.success('Update started.');
+      toast.success('Update started.');
       await fetchRuns();
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Couldn’t retry the update. Try again.'));
+      toast.error(messageOf(cause, 'Couldn’t retry the update. Try again.'));
     } finally {
       setRetryingId(null);
     }
@@ -137,11 +137,11 @@ export function ProjectDeploysTab({
     setRestoring(true);
     try {
       await restoreProjectVersion(projectId, restoreTarget.commit);
-      lazyToast.success(`Restoring version ${shortCommit(restoreTarget.commit)}…`);
+      toast.success(`Restoring version ${shortCommit(restoreTarget.commit)}…`);
       setRestoreTarget(null);
       await fetchRuns();
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'That version could not be restored. Try again.'));
+      toast.error(messageOf(cause, 'That version could not be restored. Try again.'));
     } finally {
       setRestoring(false);
     }

@@ -269,6 +269,26 @@ button,
   }
 }
 
+/* Beside its button, where there is room; in the middle of the page in a browser that can't place it. */
+.cc-menu {
+  margin: auto;
+}
+
+@supports (position-area: bottom) {
+  .cc-menu {
+    margin: 8px 0;
+    position-area: bottom span-left;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  .cc-menu[data-align='start'] {
+    position-area: bottom span-right;
+  }
+}
+
 @media (pointer: coarse) {
   .cc-button,
   .cc-icon-button {

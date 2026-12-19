@@ -6,7 +6,7 @@ import { TextInput } from '@ui/TextInput';
 import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { createProject, openProjectPage } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { DESCRIPTION_MAX } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 import { StartWithAiPrompt } from './AntigravityWalkthrough';
@@ -43,7 +43,7 @@ export function ShipAppDialog({
     try {
       await signInWithGoogle(window.location.href);
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Unable to start Google sign-in.'));
+      toast.error(messageOf(cause, 'Unable to start Google sign-in.'));
       setSigningIn(false);
     }
   };

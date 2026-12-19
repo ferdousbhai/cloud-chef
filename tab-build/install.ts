@@ -1,7 +1,7 @@
-import semver from 'semver';
-import { parseAllDocuments } from 'yaml';
 import * as z from 'zod/mini';
 import { NPM_REGISTRY } from './protocol';
+import { maxSatisfying, satisfies } from './semver';
+import { parseYaml } from './yaml';
 
 /**
  * Which packages a project's build needs and where each goes under `node_modules`: exactly what its `pnpm-lock.yaml`
@@ -95,7 +95,7 @@ const pnpmLockSchema = z.object({
 /** The project's own packages as a `pnpm-lock.yaml` (version 9) has them. */
 function pnpmPackages(text: string): Package[] {
   // pnpm keeps the versions of itself in a document of its own, before the project's.
-  const lock = pnpmLockSchema.parse(parseAllDocuments(text).at(-1)?.toJS());
+  const lock = pnpmLockSchema.parse(parseYaml(text).at(-1));
   const root = lock.importers['.'];
   if (!root || Object.keys(lock.importers).length > 1) {
     throw new InstallError('A workspace of several packages needs a build machine.');
@@ -277,11 +277,8 @@ async function newestPackages(
     const source = alias?.name ?? name;
     const range = alias?.version ?? wanted;
     const { 'dist-tags': tags, versions } = await listing(source);
-    const version =
-      tags[range] ??
-      [tags.latest, semver.maxSatisfying(Object.keys(versions), range)].find(
-        (candidate) => candidate && semver.satisfies(candidate, range),
-      );
+    const { latest = '' } = tags;
+    const version = tags[range] ?? (satisfies(latest, range) ? latest : maxSatisfying(Object.keys(versions), range));
     const entry = version ? versions[version] : undefined;
     if (!entry) {
       throw new InstallError(`No version of ${source} fits ${range}.`);

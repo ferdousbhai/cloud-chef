@@ -3,7 +3,7 @@ import { useRouterState } from '@tanstack/react-router';
 import { ArrowLeftIcon, AvatarIcon, IdCardIcon, LockClosedIcon } from '~/components/ui/inline-icons';
 import { ProfileCard } from '~/components/settings/ProfileCard';
 import { AppearanceCard } from '~/components/settings/AppearanceCard';
-import { LazyToaster } from '~/components/ui/LazyToaster';
+import { Toaster } from '~/components/ui/Toaster';
 import { LinkButton } from '~/components/ui/LinkButton';
 import { BrandLink } from '~/components/BrandLink';
 import { AccountDataCard } from '~/components/settings/AccountDataCard.client';
@@ -156,7 +156,7 @@ export function SettingsContent() {
         </div>
       </div>
       <TrustFooter className="mt-4" />
-      <LazyToaster />
+      <Toaster />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as z from 'zod/mini';
 import { messageOf, postJson } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { useShowcaseViewer } from './ViewerContext';
 
 const COPY_PARAM = 'copy';
@@ -37,7 +37,7 @@ export function useCopyFromPost(project: { id: string; name: string; path: strin
     } catch (cause) {
       const message = messageOf(cause, 'The remix could not be created. Try again.');
       const needsPlan = /plan|hosting|starter|pro|limit|invite/i.test(message);
-      lazyToast.error(message, {
+      toast.error(message, {
         action: needsPlan ? { label: 'See plans', onClick: () => window.location.assign('/pricing') } : undefined,
       });
       setCopying(false);

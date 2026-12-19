@@ -14,7 +14,7 @@ import { Button } from '@ui/Button';
 import { Menu, MenuItem } from '@ui/Menu';
 import { Spinner } from '@ui/Spinner';
 import { openProjectInAiPrompt } from '~/lib/ai-prompts';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { loadProjectAtAddress } from '~/lib/showcase-api';
 import type { PublicProjectView } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
@@ -218,10 +218,10 @@ function ProjectPageContent({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setSharedLink(true);
-      lazyToast.success('Link copied.');
+      toast.success('Link copied.');
       window.setTimeout(() => setSharedLink(false), 2_000);
     } catch {
-      lazyToast.error('Could not copy link.');
+      toast.error('Could not copy link.');
     }
   };
 
@@ -357,10 +357,10 @@ function ProjectPageContent({
                   .writeText(openProjectInAiPrompt(fullName, window.location.origin))
                   .then(() => {
                     setCopiedRemixPrompt(true);
-                    lazyToast.success('AI prompt copied.');
+                    toast.success('AI prompt copied.');
                     window.setTimeout(() => setCopiedRemixPrompt(false), 2_000);
                   })
-                  .catch(() => lazyToast.error('Could not copy prompt.'));
+                  .catch(() => toast.error('Could not copy prompt.'));
               }}
             >
               {copiedRemixPrompt ? 'Copied' : 'Copy AI prompt'}

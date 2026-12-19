@@ -32,14 +32,11 @@
   },
   "missingLicenseMetadataOverrides": {},
   "metadataOnlyPackageAllowlist": [
-    "@jsonjoy.com/json-pointer",
     "@napi-rs/wasm-runtime",
     "@tailwindcss/oxide-wasm32-wasi",
     "clean-git-ref",
     "diff3",
-    "glob-to-regex.js",
     "lightningcss-wasm",
-    "minimisted",
-    "react-remove-scroll-bar"
+    "minimisted"
   ]
 }

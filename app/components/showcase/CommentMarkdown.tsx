@@ -1,6 +1,5 @@
 import { memo, useMemo, type ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Markdown, type MarkdownComponents } from './Markdown';
 
 /**
  * A comment's words as markdown, the way an issue's comments read on GitHub: paragraphs, lists, emphasis, code,
@@ -12,88 +11,55 @@ import remarkGfm from 'remark-gfm';
 /** `@username` (not inside an address) and `#3`. */
 const TOKEN = /((?<![\w@./-])@[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}(?![\w-])|(?<![\w&#/])#\d{1,6}\b)/gi;
 
-type InlineNode = { type: string; value?: string; url?: string; children?: InlineNode[] };
-
-function rewriteCommentLinks(node: InlineNode): void {
-  const { children } = node;
-  if (!children) {
-    return;
-  }
-  for (let index = 0; index < children.length; index += 1) {
-    const child = children[index]!;
-    if (child.type === 'link' || child.type === 'inlineCode' || child.type === 'code') {
-      continue;
-    }
-    if (child.type === 'text' && child.value !== undefined) {
-      const parts = child.value.split(TOKEN);
-      if (parts.length > 1) {
-        const replaced: InlineNode[] = parts.flatMap((part, at): InlineNode[] => {
-          if (!part) {
-            return [];
-          }
-          if (at % 2 === 0) {
-            return [{ type: 'text', value: part }];
-          }
-          if (part.startsWith('#')) {
-            return [{ type: 'link', url: `#thread-${part.slice(1)}`, children: [{ type: 'text', value: part }] }];
-          }
-          const name = part.slice(1).toLowerCase();
-          return name === 'cloudchef'
-            ? [{ type: 'strong', children: [{ type: 'text', value: part }] }]
-            : [{ type: 'link', url: `/${name}`, children: [{ type: 'text', value: part }] }];
-        });
-        children.splice(index, 1, ...replaced);
-        index += replaced.length - 1;
-      }
-      continue;
-    }
-    rewriteCommentLinks(child);
-  }
-}
-
-/** Turns `@someone` and `#3` in a comment's text into links, outside code and links. */
-function remarkCommentLinks() {
-  return (tree: InlineNode) => {
-    rewriteCommentLinks(tree);
-  };
-}
-
-const REMARK_PLUGINS = [remarkGfm, remarkCommentLinks];
-
-function components(goTo: (number: number) => void): Components {
+function components(goTo: (number: number) => void): MarkdownComponents {
   const bold = ({ children }: { children?: ReactNode }) => <p className="font-semibold">{children}</p>;
-  return {
-    a: ({ href = '', children }) => {
-      const thread = /^#thread-(\d+)$/.exec(href);
-      if (thread) {
-        return (
-          <a
-            href={href}
-            className="text-content-link no-underline hover:underline"
-            onClick={(event) => {
-              event.preventDefault();
-              goTo(Number(thread[1]));
-            }}
-          >
-            {children}
-          </a>
-        );
-      }
-      const own = href.startsWith('/') && !href.startsWith('//');
+  const CommentLink = ({ href = '', children }: { href?: string; children?: ReactNode }) => {
+    const thread = /^#thread-(\d+)$/.exec(href);
+    if (thread) {
       return (
         <a
           href={href}
           className="text-content-link no-underline hover:underline"
-          {...(own ? {} : { target: '_blank', rel: 'nofollow ugc noopener noreferrer' })}
+          onClick={(event) => {
+            event.preventDefault();
+            goTo(Number(thread[1]));
+          }}
         >
           {children}
         </a>
       );
-    },
+    }
+    const own = href.startsWith('/') && !href.startsWith('//');
+    return (
+      <a
+        href={href}
+        className="text-content-link no-underline hover:underline"
+        {...(own ? {} : { target: '_blank', rel: 'nofollow ugc noopener noreferrer' })}
+      >
+        {children}
+      </a>
+    );
+  };
+  return {
+    words: (text) =>
+      text.split(TOKEN).map((part, at) => {
+        if (at % 2 === 0) {
+          return part;
+        }
+        const name = part.slice(1).toLowerCase();
+        return name === 'cloudchef' ? (
+          <strong key={at}>{part}</strong>
+        ) : (
+          <CommentLink key={at} href={part.startsWith('#') ? `#thread-${name}` : `/${name}`}>
+            {part}
+          </CommentLink>
+        );
+      }),
+    a: CommentLink,
     // A picture is shown as its link: pictures from anywhere on a public page could track who reads it.
     img: ({ src, alt }) =>
       src ? (
-        <a href={String(src)} target="_blank" rel="nofollow ugc noopener noreferrer" className="text-content-link">
+        <a href={src} target="_blank" rel="nofollow ugc noopener noreferrer" className="text-content-link">
           {alt || 'picture'}
         </a>
       ) : null,
@@ -145,9 +111,7 @@ export const CommentMarkdown = memo(function CommentMarkdown({
   const markdownComponents = useMemo(() => components(goTo), [goTo]);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 wrap-anywhere">
-      <ReactMarkdown skipHtml remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
-        {text}
-      </ReactMarkdown>
+      <Markdown text={text} components={markdownComponents} />
     </div>
   );
 });

@@ -80,9 +80,9 @@ describe('the sign-in prompt', () => {
   it('asks for a username first when the user has not chosen one yet, with a suggestion that can be saved as it is', async () => {
     await renderPrompt(signedInWithoutUsername, { title: 'Sign in to open settings.' });
     await vi.waitFor(() => {
-      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(document.querySelector('dialog')).not.toBeNull();
     });
-    const dialog = document.querySelector('[role="dialog"]');
+    const dialog = document.querySelector('dialog');
     expect(dialog?.textContent).toContain('Choose your username');
     expect(dialog?.querySelector('input')?.value).toBe('sam');
     expect(dialog?.querySelector('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);

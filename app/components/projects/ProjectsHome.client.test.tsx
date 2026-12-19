@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudflareAuthSession, WorkspaceContext } from '~/lib/.server/auth';
 import type { TeamProject } from '~/lib/cloudflare/org-projects.client';
 import { refreshSession } from '~/lib/auth-client';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { ProjectsHome, PUBLISHING_REFRESH_MS } from './ProjectsHome.client';
 
 const personal: WorkspaceContext = {
@@ -155,12 +155,7 @@ async function menuChoices(trigger: HTMLButtonElement | null): Promise<string[]>
   if (!trigger) {
     throw new Error('No menu button');
   }
-  await act(async () => {
-    trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
-  });
-  await vi.waitFor(() => {
-    expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
-  });
+  await act(async () => trigger.click());
   return [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent ?? '');
 }
 
@@ -305,7 +300,7 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).toContain('Going live…');
     expect(card('Storefront').querySelector('a[href="https://storefront.example.com"]')).not.toBeNull();
 
-    const announced = vi.spyOn(lazyToast, 'success');
+    const announced = vi.spyOn(toast, 'success');
     teamProjects = [{ ...uploaded({ state: 'succeeded' }), siteUrl: 'https://storefront.example.com' }];
     await act(async () => vi.advanceTimersByTimeAsync(PUBLISHING_REFRESH_MS));
     expect(listed()).toBe(before + 2);
@@ -330,7 +325,7 @@ describe('ProjectsHome', () => {
     expect(card('Storefront').textContent).toContain('Setting things up…');
     await click(card('Storefront'), 'See details');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('added 312 packages'));
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Progress');
+    expect(document.querySelector('dialog')?.textContent).toContain('Progress');
   });
 
   it("says a project didn't publish, tries again, and shows its details", async () => {
@@ -344,7 +339,7 @@ describe('ProjectsHome', () => {
 
     await click(card('Storefront'), 'See details');
     await vi.waitFor(() => expect(document.querySelector('pre')?.textContent).toContain('Cannot find module'));
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('What happened');
+    expect(document.querySelector('dialog')?.textContent).toContain('What happened');
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')?.click());
 
     await click(card('Storefront'), 'Try again');
@@ -362,7 +357,7 @@ describe('ProjectsHome', () => {
     expect(buttons(card('Storefront'))).not.toContain('Try again');
     await click(card('Storefront'), 'See details');
     await vi.waitFor(() =>
-      expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
+      expect(document.querySelector('dialog [role="alert"]')?.textContent).toContain(
         'The hosting runtime is being updated. Try again in a few minutes.',
       ),
     );
@@ -423,7 +418,7 @@ describe('ProjectsHome', () => {
 
     await moreChoices('Storefront');
     await choose('Make public');
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const dialog = document.querySelector('dialog');
     expect(dialog?.textContent).toContain('Anyone can view this project on your profile');
     expect(visibilityRequests).toEqual([]);
 
@@ -453,7 +448,7 @@ describe('ProjectsHome', () => {
     await closeMenu();
     expect(await moreChoices('Storefront')).toContain('Delete');
     await choose('Delete');
-    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const dialog = () => document.querySelector('dialog');
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Database shop-data'));
     const text = dialog()?.textContent ?? '';
     expect(text).toContain('can’t be undone');
@@ -486,7 +481,7 @@ describe('ProjectsHome', () => {
 
     await moreChoices('Storefront');
     await choose('Remix');
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const dialog = document.querySelector('dialog');
     expect(dialog?.querySelector('input')?.value).toBe('Storefront');
     expect(dialog?.textContent).toContain('Make your own copy of this project');
   });

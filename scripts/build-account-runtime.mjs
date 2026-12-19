@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outputPath = resolve(root, 'app/generated/account-runtime.generated.ts');
 
-/** Map bare `path` imports inside isomorphic-git/memfs to Workers' built-in `node:path`. */
+/** Map bare `path` imports inside isomorphic-git to Workers' built-in `node:path`. */
 const nodeBuiltinsPlugin = {
   name: 'cloudchef-node-builtins',
   setup(pluginBuild) {

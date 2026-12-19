@@ -184,58 +184,35 @@ ${weakening}
   it('allows only the reviewed transitive vulnerability overrides', () => {
     const reviewed = `${workspacePolicyFixture(['cloudchef-agent', 'template'])}
 overrides:
-  'brace-expansion@<1.1.21': '1.1.21'
-  'brace-expansion@>=2.0.0 <2.1.7': '2.1.7'
-  'brace-expansion@>=4.0.0 <5.0.12': '5.0.12'
-  'minimatch@>=10.0.0 <11.0.1': '11.0.3'
-  '@hono/node-server@<2.1.8': '2.1.8'
   'browserslist@<=4.28.6': '4.28.8'
-  'fast-uri@>=3.0.0 <3.1.9': '3.1.9'
-  'fast-xml-parser@>=5.0.0 <5.12.1': '5.12.1'
-  'hono@<4.13.18': '4.13.18'
-  'ip-address@<=10.7.3': '10.7.4'
   'js-yaml@>=4.0.0 <4.3.2': '4.3.2'
   'nanoid@<3.3.18': '3.3.18'
   'postcss@<=8.5.22': '8.5.25'
-  'qs@<6.16.1': '6.16.1'
-  'postcss-selector-parser@<7.1.6': '7.1.6'
-  'proxy-addr@>=1.1.0 <2.0.8': '2.0.8'
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
   'smol-toml@<1.8.1': '1.9.1'
   'sharp@<0.35.5': '0.35.5'
   'undici@>=7.0.0 <7.30.1': '7.30.1'
   'zod@>=4.0.0 <4.6.6': '4.6.7'
-  'body-parser@>=2.0.0 <2.4.0': '2.4.0'
 `;
     expect(findBuildApprovalErrors(reviewed, 'pnpm-workspace.yaml')).toEqual([]);
 
     const unreviewed = `${workspacePolicyFixture(['cloudchef-agent', 'template'])}
 overrides:
-  'brace-expansion@<1.1.21': '1.1.20'
+  'js-yaml@>=4.0.0 <4.3.2': '4.3.1'
   'malicious-package@*': 'file:../outside'
 `;
     expect(findBuildApprovalErrors(unreviewed, 'pnpm-workspace.yaml')).toEqual(
       expect.arrayContaining([
-        'pnpm-workspace.yaml overrides must not change unreviewed dependency brace-expansion@<1.1.21.',
+        'pnpm-workspace.yaml overrides must not change unreviewed dependency js-yaml@>=4.0.0 <4.3.2.',
         'pnpm-workspace.yaml overrides must not change unreviewed dependency malicious-package@*.',
-        'pnpm-workspace.yaml overrides must pin brace-expansion@<1.1.21 to 1.1.21.',
-        'pnpm-workspace.yaml overrides must pin brace-expansion@>=2.0.0 <2.1.7 to 2.1.7.',
-        'pnpm-workspace.yaml overrides must pin brace-expansion@>=4.0.0 <5.0.12 to 5.0.12.',
-        'pnpm-workspace.yaml overrides must pin @hono/node-server@<2.1.8 to 2.1.8.',
         'pnpm-workspace.yaml overrides must pin browserslist@<=4.28.6 to 4.28.8.',
-        'pnpm-workspace.yaml overrides must pin fast-uri@>=3.0.0 <3.1.9 to 3.1.9.',
-        'pnpm-workspace.yaml overrides must pin fast-xml-parser@>=5.0.0 <5.12.1 to 5.12.1.',
-        'pnpm-workspace.yaml overrides must pin hono@<4.13.18 to 4.13.18.',
-        'pnpm-workspace.yaml overrides must pin ip-address@<=10.7.3 to 10.7.4.',
         'pnpm-workspace.yaml overrides must pin js-yaml@>=4.0.0 <4.3.2 to 4.3.2.',
         'pnpm-workspace.yaml overrides must pin nanoid@<3.3.18 to 3.3.18.',
         'pnpm-workspace.yaml overrides must pin postcss@<=8.5.22 to 8.5.25.',
-        'pnpm-workspace.yaml overrides must pin qs@<6.16.1 to 6.16.1.',
         'pnpm-workspace.yaml overrides must pin smol-toml@<1.8.1 to 1.9.1.',
         'pnpm-workspace.yaml overrides must pin sharp@<0.35.5 to 0.35.5.',
         'pnpm-workspace.yaml overrides must pin undici@>=7.0.0 <7.30.1 to 7.30.1.',
         'pnpm-workspace.yaml overrides must pin zod@>=4.0.0 <4.6.6 to 4.6.7.',
-        'pnpm-workspace.yaml overrides must pin body-parser@>=2.0.0 <2.4.0 to 2.4.0.',
       ]),
     );
   });

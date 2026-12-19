@@ -4,15 +4,14 @@
  * in memory. Pushes go through `fetch`, which the code under test is given in place of the global one.
  */
 import * as isogit from 'isomorphic-git';
-import { createFsFromVolume, Volume } from 'memfs';
-import { dirname } from 'node:path';
+import { memoryFs } from '~/lib/.server/cloudflare/memory-fs';
 
 const HOST = 'https://artifacts.test';
 const SECRET = 'art_v2_x_0123456789abcdef';
 const ZERO = '0'.repeat(40);
 
 type FakeRepo = {
-  volume: InstanceType<typeof Volume>;
+  files: Map<string, Uint8Array>;
   fs: isogit.PromiseFsClient;
   gitdir: string;
   createdAt: string;
@@ -76,10 +75,10 @@ export function fakeArtifacts(): FakeArtifacts {
   let pending = 0;
 
   async function newRepo(): Promise<FakeRepo> {
-    const volume = new Volume();
-    const fs: isogit.PromiseFsClient = createFsFromVolume(volume);
+    const files = new Map<string, Uint8Array>();
+    const fs = memoryFs(files);
     const repo = {
-      volume,
+      files,
       fs,
       gitdir: '/repo.git',
       createdAt: new Date().toISOString(),
@@ -90,18 +89,15 @@ export function fakeArtifacts(): FakeArtifacts {
     return repo;
   }
 
-  function copyRepo(source: FakeRepo): FakeRepo {
-    const volume = new Volume();
-    for (const [path, content] of Object.entries(source.volume.toJSON())) {
-      volume.mkdirSync(content === null ? path : dirname(path), { recursive: true });
-      if (content !== null) {
-        // Byte for byte: git's objects are deflated, which toJSON's strings would not survive.
-        volume.writeFileSync(path, source.volume.readFileSync(path));
-      }
-    }
+  /** `mainOnly` leaves every other ref behind. */
+  function copyRepo(source: FakeRepo, mainOnly: boolean): FakeRepo {
+    const refs = `${source.gitdir}/refs/`;
+    const files = new Map(
+      [...source.files].filter(([path]) => !mainOnly || !path.startsWith(refs) || path === `${refs}heads/main`),
+    );
     return {
-      volume,
-      fs: createFsFromVolume(volume),
+      files,
+      fs: memoryFs(files),
       gitdir: source.gitdir,
       createdAt: new Date().toISOString(),
       pendingGets: pending,
@@ -209,16 +205,8 @@ export function fakeArtifacts(): FakeArtifacts {
         if (repos.has(target)) {
           throw new FakeArtifactsError('ALREADY_EXISTS');
         }
-        const copy = copyRepo(repo);
-        // Only main comes along, as Artifacts' default: every other ref is left behind.
-        if (opts.defaultBranchOnly !== false) {
-          for (const path of Object.keys(copy.volume.toJSON())) {
-            const ref = path.slice(copy.gitdir.length + 1);
-            if (ref.startsWith('refs/') && ref !== 'refs/heads/main' && copy.volume.statSync(path).isFile()) {
-              copy.volume.unlinkSync(path);
-            }
-          }
-        }
+        // Artifacts copies only main by default.
+        const copy = copyRepo(repo, opts.defaultBranchOnly !== false);
         forks.push({ from: name, to: target, readOnly: opts.readOnly === true });
         copy.pendingCode = 'FORK_IN_PROGRESS';
         repos.set(target, copy);
@@ -297,7 +285,6 @@ export function fakeArtifacts(): FakeArtifacts {
     }
     if (pack.length > 32) {
       const file = `objects/pack/pack-${crypto.randomUUID()}.pack`;
-      await repo.fs.promises.mkdir(`${repo.gitdir}/objects/pack`, { recursive: true }).catch(() => undefined);
       await repo.fs.promises.writeFile(`${repo.gitdir}/${file}`, pack);
       try {
         await isogit.indexPack({ fs: repo.fs, dir: repo.gitdir, gitdir: repo.gitdir, filepath: file });

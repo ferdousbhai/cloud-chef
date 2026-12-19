@@ -207,7 +207,7 @@ describe('AccountDataCard', () => {
       "Your project files couldn't be deleted from the Cloudflare account of Acme",
     );
     // Said in a dialog that only leaves by loading the signed-out home page.
-    const erased = document.querySelector('[role="dialog"]');
+    const erased = document.querySelector('dialog');
     expect(erased?.textContent).toContain('You are signed out.');
     expect(erased?.querySelector('a[href="/"]')?.textContent).toBe('Done');
     expect(erased?.querySelector('button')).toBeNull();

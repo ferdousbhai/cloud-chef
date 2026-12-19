@@ -7,7 +7,7 @@ import { authClient, signInWithGoogle } from '~/lib/auth-client';
 import { trackFunnelEvent } from '~/lib/funnel';
 import type { PaidHostingPlan } from '~/lib/hosting-plans';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { ShowcaseShell } from './ShowcaseShell';
 
 const PLANS = [
@@ -138,7 +138,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
       const url = hasActivePaidSub ? await openBillingPortal() : await startHostingCheckout(plan);
       window.location.assign(url);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Could not start checkout right now.'));
+      toast.error(messageOf(error, 'Could not start checkout right now.'));
       setBusyPlan(null);
     }
   };
@@ -149,7 +149,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
     try {
       await signInWithGoogle(new URL(returnPath, window.location.origin).href);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'Unable to start Google sign-in.'));
+      toast.error(messageOf(error, 'Unable to start Google sign-in.'));
       setBusyPlan(null);
     }
   };
@@ -172,7 +172,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
         window.location.assign(target);
       })
       .catch((error) => {
-        lazyToast.error(messageOf(error, 'Could not start checkout right now.'));
+        toast.error(messageOf(error, 'Could not start checkout right now.'));
         setPendingCheckout(null);
       });
   }, [billing, hasActivePaidSub, pendingCheckout, session]);

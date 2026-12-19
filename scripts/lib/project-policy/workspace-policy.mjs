@@ -1,162 +1,104 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { z } from 'zod';
+import { parseYaml } from '../../../tab-build/yaml.ts';
 import generatedProjectDependencyPolicy from './generated-project-dependency-policy.json' with { type: 'json' };
 
+const mappingSchema = z.record(z.string(), z.unknown());
+const packagesSchema = z.array(z.unknown()).min(1);
 const stringSchema = z.string();
 
-function scalarString(node) {
-  if (!isScalar(node)) {
-    return undefined;
-  }
-  const parsed = stringSchema.safeParse(node.value);
-  return parsed.success ? parsed.data : undefined;
-}
-
 const APPROVED_BUILD_DEPENDENCIES = generatedProjectDependencyPolicy.approvedBuildDependencies;
-
 const APPROVED_PNPM_OVERRIDES = new Map(Object.entries(generatedProjectDependencyPolicy.approvedOverrides));
 const MAX_PNPM_WORKSPACE_POLICY_BYTES = generatedProjectDependencyPolicy.maximumWorkspacePolicyBytes;
 const ALLOWED_PNPM_WORKSPACE_KEYS = new Set(generatedProjectDependencyPolicy.allowedWorkspaceKeys);
-/** The cf CLI toolchain ships betas faster than the release-age window; only it may skip it. */
 const FORBIDDEN_PNPM_WORKSPACE_KEYS = new Set(generatedProjectDependencyPolicy.forbiddenWorkspaceKeys);
+const REQUIRED_SETTINGS = ['ignoreWorkspaceRootCheck', 'strictDepBuilds', 'blockExoticSubdeps'];
 
+/** Reads the settings by value: the reader refuses anchors, aliases, tags and repeated keys, so none can hide one. */
 export function findBuildApprovalErrors(workspace, label) {
   if (exceedsPolicySizeLimit(workspace)) {
     return [`${label} must not exceed ${MAX_PNPM_WORKSPACE_POLICY_BYTES} UTF-8 bytes.`];
   }
-  const document = parseDocument(workspace, { uniqueKeys: true });
-  const errors = document.errors.map((error) => `${label} must be unambiguous YAML: ${error.message}`);
-  if (errors.length > 0) {
-    return errors;
+  let documents;
+  try {
+    documents = parseYaml(workspace);
+  } catch (error) {
+    return [`${label} must be unambiguous YAML: ${error.message}`];
   }
-
-  let containsUnsafeNode = false;
-  visit(document, (_key, node) => {
-    if (isAlias(node) || node?.anchor || node?.tag) {
-      containsUnsafeNode = true;
-      return visit.BREAK;
-    }
-    return undefined;
-  });
-  if (containsUnsafeNode) {
-    errors.push(`${label} must not use YAML anchors, aliases, or explicit tags.`);
+  const root = documents.length === 1 ? mappingSchema.safeParse(documents[0]) : undefined;
+  if (!root?.success) {
+    return [`${label} must contain a top-level mapping.`];
   }
-
-  const root = document.contents;
-  if (!isMap(root)) {
-    return [...errors, `${label} must contain a top-level mapping.`];
-  }
-  if (root.flow) {
-    errors.push(`${label} must use a top-level block mapping.`);
-  }
-  for (const pair of root.items) {
-    const key = scalarString(pair.key);
-    if (!key || pair.key.type !== 'PLAIN') {
-      errors.push(`${label} top-level keys must be canonical plain strings.`);
-    }
-    if (key && FORBIDDEN_PNPM_WORKSPACE_KEYS.has(key)) {
+  const settings = root.data;
+  const errors = [];
+  for (const key of Object.keys(settings)) {
+    if (FORBIDDEN_PNPM_WORKSPACE_KEYS.has(key)) {
       errors.push(`${label} must not define ${key}.`);
-    } else if (key && !ALLOWED_PNPM_WORKSPACE_KEYS.has(key)) {
+    } else if (!ALLOWED_PNPM_WORKSPACE_KEYS.has(key)) {
       errors.push(`${label} must not define unexpected setting ${key}.`);
     }
   }
-
-  findWorkspacePackageErrors(root, label, errors);
-  requirePlainScalar(root, 'ignoreWorkspaceRootCheck', true, `${label} must enable ignoreWorkspaceRootCheck.`, errors);
-
-  requirePlainScalar(root, 'strictDepBuilds', true, `${label} must enable strictDepBuilds.`, errors);
-  requirePlainScalar(root, 'blockExoticSubdeps', true, `${label} must enable blockExoticSubdeps.`, errors);
-
-  findOverrideErrors(root, label, errors);
-
-  const allowBuildsPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'allowBuilds');
-  if (!allowBuildsPair || !isScalar(allowBuildsPair.key) || allowBuildsPair.key.type !== 'PLAIN') {
-    errors.push(`${label} must define allowBuilds with a canonical plain key.`);
-  }
-  const allowBuilds = allowBuildsPair?.value;
-  if (!isMap(allowBuilds)) {
-    return [...errors, `${label} allowBuilds must be a mapping.`];
-  }
-  if (allowBuilds.flow) {
-    errors.push(`${label} allowBuilds must use a block mapping.`);
-  }
-
-  const configured = new Set();
-  const approved = new Set(APPROVED_BUILD_DEPENDENCIES);
-  for (const pair of allowBuilds.items) {
-    const dependency = scalarString(pair.key);
-    if (dependency === undefined || pair.key.type !== 'PLAIN') {
-      errors.push(`${label} allowBuilds keys must be plain package names.`);
-      continue;
+  findWorkspacePackageErrors(settings.packages, label, errors);
+  for (const key of REQUIRED_SETTINGS) {
+    if (settings[key] !== true) {
+      errors.push(`${label} must enable ${key}.`);
     }
-    configured.add(dependency);
-    if (!isScalar(pair.value) || pair.value.value !== true || pair.value.type !== 'PLAIN') {
+  }
+  if (Object.hasOwn(settings, 'overrides')) {
+    findOverrideErrors(settings.overrides, label, errors);
+  }
+  findAllowedBuildErrors(settings.allowBuilds, label, errors);
+  return errors;
+}
+
+function findAllowedBuildErrors(allowBuilds, label, errors) {
+  const { success, data: configured } = mappingSchema.safeParse(allowBuilds);
+  if (!success) {
+    errors.push(`${label} allowBuilds must be a mapping.`);
+    return;
+  }
+  for (const [dependency, approved] of Object.entries(configured)) {
+    if (approved !== true) {
       errors.push(`${label} allowBuilds.${dependency} must be boolean true.`);
     }
-    if (!approved.has(dependency)) {
+    if (!APPROVED_BUILD_DEPENDENCIES.includes(dependency)) {
       errors.push(`${label} allowBuilds must not approve unexpected package ${dependency}.`);
     }
   }
   for (const dependency of APPROVED_BUILD_DEPENDENCIES) {
-    if (!configured.has(dependency)) {
+    if (!Object.hasOwn(configured, dependency)) {
       errors.push(`${label} allowBuilds must approve ${dependency}.`);
     }
   }
-  return errors;
 }
 
-function findOverrideErrors(root, label, errors) {
-  const overridesPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'overrides');
-  if (!overridesPair) {
+function findOverrideErrors(overrides, label, errors) {
+  const { success, data: configured } = mappingSchema.safeParse(overrides);
+  if (!success) {
+    errors.push(`${label} overrides must be a mapping.`);
     return;
   }
-  if (
-    !isScalar(overridesPair.key) ||
-    overridesPair.key.type !== 'PLAIN' ||
-    !isMap(overridesPair.value) ||
-    overridesPair.value.flow
-  ) {
-    errors.push(`${label} overrides must use a canonical block mapping.`);
-    return;
-  }
-
-  const configured = new Map();
-  for (const pair of overridesPair.value.items) {
-    const selector = scalarString(pair.key);
-    const version = scalarString(pair.value);
-    if (selector === undefined || version === undefined) {
-      errors.push(`${label} overrides must map package selectors to version strings.`);
-      continue;
-    }
-    configured.set(selector, version);
+  for (const [selector, version] of Object.entries(configured)) {
     if (APPROVED_PNPM_OVERRIDES.get(selector) !== version) {
       errors.push(`${label} overrides must not change unreviewed dependency ${selector}.`);
     }
   }
   for (const [selector, version] of APPROVED_PNPM_OVERRIDES) {
-    if (configured.get(selector) !== version) {
+    if (configured[selector] !== version) {
       errors.push(`${label} overrides must pin ${selector} to ${version}.`);
     }
   }
 }
 
-function findWorkspacePackageErrors(root, label, errors) {
-  const packagesPair = root.items.find((pair) => isScalar(pair.key) && pair.key.value === 'packages');
-  if (!packagesPair || !isScalar(packagesPair.key) || packagesPair.key.type !== 'PLAIN') {
-    errors.push(`${label} must define packages with a canonical plain key.`);
-  }
-
-  const packages = packagesPair?.value;
-  if (!isSeq(packages) || packages.items.length === 0) {
+function findWorkspacePackageErrors(packages, label, errors) {
+  const { success, data: patterns } = packagesSchema.safeParse(packages);
+  if (!success) {
     errors.push(`${label} packages must be a non-empty sequence.`);
     return;
   }
-
-  for (const item of packages.items) {
-    const pattern = scalarString(item);
-    if (pattern === undefined || !isSafeWorkspacePattern(pattern)) {
+  for (const pattern of patterns) {
+    if (!stringSchema.safeParse(pattern).success || !isSafeWorkspacePattern(pattern)) {
       errors.push(
-        `${label} packages must contain only safe in-tree relative paths or globs; found ${JSON.stringify(isScalar(item) ? item.value : undefined)}.`,
+        `${label} packages must contain only safe in-tree relative paths or globs; found ${JSON.stringify(pattern)}.`,
       );
     }
   }
@@ -193,18 +135,4 @@ function exceedsPolicySizeLimit(content) {
     content.length > MAX_PNPM_WORKSPACE_POLICY_BYTES ||
     new TextEncoder().encode(content).byteLength > MAX_PNPM_WORKSPACE_POLICY_BYTES
   );
-}
-
-function requirePlainScalar(root, key, expected, error, errors) {
-  const pair = root.items.find((candidate) => isScalar(candidate.key) && candidate.key.value === key);
-  if (
-    !pair ||
-    !isScalar(pair.key) ||
-    pair.key.type !== 'PLAIN' ||
-    !isScalar(pair.value) ||
-    pair.value.type !== 'PLAIN' ||
-    pair.value.value !== expected
-  ) {
-    errors.push(error);
-  }
 }

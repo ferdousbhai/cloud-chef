@@ -35,7 +35,7 @@ import {
   type ProjectTreeEntry,
 } from '~/lib/cloudflare/projects.client';
 import { messageOf } from '~/lib/json-request';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { timeAgo } from '~/lib/showcase';
 import { classNames } from '~/utils/classNames';
 
@@ -174,7 +174,7 @@ export function ProjectCodeTab({
     try {
       await downloadProjectArchive(projectId, projectName, commit ?? selectedRef);
     } catch (error) {
-      lazyToast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.'));
+      toast.error(messageOf(error, 'The ZIP could not be downloaded. Try again.'));
     } finally {
       setDownloading(false);
     }
@@ -189,7 +189,7 @@ export function ProjectCodeTab({
       setCopiedFile(true);
       window.setTimeout(() => setCopiedFile(false), 2_000);
     } catch {
-      lazyToast.error('Could not copy file contents.');
+      toast.error('Could not copy file contents.');
     }
   };
 
@@ -607,7 +607,7 @@ function ProjectCommitsList({
           : current,
       );
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'Could not load older history.'));
+      toast.error(messageOf(cause, 'Could not load older history.'));
     } finally {
       setLoadingMore(false);
     }
@@ -618,7 +618,7 @@ function ProjectCommitsList({
     try {
       await downloadProjectArchive(projectId, projectName, hash);
     } catch (cause) {
-      lazyToast.error(messageOf(cause, 'The ZIP could not be downloaded.'));
+      toast.error(messageOf(cause, 'The ZIP could not be downloaded.'));
     } finally {
       setDownloadingCommit(null);
     }

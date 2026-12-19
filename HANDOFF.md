@@ -22,8 +22,6 @@ shared platform runtime upgrades automatically within ~15 minutes (verified via 
    `app/lib/.server/hosting/` for Docker/Python/Go/long-running backend projects.
 3. Optional: add automated screenshot capture for non-frameable sites so even `X-Frame-Options: DENY` apps show visual
    snapshots on `/<username>` and `/`.
-4. Keep an eye on `picomatch` advisory `GHSA-fc5q-39xc-vjpf` in `pnpm-workspace.yaml` `audit.ignore`; drop once a
-   patched release ships.
 
 ## Watch out
 

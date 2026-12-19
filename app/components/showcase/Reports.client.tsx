@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as z from 'zod/mini';
 import { Button } from '@ui/Button';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { getJson, messageOf, postJson } from '~/lib/json-request';
 import { REPORT_REASON_LABELS, REPORT_REASONS, timeAgo } from '~/lib/showcase';
 
@@ -62,12 +62,12 @@ export function Reports() {
     setBusy(key);
     postJson('/api/showcase/reports/decide', { postId: item.postId, commentId: item.commentId, decision }, z.unknown())
       .then(() => {
-        lazyToast.success(
+        toast.success(
           decision === 'dismiss' ? 'Dismissed.' : decision === 'remove' ? 'Taken down.' : 'Profile paused.',
         );
         setAttempt((count) => count + 1);
       })
-      .catch((cause) => lazyToast.error(messageOf(cause, 'That didn’t go through.')))
+      .catch((cause) => toast.error(messageOf(cause, 'That didn’t go through.')))
       .finally(() => setBusy(null));
   };
 

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CheckIcon, Share2Icon } from '~/components/ui/inline-icons';
 import { Button } from '@ui/Button';
-import { lazyToast } from '~/lib/lazy-toast';
+import { toast } from '~/lib/toast';
 import { messageOf } from '~/lib/json-request';
 import { loadPersonProjects, setBio } from '~/lib/showcase-api';
 import { BIO_MAX, type PublicPerson, type PublicProjectView, type ShowcaseCursor } from '~/lib/showcase';
@@ -47,7 +47,7 @@ export function PersonPage({
         setProjects((current) => [...current, ...page.projects]);
         setNext(page.next);
       })
-      .catch(() => lazyToast.error('More projects couldn’t be loaded. Try again.'))
+      .catch(() => toast.error('More projects couldn’t be loaded. Try again.'))
       .finally(() => setLoadingMore(false));
   };
 
@@ -126,10 +126,10 @@ function PersonPageContent({
     try {
       await navigator.clipboard.writeText(profileUrl);
       setCopiedProfile(true);
-      lazyToast.success('Profile link copied.');
+      toast.success('Profile link copied.');
       window.setTimeout(() => setCopiedProfile(false), 2_000);
     } catch {
-      lazyToast.error('Could not copy link.');
+      toast.error('Could not copy link.');
     }
   };
 

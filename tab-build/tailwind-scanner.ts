@@ -1,4 +1,4 @@
-import picomatch from 'picomatch';
+import { globMatcher } from './glob';
 
 /**
  * Tailwind's scanner (`@tailwindcss/oxide`) for the tab. Its own file search waits on threads that wait on the tab, so
@@ -66,7 +66,7 @@ export function tailwindScanner(fs: ScannedFiles, Extracting: new (options: { so
 function sourceFiles(fs: ScannedFiles, { base, pattern }: Source): string[] {
   let folder = pattern.startsWith('/') ? '' : base.replace(/\/+$/, '');
   const parts = pattern.split('/').filter((part) => part !== '' && part !== '.');
-  while (parts[0] !== undefined && !/[*?{}[\]()!]/.test(parts[0])) {
+  while (parts[0] !== undefined && !/[*?{[\\]/.test(parts[0])) {
     const part = parts.shift();
     folder = part === '..' ? folder.slice(0, Math.max(0, folder.lastIndexOf('/'))) : `${folder}/${part}`;
   }
@@ -77,7 +77,7 @@ function sourceFiles(fs: ScannedFiles, { base, pattern }: Source): string[] {
     return [folder];
   }
   const glob = parts.join('/');
-  const matches = glob === '' || glob === '**/*' ? null : picomatch(glob, { dot: true });
+  const matches = glob === '' || glob === '**/*' ? null : globMatcher(glob);
   // A source inside an ignored folder (a package's, say) names it on purpose.
   const named = folder.split('/').some((part) => IGNORED_FOLDERS.has(part));
   const files: string[] = [];
