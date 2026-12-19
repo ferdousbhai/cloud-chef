@@ -80,14 +80,17 @@ describe('PricingPage', () => {
     expect(text).toContain('25 GB');
     expect(text).toContain('15 / app');
     expect(text).toContain('Databases & file uploads');
-    expect(text).toContain('Get Starter');
+    expect(text).toContain('7-day free trial');
+    expect(text).toContain('Start 7-day free trial');
     expect(text).toContain('Get Pro');
     expect(text).toContain('Get Scale');
     expect(text).toContain('Do I keep my apps if I cancel?');
     expect(text).not.toContain('—');
     expect(document.querySelector('a[href="/sign-in"]')).toBeNull();
 
-    const starterBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Get Starter');
+    const starterBtn = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Start 7-day free trial',
+    );
     expect(starterBtn).toBeDefined();
     await act(async () => starterBtn!.click());
     expect(startCalls).toEqual([{ callbackURL: `${window.location.origin}/pricing?checkout=starter` }]);

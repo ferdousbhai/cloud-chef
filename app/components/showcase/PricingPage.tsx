@@ -81,8 +81,8 @@ const FAQ = [
     a: 'Yes. Every app runs on its own link with its own private data and saved keys, separate from your other apps.',
   },
   {
-    q: 'Can I switch plans or cancel anytime?',
-    a: 'Yes. Upgrade, downgrade, or cancel in one click from Settings > Manage billing.',
+    q: 'Can I try it or cancel anytime?',
+    a: 'Starter starts with a 7-day free trial (card required; cancel before day 7 to pay $0). Upgrade, downgrade, or cancel in one click from Settings > Manage billing.',
   },
 ] as const;
 
@@ -130,6 +130,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
 
   const stripeEnabled = billing ? billing.stripeEnabled : initialStripeEnabled;
   const hasActivePaidSub = billing?.subscription?.status === 'active' || billing?.subscription?.status === 'trialing';
+  const starterTrialEligible = billing ? (billing.starterTrialEligible ?? billing.subscription === null) : true;
 
   const startPaid = async (plan: PaidHostingPlan) => {
     trackFunnelEvent('plan_click', plan);
@@ -208,7 +209,11 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
           <div className="grid gap-5 md:grid-cols-3">
             {PLANS.map((plan) => {
               const isCurrent = billing?.tier === plan.id;
-              const highlighted = 'highlighted' in plan && plan.highlighted;
+              const showStarterTrial = plan.id === 'starter' && starterTrialEligible && !isCurrent && !hasActivePaidSub;
+              const highlighted =
+                showStarterTrial ||
+                (!starterTrialEligible && 'highlighted' in plan && plan.highlighted) ||
+                (hasActivePaidSub && 'highlighted' in plan && plan.highlighted);
 
               return (
                 <div
@@ -220,7 +225,11 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                       <h2 className="font-display text-lg font-semibold text-content-primary">{plan.name}</h2>
                       {isCurrent ? (
                         <span className="rounded-full bg-background-success px-2.5 py-0.5 text-xs font-medium text-content-success">
-                          Current plan
+                          {billing?.subscription?.status === 'trialing' ? 'Free trial' : 'Current plan'}
+                        </span>
+                      ) : showStarterTrial ? (
+                        <span className="rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-2.5 py-0.5 text-xs font-medium text-content-primary">
+                          7-day free trial
                         </span>
                       ) : null}
                     </div>
@@ -276,7 +285,7 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                         disabled={busyPlan !== null}
                         onClick={() => void startSignIn(plan.id, `/pricing?checkout=${plan.id}`)}
                       >
-                        {`Get ${plan.name}`}
+                        {showStarterTrial ? 'Start 7-day free trial' : `Get ${plan.name}`}
                       </Button>
                     ) : (
                       <Button
@@ -291,7 +300,9 @@ export function PricingPage({ initialStripeEnabled }: { initialStripeEnabled: bo
                           ? plan.id === 'starter'
                             ? 'Switch plan'
                             : `Upgrade to ${plan.name}`
-                          : `Choose ${plan.name}`}
+                          : showStarterTrial
+                            ? 'Start 7-day free trial'
+                            : `Choose ${plan.name}`}
                       </Button>
                     )}
                   </div>

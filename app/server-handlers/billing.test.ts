@@ -447,4 +447,170 @@ describe('billing & operator invites server handlers', () => {
     expect(resolved.limits.includedStorageGb).toBe(25);
     expect(resolved.limits.maxCollaboratorsPerProject).toBe(15);
   });
+
+  it('grants a 7-day card-upfront trial on first Starter checkout only, handles trialing webhooks, and blocks repeat trials', async () => {
+    const { db, env, alice, aliceCookie } = await setupWorld();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const trialEndSec = nowSec + 7 * 86_400;
+    const stripeCalls: Array<{ url: string; body: string }> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === 'https://api.stripe.com/v1/checkout/sessions' && init?.method === 'POST') {
+          stripeCalls.push({ url, body: String(init.body ?? '') });
+          return Response.json({ id: 'cs_test_trial_1', url: 'https://checkout.stripe.com/c/pay/cs_test_trial_1' });
+        }
+        if (url.startsWith('https://api.stripe.com/v1/checkout/sessions/cs_test_trial_1')) {
+          return Response.json({
+            id: 'cs_test_trial_1',
+            status: 'complete',
+            payment_status: 'no_payment_required',
+            customer: 'cus_alice_trial',
+            client_reference_id: alice.id,
+            metadata: { userId: alice.id, plan: 'starter', trialDays: '7' },
+            subscription: {
+              id: 'sub_alice_trial',
+              status: 'trialing',
+              trial_end: trialEndSec,
+              cancel_at_period_end: false,
+              items: { data: [{ price: { id: STARTER_PRICE }, current_period_end: trialEndSec }] },
+            },
+          });
+        }
+        return Response.json({ error: { message: 'unexpected stripe url' } }, { status: 404 });
+      }),
+    );
+
+    type TrialWebhookEvent = {
+      type: string;
+      data: {
+        object: {
+          id?: string;
+          customer?: string;
+          subscription?: string;
+          payment_status?: string;
+          amount_paid?: number;
+          status?: string;
+          client_reference_id?: string;
+          metadata?: { userId?: string; plan?: string; trialDays?: string };
+        };
+      };
+    };
+
+    const postWebhook = async (event: TrialWebhookEvent) => {
+      const raw = JSON.stringify(event);
+      const signature = await signStripePayload(raw, WEBHOOK_SECRET, nowSec);
+      return billingWebhookAction({
+        env,
+        request: new Request(`${ORIGIN}/api/billing/webhook`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+          body: raw,
+        }),
+      });
+    };
+
+    // New user is eligible for the Starter trial.
+    const beforeStatus = z.looseObject({ starterTrialEligible: z.boolean() }).parse(
+      await (
+        await billingStatusAction({
+          env,
+          request: new Request(`${ORIGIN}/api/billing/status`, { headers: { cookie: aliceCookie } }),
+        })
+      ).json(),
+    );
+    expect(beforeStatus.starterTrialEligible).toBe(true);
+
+    // Pro checkout does NOT receive a free trial.
+    await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'pro' }),
+      }),
+    });
+    expect(stripeCalls[0]?.body).not.toContain('trial_period_days');
+
+    // First Starter checkout requests a 7-day trial with card collected upfront.
+    await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'starter' }),
+      }),
+    });
+    expect(stripeCalls[1]?.body).toContain('subscription_data%5Btrial_period_days%5D=7');
+    expect(stripeCalls[1]?.body).toContain('payment_method_collection=always');
+
+    // Redirect confirmation activates Starter in `trialing` status with trial end preserved.
+    const confirmRes = await billingConfirmAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/confirm`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ sessionId: 'cs_test_trial_1' }),
+      }),
+    });
+    expect(confirmRes.status).toBe(200);
+    const confirmed = z
+      .looseObject({
+        tier: z.string(),
+        starterTrialEligible: z.boolean(),
+        subscription: z.nullable(z.looseObject({ status: z.string(), currentPeriodEnd: z.nullable(z.number()) })),
+      })
+      .parse(await confirmRes.json());
+    expect(confirmed).toMatchObject({
+      tier: 'starter',
+      starterTrialEligible: false,
+      subscription: { status: 'trialing', currentPeriodEnd: trialEndSec * 1000 },
+    });
+
+    // Late checkout.session.completed (`no_payment_required`) and $0 trial invoice keep `trialing` and `currentPeriodEnd`.
+    await postWebhook({
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          customer: 'cus_alice_trial',
+          subscription: 'sub_alice_trial',
+          payment_status: 'no_payment_required',
+          client_reference_id: alice.id,
+          metadata: { userId: alice.id, plan: 'starter', trialDays: '7' },
+        },
+      },
+    });
+    await postWebhook({
+      type: 'invoice.paid',
+      data: { object: { customer: 'cus_alice_trial', subscription: 'sub_alice_trial', amount_paid: 0 } },
+    });
+    expect((await resolveUserHostingPlan(db, env, alice.id)).subscription).toMatchObject({
+      status: 'trialing',
+      currentPeriodEnd: trialEndSec * 1000,
+    });
+
+    // Once the first paid charge ($5) succeeds, status transitions to `active`.
+    await postWebhook({
+      type: 'invoice.paid',
+      data: { object: { customer: 'cus_alice_trial', subscription: 'sub_alice_trial', amount_paid: 500 } },
+    });
+    expect((await resolveUserHostingPlan(db, env, alice.id)).subscription?.status).toBe('active');
+
+    // After canceling, returning to Starter does NOT get a second free trial.
+    await postWebhook({
+      type: 'customer.subscription.deleted',
+      data: { object: { id: 'sub_alice_trial', customer: 'cus_alice_trial', status: 'canceled' } },
+    });
+    await billingCheckoutAction({
+      env,
+      request: new Request(`${ORIGIN}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: aliceCookie },
+        body: JSON.stringify({ plan: 'starter' }),
+      }),
+    });
+    expect(stripeCalls[2]?.body).not.toContain('trial_period_days');
+  });
 });

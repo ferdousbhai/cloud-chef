@@ -31,7 +31,7 @@ export function trackFunnelEvent(event: FunnelEventName, target?: string | null,
   withBeacon((mod) => mod.sendFunnelEvent(event, target, pathOverride));
 }
 
-/** Fires `scroll_showcase` once when the homepage gallery scrolls into view. */
+/** Fires `scroll_showcase` once when the user scrolls down to the homepage gallery. */
 export function observeShowcaseView(element: HTMLElement | null): (() => void) | undefined {
   if (!element) {
     return undefined;
@@ -40,7 +40,7 @@ export function observeShowcaseView(element: HTMLElement | null): (() => void) |
   let canceled = false;
   withBeacon((mod) => {
     if (!canceled) {
-      cleanup = mod.observeElementOnce(element, 'scroll_showcase', 'home');
+      cleanup = mod.observeElementOnce(element, 'scroll_showcase', 'home', { requireScroll: true });
     }
   });
   return () => {

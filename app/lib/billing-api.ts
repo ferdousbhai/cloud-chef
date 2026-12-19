@@ -30,6 +30,7 @@ const billingStatusSchema = z.object({
   invited: z.boolean(),
   isOperator: z.boolean(),
   stripeEnabled: z.boolean(),
+  starterTrialEligible: z.optional(z.boolean()),
   subscription: z.nullable(
     z.object({
       plan: z.enum(['starter', 'pro', 'scale']),

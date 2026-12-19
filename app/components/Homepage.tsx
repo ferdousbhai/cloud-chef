@@ -27,7 +27,7 @@ const LazyConnectAiModal = lazy(() =>
 const getProjectsHome = createClientOnlyFn(() => LazyProjectsHome);
 
 export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicProjectView[] }) {
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession();
   const [connectOpen, setConnectOpen] = useState(false);
   const signedIn = Boolean(session);
   const ProjectsHome = signedIn ? getProjectsHome() : undefined;
@@ -52,7 +52,7 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
               <SignInPrompt title="" returnTo="/" showBrand={false} embedded />
               <p className="font-mono text-xs text-content-tertiary">
                 <Link to="/pricing" className="text-content-secondary no-underline hover:text-content-primary">
-                  $5/mo
+                  7-day free trial · $5/mo
                 </Link>
                 {' · '}
                 <a
@@ -70,7 +70,9 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
             </div>
           </section>
 
-          {featuredProjects.length > 0 ? <FeaturedGallery projects={featuredProjects} /> : null}
+          {featuredProjects.length > 0 ? (
+            <FeaturedGallery projects={featuredProjects} trackScroll={!signedIn && !isPending} />
+          ) : null}
         </div>
       )}
 
@@ -85,9 +87,9 @@ export function Homepage({ featuredProjects = [] }: { featuredProjects?: PublicP
   );
 }
 
-function FeaturedGallery({ projects }: { projects: PublicProjectView[] }) {
+function FeaturedGallery({ projects, trackScroll }: { projects: PublicProjectView[]; trackScroll: boolean }) {
   const sectionRef = useRef<HTMLElement>(null);
-  useEffect(() => observeShowcaseView(sectionRef.current), []);
+  useEffect(() => (trackScroll ? observeShowcaseView(sectionRef.current) : undefined), [trackScroll]);
 
   const gridClass =
     projects.length === 1

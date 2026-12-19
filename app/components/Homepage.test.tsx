@@ -132,12 +132,13 @@ describe('Homepage', () => {
 
   it('shows first-project AI onboarding when signed in with no projects yet', async () => {
     const text = await renderHome(signedInSession);
-    expect(text).toContain('Start your first project');
+    expect(text).toContain('1. Connect your AI');
+    expect(text).toContain('2. Start your first project');
     expect(text).toContain('Make something new');
     expect(text).toContain('Put a folder online');
     expect(text).toContain('For developers: terminal install');
     expect(text).not.toContain('Connect Cloudflare');
-    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelector('[role="tablist"]')).not.toBeNull();
     expect(document.querySelector('a[href="/explore"]')).toBeNull();
   });
 });

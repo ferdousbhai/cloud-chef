@@ -41,6 +41,7 @@ import {
 } from '~/lib/cloudflare/projects.client';
 import { isImportReturn, IMPORT_RETURN_PARAM } from '~/lib/github-app.client';
 import { messageOf } from '~/lib/json-request';
+import { McpSetupCard } from './McpSetupCard';
 import { StartWithAiPrompt } from './AntigravityWalkthrough';
 import { CloneDialog } from './CloneDialog.client';
 import { CopyProjectDialog } from './CopyProjectDialog.client';
@@ -123,7 +124,11 @@ export function ProjectsHome() {
         }
         await refreshSession();
         if (!canceled) {
-          setBillingBanner(`Your ${confirmed.limits.label} plan is active.`);
+          setBillingBanner(
+            confirmed.subscription?.status === 'trialing'
+              ? 'Your 7-day Starter trial is active.'
+              : `Your ${confirmed.limits.label} plan is active.`,
+          );
         }
       })
       .catch(() => {
@@ -197,7 +202,7 @@ export function ProjectsHome() {
       ) : (
         <EmptyProjectsOnboarding hasContext={false} />
       )}
-      <SharedWithYou hasContext={Boolean(context)} onDialog={setDialog} />
+      <SharedWithYou onDialog={setDialog} />
       {dialog?.kind === 'new' ? <ShipAppDialog initialMethod="blank" onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === 'history' ? (
         <ProjectHistoryDialog projectId={dialog.projectId} name={dialog.name} onClose={() => setDialog(null)} />
@@ -831,7 +836,7 @@ function TeamProjects({
   );
 }
 
-function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog: (dialog: OpenDialog) => void }) {
+function SharedWithYou({ onDialog }: { onDialog: (dialog: OpenDialog) => void }) {
   const othersOn = useOthersOn();
   const [shared, setShared] = useState<SharedWithMe | null>(null);
   useEffect(() => {
@@ -844,7 +849,7 @@ function SharedWithYou({ hasContext, onDialog }: { hasContext: boolean; onDialog
     return () => controller.abort();
   }, []);
   if (!shared) {
-    return hasContext ? null : <ProjectCardSkeletons count={3} />;
+    return null;
   }
   if (shared.projects.length === 0) {
     return null;
@@ -1022,23 +1027,39 @@ function EmptyProjectsOnboarding({ hasContext = true }: { hasContext?: boolean }
       <div
         role="status"
         aria-label="Loading workspace"
-        className="showcase-card h-44 max-w-2xl animate-pulse bg-bolt-elements-background-depth-2/60"
+        className="showcase-card h-44 max-w-4xl animate-pulse bg-bolt-elements-background-depth-2/60"
       />
     );
   }
 
   if (billing && !billing.limits.canHost) {
     return (
-      <div className="max-w-2xl">
+      <div className="grid max-w-4xl gap-5">
         <HostingPlanPanel status={billing} />
+        <section aria-labelledby="connect-ai-preview" className="showcase-card grid gap-3 p-5 text-sm">
+          <h2 id="connect-ai-preview" className="text-sm font-semibold text-content-primary">
+            Connect your AI
+          </h2>
+          <McpSetupCard />
+        </section>
       </div>
     );
   }
 
   return (
-    <div className="showcase-card grid max-w-2xl gap-4 p-5 text-sm">
-      <p className="font-semibold text-content-primary">Start your first project</p>
-      <StartWithAiPrompt />
+    <div className="grid max-w-3xl gap-5">
+      <section aria-labelledby="onboarding-step-connect" className="showcase-card grid gap-3 p-5 text-sm">
+        <h2 id="onboarding-step-connect" className="text-sm font-semibold text-content-primary">
+          1. Connect your AI
+        </h2>
+        <McpSetupCard />
+      </section>
+      <section aria-labelledby="onboarding-step-prompt" className="showcase-card grid gap-3 p-5 text-sm">
+        <h2 id="onboarding-step-prompt" className="text-sm font-semibold text-content-primary">
+          2. Start your first project
+        </h2>
+        <StartWithAiPrompt hideConnectToggle />
+      </section>
     </div>
   );
 }

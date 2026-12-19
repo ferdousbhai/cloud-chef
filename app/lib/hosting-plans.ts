@@ -13,6 +13,9 @@ export type HostingPlanTier = 'none' | 'invited' | 'starter' | 'pro' | 'scale' |
 export type PaidHostingPlan = 'starter' | 'pro' | 'scale';
 export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
 
+/** Length of the card-upfront free trial included on a user's first Starter subscription. */
+export const STARTER_TRIAL_DAYS = 7;
+
 export type HostingPlanLimits = {
   tier: HostingPlanTier;
   label: string;

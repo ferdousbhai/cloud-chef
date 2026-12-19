@@ -4,7 +4,7 @@ Personal software hosting: one place to store your code and deploy live web apps
 
 Built for people who already pay for their own AI coding agents (Claude, Codex, Cursor, Gemini, Antigravity) and want one clean home for their projects without wiring up separate git, CI, and cloud accounts or paying AI markup.
 
-Sign in with Google at [ghostbuild.dev](https://ghostbuild.dev), build locally with your AI, and push with git (`main` ships live to `https://<app>.ghostbuild.dev`, other branches get preview URLs). Any language or code-only project saves cleanly with full git history; static HTML, Vite, React, Astro, Vue, Svelte, and `ghostbuild.json` server apps build and deploy automatically. Hosting starts at $5/mo (Starter $5, Pro $20 with DB/storage/KV, Scale $50).
+Sign in with Google at [ghostbuild.dev](https://ghostbuild.dev), build locally with your AI, and push with git (`main` ships live to `https://<app>.ghostbuild.dev`, other branches get preview URLs). Any language or code-only project saves cleanly with full git history; static HTML, Vite, React, Astro, Vue, Svelte, and `ghostbuild.json` server apps build and deploy automatically. Hosting starts with a 7-day free trial on Starter ($5/mo after, Pro $20 with DB/storage/KV, Scale $50).
 
 ## For AI coding agents (desktop, web, mobile & Chrome extensions)
 

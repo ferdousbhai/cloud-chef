@@ -400,7 +400,7 @@ export async function upsertHostingSubscription(
          stripe_subscription_id = COALESCE(excluded.stripe_subscription_id, hosting_subscriptions.stripe_subscription_id),
          plan = excluded.plan,
          status = excluded.status,
-         current_period_end = excluded.current_period_end,
+         current_period_end = COALESCE(excluded.current_period_end, hosting_subscriptions.current_period_end),
          cancel_at_period_end = excluded.cancel_at_period_end,
          updated_at = excluded.updated_at`,
     )
@@ -420,23 +420,23 @@ export async function upsertHostingSubscription(
 export async function findSubscriptionUserByStripeIds(
   db: D1Database,
   args: { customerId: string | null; subscriptionId: string | null },
-): Promise<{ userId: string; plan: PaidHostingPlan } | null> {
+): Promise<{ userId: string; plan: PaidHostingPlan; status: SubscriptionStatus } | null> {
   if (args.subscriptionId) {
     const bySub = await db
-      .prepare('SELECT user_id, plan FROM hosting_subscriptions WHERE stripe_subscription_id = ?1 LIMIT 1')
+      .prepare('SELECT user_id, plan, status FROM hosting_subscriptions WHERE stripe_subscription_id = ?1 LIMIT 1')
       .bind(args.subscriptionId)
-      .first<{ user_id: string; plan: PaidHostingPlan }>();
+      .first<{ user_id: string; plan: PaidHostingPlan; status: SubscriptionStatus }>();
     if (bySub) {
-      return { userId: bySub.user_id, plan: bySub.plan };
+      return { userId: bySub.user_id, plan: bySub.plan, status: bySub.status };
     }
   }
   if (args.customerId) {
     const byCust = await db
-      .prepare('SELECT user_id, plan FROM hosting_subscriptions WHERE stripe_customer_id = ?1 LIMIT 1')
+      .prepare('SELECT user_id, plan, status FROM hosting_subscriptions WHERE stripe_customer_id = ?1 LIMIT 1')
       .bind(args.customerId)
-      .first<{ user_id: string; plan: PaidHostingPlan }>();
+      .first<{ user_id: string; plan: PaidHostingPlan; status: SubscriptionStatus }>();
     if (byCust) {
-      return { userId: byCust.user_id, plan: byCust.plan };
+      return { userId: byCust.user_id, plan: byCust.plan, status: byCust.status };
     }
   }
   return null;

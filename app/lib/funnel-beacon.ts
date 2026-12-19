@@ -131,23 +131,56 @@ export function sendPageView(pathname: string): void {
   sendFunnelEvent('page_view', null, normalized);
 }
 
+const SCROLL_MIN_PX = 80;
+
 export function observeElementOnce(
   element: HTMLElement,
   event: FunnelEventName,
   target: string,
+  options?: { requireScroll?: boolean },
 ): (() => void) | undefined {
   if (!('IntersectionObserver' in globalThis)) {
     return undefined;
   }
+  const requireScroll = options?.requireScroll === true;
+  let intersecting = false;
+  let scrolled = !requireScroll || window.scrollY >= SCROLL_MIN_PX;
+  let sent = false;
+
+  const cleanup = () => {
+    observer.disconnect();
+    if (requireScroll) {
+      window.removeEventListener('scroll', onScroll);
+    }
+  };
+
+  const maybeSend = () => {
+    if (sent || !intersecting || !scrolled) {
+      return;
+    }
+    sent = true;
+    sendFunnelEvent(event, target);
+    cleanup();
+  };
+
+  const onScroll = () => {
+    if (window.scrollY >= SCROLL_MIN_PX) {
+      scrolled = true;
+      window.removeEventListener('scroll', onScroll);
+      maybeSend();
+    }
+  };
+
   const observer = new IntersectionObserver(
     (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        sendFunnelEvent(event, target);
-        observer.disconnect();
-      }
+      intersecting = entries.some((entry) => entry.isIntersecting);
+      maybeSend();
     },
     { threshold: 0.25 },
   );
   observer.observe(element);
-  return () => observer.disconnect();
+  if (requireScroll && !scrolled) {
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+  return cleanup;
 }

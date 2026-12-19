@@ -65,7 +65,10 @@ export function HostingPlanCard() {
           }
           setBanner({
             tone: 'success',
-            text: `Your ${confirmed.limits.label} plan is active.`,
+            text:
+              confirmed.subscription?.status === 'trialing'
+                ? 'Your 7-day Starter trial is active.'
+                : `Your ${confirmed.limits.label} plan is active.`,
           });
           clearQuery();
         })
@@ -145,6 +148,7 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
   };
 
   const hasActivePaidSub = status.subscription?.status === 'active' || status.subscription?.status === 'trialing';
+  const starterTrialEligible = status.starterTrialEligible ?? status.subscription === null;
   const showPlanOptions =
     status.tier === 'none' || status.tier === 'starter' || status.tier === 'invited' || status.tier === 'pro';
   const measuredUsageSummary =
@@ -168,6 +172,13 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
           {new Date(status.subscription.currentPeriodEnd).toLocaleDateString()}. Renew anytime in{' '}
           <strong>Manage billing</strong>.
         </div>
+      ) : status.subscription?.status === 'trialing' ? (
+        <div className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3.5 py-2.5 text-xs text-content-secondary">
+          {status.subscription.currentPeriodEnd
+            ? `Your 7-day free trial ends on ${new Date(status.subscription.currentPeriodEnd).toLocaleDateString()}. Cancel anytime in `
+            : 'Your 7-day free trial is active. Cancel anytime in '}
+          <strong>Manage billing</strong>.
+        </div>
       ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
@@ -180,14 +191,16 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
                   : 'Invite-only hosting'}
             </h2>
             <span className="rounded-full border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-2.5 py-0.5 text-[11px] font-medium text-content-primary">
-              {status.limits.label}
+              {status.subscription?.status === 'trialing' ? `${status.limits.label} · Trial` : status.limits.label}
             </span>
           </div>
           <p className="text-xs text-content-secondary">
             {status.limits.canHost
               ? `${status.usage.projectCount} / ${status.limits.maxProjects} apps · ${status.usage.deploysToday} / ${status.limits.maxDeploysPerDay} updates today${measuredUsageSummary}${status.limits.allowAddons ? ' · databases & file uploads included' : ' · websites & simple apps'}`
               : status.stripeEnabled
-                ? 'Pick a plan to host your own apps. Browsing, commenting, and collaborating on shared apps are free.'
+                ? starterTrialEligible
+                  ? 'Start with a 7-day free trial on Starter. Browsing and collaborating on shared apps are free.'
+                  : 'Pick a plan to host your own apps. Browsing, commenting, and collaborating on shared apps are free.'
                 : 'Personal hosting is currently invite-only. Browsing, commenting, and collaborating on shared apps are free.'}
           </p>
         </div>
@@ -219,13 +232,15 @@ export function HostingPlanPanel({ status }: { status: BillingStatus }) {
                   disabled={busyPlan !== null}
                   onClick={() => void checkout('starter')}
                 >
-                  Choose Starter
+                  {starterTrialEligible ? 'Start 7-day free trial' : 'Choose Starter'}
                 </Button>
               ) : (
                 <span className="text-[11px] text-content-tertiary">Invite-only beta; checkout opening soon</span>
               )
             ) : status.tier === 'starter' ? (
-              <span className="text-xs font-medium text-content-success">Current plan</span>
+              <span className="text-xs font-medium text-content-success">
+                {status.subscription?.status === 'trialing' ? 'Current plan (trial)' : 'Current plan'}
+              </span>
             ) : null}
           </div>
 

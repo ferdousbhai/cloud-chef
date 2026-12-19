@@ -87,12 +87,14 @@ const expandedSubscriptionSchema = z.looseObject({
   id: z.string().check(z.minLength(1)),
   status: z.nullish(z.string()),
   current_period_end: z.nullish(z.number()),
+  trial_end: z.nullish(z.number()),
   cancel_at_period_end: z.nullish(z.boolean()),
   items: z.nullish(
     z.looseObject({
       data: z.optional(
         z.array(
           z.looseObject({
+            current_period_end: z.nullish(z.number()),
             price: z.nullish(z.looseObject({ id: z.nullish(z.string()) })),
           }),
         ),
@@ -155,6 +157,7 @@ export async function createStripeCheckoutSession(args: {
   email: string;
   customerId: string | null;
   plan: PaidHostingPlan;
+  trialPeriodDays?: number;
   successUrl: string;
   cancelUrl: string;
 }): Promise<string> {
@@ -186,6 +189,11 @@ export async function createStripeCheckoutSession(args: {
   params.set('metadata[plan]', args.plan);
   params.set('subscription_data[metadata][userId]', args.userId);
   params.set('subscription_data[metadata][plan]', args.plan);
+  if (args.trialPeriodDays && args.trialPeriodDays > 0) {
+    params.set('subscription_data[trial_period_days]', String(args.trialPeriodDays));
+    params.set('payment_method_collection', 'always');
+    params.set('metadata[trialDays]', String(args.trialPeriodDays));
+  }
   if (args.customerId) {
     params.set('customer', args.customerId);
   } else {
@@ -246,6 +254,11 @@ export async function retrieveStripeCheckoutSession(args: {
   const subIdParsed = z.string().safeParse(session.subscription);
   const sub = subObjParsed.success ? subObjParsed.data : null;
   const subscriptionId = sub?.id ?? (subIdParsed.success ? subIdParsed.data : null);
+  const periodEndSec =
+    (sub?.status === 'trialing' ? sub.trial_end : null) ??
+    sub?.current_period_end ??
+    sub?.items?.data?.[0]?.current_period_end ??
+    null;
   return {
     id: session.id,
     complete:
@@ -257,7 +270,7 @@ export async function retrieveStripeCheckoutSession(args: {
     subscriptionStatus: sub?.status ?? null,
     priceId: sub?.items?.data?.[0]?.price?.id ?? null,
     metadataPlan: session.metadata?.plan ?? null,
-    currentPeriodEndMs: sub?.current_period_end ? sub.current_period_end * 1000 : null,
+    currentPeriodEndMs: periodEndSec ? periodEndSec * 1000 : null,
     cancelAtPeriodEnd: sub?.cancel_at_period_end === true,
   };
 }

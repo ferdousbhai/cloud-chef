@@ -16,6 +16,7 @@ export function AntigravityWalkthrough({
   promptStepTitle = 'Paste into Gemini, Claude, or ChatGPT',
   beforePrompt,
   promptActions,
+  hideConnectToggle = false,
 }: {
   prompt: string;
   promptLabel?: string;
@@ -24,6 +25,8 @@ export function AntigravityWalkthrough({
   beforePrompt?: ReactNode;
   /** Optional inline actions shown beside the Copy prompt button. */
   promptActions?: ReactNode;
+  /** Hides the inline Connect your AI toggle when `McpSetupCard` is already visible alongside. */
+  hideConnectToggle?: boolean;
 }) {
   const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
   const [setupPanel, setSetupPanel] = useState<'none' | 'mcp' | 'cli'>('none');
@@ -77,22 +80,24 @@ export function AntigravityWalkthrough({
           >
             {copied ? 'Copied' : 'Copy prompt'}
           </Button>
-          <Button
-            size="sm"
-            variant="neutral"
-            aria-expanded={setupPanel === 'mcp'}
-            onClick={() => {
-              setSetupPanel((current) => {
-                const next = current === 'mcp' ? 'none' : 'mcp';
-                if (next === 'mcp') {
-                  trackFunnelEvent('connect_ai_open', 'walkthrough');
-                }
-                return next;
-              });
-            }}
-          >
-            {setupPanel === 'mcp' ? 'Hide setup' : 'Connect your AI app'}
-          </Button>
+          {hideConnectToggle ? null : (
+            <Button
+              size="sm"
+              variant="neutral"
+              aria-expanded={setupPanel === 'mcp'}
+              onClick={() => {
+                setSetupPanel((current) => {
+                  const next = current === 'mcp' ? 'none' : 'mcp';
+                  if (next === 'mcp') {
+                    trackFunnelEvent('connect_ai_open', 'walkthrough');
+                  }
+                  return next;
+                });
+              }}
+            >
+              {setupPanel === 'mcp' ? 'Hide setup' : 'Connect your AI app'}
+            </Button>
+          )}
           {promptActions}
         </div>
         {failed ? (
@@ -150,7 +155,13 @@ export function AntigravityWalkthrough({
 }
 
 /** Shared 2-intent ("Build something new" / "Save a local folder") AI prompt handoff used on `/` and in New project. */
-export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode }) {
+export function StartWithAiPrompt({
+  promptActions,
+  hideConnectToggle = false,
+}: {
+  promptActions?: ReactNode;
+  hideConnectToggle?: boolean;
+}) {
   const [mode, setMode] = useState<'personal' | 'save'>('personal');
   const origin = 'window' in globalThis ? window.location.origin : 'https://ghostbuild.dev';
   const prompt = mode === 'personal' ? buildPersonalProjectPrompt(origin) : saveProjectPrompt(origin);
@@ -162,6 +173,7 @@ export function StartWithAiPrompt({ promptActions }: { promptActions?: ReactNode
       promptStepTitle={
         mode === 'personal' ? 'Paste into Gemini, Claude, or ChatGPT' : 'Open your folder in your AI app and paste'
       }
+      hideConnectToggle={hideConnectToggle}
       beforePrompt={
         <div role="group" aria-label="What are you starting?" className="flex flex-wrap gap-1.5">
           {(

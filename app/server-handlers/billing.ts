@@ -19,7 +19,7 @@ import {
 } from '~/lib/.server/hosting/stripe';
 import { publicOrigin } from '~/lib/.server/public-origin';
 import { readJsonRequest, withinAddressRateLimit } from '~/lib/.server/request-guards';
-import type { PaidHostingPlan, SubscriptionStatus } from '~/lib/hosting-plans';
+import { STARTER_TRIAL_DAYS, type PaidHostingPlan, type SubscriptionStatus } from '~/lib/hosting-plans';
 import { signedIn } from './signed-in';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
@@ -34,6 +34,7 @@ async function buildBillingStatusPayload(env: Env, userId: string) {
     invited: plan.invited,
     isOperator: plan.isOperator,
     stripeEnabled: stripe.configured,
+    starterTrialEligible: plan.subscription === null,
     subscription: plan.subscription
       ? {
           plan: plan.subscription.plan,
@@ -94,6 +95,7 @@ export function billingCheckoutAction({ request, env }: { request: Request; env:
         email: session.user.email,
         customerId: existingSub?.stripeCustomerId ?? null,
         plan: body.data.plan,
+        trialPeriodDays: body.data.plan === 'starter' && existingSub === null ? STARTER_TRIAL_DAYS : undefined,
         successUrl: `${origin}/?billing=success&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${origin}/pricing?billing=canceled`,
       });
@@ -209,12 +211,16 @@ const stripeWebhookEventSchema = z.looseObject({
       subscription: z.nullish(z.string()),
       client_reference_id: z.nullish(z.string()),
       status: z.nullish(z.string()),
+      payment_status: z.nullish(z.string()),
+      amount_paid: z.nullish(z.number()),
       cancel_at_period_end: z.nullish(z.boolean()),
       current_period_end: z.nullish(z.number()),
+      trial_end: z.nullish(z.number()),
       metadata: z.nullish(
         z.looseObject({
           userId: z.nullish(z.string()),
           plan: z.nullish(z.string()),
+          trialDays: z.nullish(z.string()),
         }),
       ),
       items: z.nullish(
@@ -222,6 +228,7 @@ const stripeWebhookEventSchema = z.looseObject({
           data: z.optional(
             z.array(
               z.looseObject({
+                current_period_end: z.nullish(z.number()),
                 price: z.nullish(z.looseObject({ id: z.nullish(z.string()) })),
               }),
             ),
@@ -286,13 +293,18 @@ export async function billingWebhookAction({ request, env }: { request: Request;
   if (eventType === 'checkout.session.completed') {
     const userId = obj.metadata?.userId ?? obj.client_reference_id ?? null;
     const plan = parsePaidPlan(obj.metadata?.plan) ?? 'starter';
+    const status: SubscriptionStatus =
+      obj.payment_status === 'no_payment_required' ||
+      (Boolean(obj.metadata?.trialDays) && obj.payment_status !== 'paid')
+        ? 'trialing'
+        : 'active';
     if (userId) {
       await upsertHostingSubscription(env.DB, {
         userId,
         stripeCustomerId: obj.customer ?? null,
         stripeSubscriptionId: obj.subscription ?? null,
         plan,
-        status: 'active',
+        status,
         currentPeriodEnd: null,
         cancelAtPeriodEnd: false,
       });
@@ -315,6 +327,11 @@ export async function billingWebhookAction({ request, env }: { request: Request;
       planForStripePriceId(stripe, firstPriceId) ?? parsePaidPlan(obj.metadata?.plan) ?? matched?.plan ?? 'starter';
     const status: SubscriptionStatus =
       eventType === 'customer.subscription.deleted' ? 'canceled' : normalizeStripeStatus(obj.status);
+    const periodEndSec =
+      (status === 'trialing' ? obj.trial_end : null) ??
+      obj.current_period_end ??
+      obj.items?.data?.[0]?.current_period_end ??
+      null;
     if (userId) {
       await upsertHostingSubscription(env.DB, {
         userId,
@@ -322,7 +339,7 @@ export async function billingWebhookAction({ request, env }: { request: Request;
         stripeSubscriptionId: subscriptionId,
         plan,
         status,
-        currentPeriodEnd: obj.current_period_end ? obj.current_period_end * 1000 : null,
+        currentPeriodEnd: periodEndSec ? periodEndSec * 1000 : null,
         cancelAtPeriodEnd: obj.cancel_at_period_end === true,
       });
       if (status === 'active' || status === 'trialing') {
@@ -338,12 +355,15 @@ export async function billingWebhookAction({ request, env }: { request: Request;
       subscriptionId: obj.subscription ?? null,
     });
     if (matched) {
+      // Stripe emits a $0 invoice when a free trial begins; keep status as `trialing` until a paid charge succeeds.
+      const nextStatus: SubscriptionStatus =
+        matched.status === 'trialing' && obj.amount_paid === 0 ? 'trialing' : 'active';
       await upsertHostingSubscription(env.DB, {
         userId: matched.userId,
         stripeCustomerId: obj.customer ?? null,
         stripeSubscriptionId: obj.subscription ?? null,
         plan: matched.plan,
-        status: 'active',
+        status: nextStatus,
         currentPeriodEnd: null,
         cancelAtPeriodEnd: false,
       });
